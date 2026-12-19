@@ -686,7 +686,7 @@ void v23tests(bool upgraded) {
   }
   // --- Home: the panel's picture, two rows, no heading and no "Showing" line ---
   server.page("GET", "/"); { const std::string& b = server.lastBody;
-    CHECK(has(b, "class=hpv") && has(b, "src=/preview.bmp") && has(b, "Send a message to your TurboDMD</b>") && has(b, "What to display") && !has(b, "<div class=title>") && !has(b, "Showing") && !has(b, "Feeds and animations") && !has(b, "Colour test") && !has(b, "Restart") && !has(b, "Back to the clock")); }
+    CHECK(has(b, "class=hpv") && has(b, "src=/preview.bmp") && has(b, "Send a message to your TurboDMD</b>") && has(b, "What to display") && !has(b, "<div class=title>") && !has(b, "Showing") && !has(b, "Feeds and animations") && !has(b, "Colour test") && !has(b, "Restart") && !has(b, "Remove message now")); }
   server.page("GET", "/preview.bmp"); CHECK(server.lastCode == 200 && server.lastBody.size() == 54 + 1024 + 4096 && server.lastBody.substr(0, 2) == "BM" && bmpWidth(server.lastBody) == 128);
   { brightness = 26; applyBrightness(true); drawClock(); server.page("GET", "/preview.bmp");            // a dim panel, a bright picture
     int lit = 0; for (size_t i = 54 + 1024; i < server.lastBody.size(); i++) if ((uint8_t)server.lastBody[i] == 0xF0) lit++; CHECK(lit > 150); brightness = 128; applyBrightness(true); }
@@ -721,9 +721,9 @@ void v23tests(bool upgraded) {
     CHECK(lit > 100 && other == 0 && top >= 4 && bottom <= 27 && bottom - top >= 18); }                  // green only, 24 high letters, in the middle
   CHECK(wmSetFont == 1 && wmSetSize == 2 && wmSetCol == 1 && wmHoldN == 5 && wmHoldUnit == 0);
   server.page("GET", "/message"); CHECK(has(server.lastBody, "value=large selected") && has(server.lastBody, "name=colour id=mc value=green") && has(server.lastBody, "<option selected>5</option>") && has(server.lastBody, ">Send</button>"));
-  server.page("GET", "/"); CHECK(has(server.lastBody, "Back to the clock"));
+  server.page("GET", "/"); CHECK(has(server.lastBody, "Remove message now"));
   tick(299000); CHECK(noteMode); tick(1500); CHECK(!noteMode && showingText() == "clock");              // five minutes, then the clock
-  // "Until I change it" stays; Back to the clock ends it
+  // "Until I change it" stays; Remove message now ends it
   server.page("POST", "/message", {{"text","Stay"},{"font","classic"},{"size","medium"},{"colour","red"},{"hold_n","5"},{"hold_unit","forever"},{"when","now"}});
   CHECK(noteMode && !holdArmed && wmHoldUnit == 2); tick(3600000); CHECK(noteMode);
   { int red = 0, other = 0; for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { if (dma->R[y][x] == 255 && dma->G[y][x] == 0) red++; else if (dma->R[y][x] || dma->G[y][x]) other++; } CHECK(red > 60 && other == 0); }

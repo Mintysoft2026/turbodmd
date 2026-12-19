@@ -3804,9 +3804,9 @@ void handleHome() {
          "<script>setInterval(function(){var i=document.getElementById('pv');if(i&&!document.hidden)i.src='/preview.bmp?'+Date.now()},1000)</script><div class=stack>");
   h += wrapRow(IC_NEWS, "Send a message to your " PRODUCT_NAME, wmWaiting.size() ? String((int)wmWaiting.size()) + " waiting" : String(""), "/message");
   h += wrapRow(IC_GRID, "What to display", whatSummary(), "/what");
-  if (noteMode) h += "<form method=post action=/mode><input type=hidden name=m value=dmd><button class='srow rowbtn'><span class=ic>" + svgIcon(IC_CLOCK) +
-                     "</span><span class=tx><b>Back to the clock</b></span></button></form>";
-  server.send(200, "text/html", h + "</div>" + pageFoot());
+  h += "</div>";
+  if (noteMode) h += F("<form method=post action=/mode class=acts><input type=hidden name=m value=dmd><button>Remove message now</button></form>");   // a command, so a button
+  server.send(200, "text/html", h + pageFoot());
 }
 // ---- What to display ----
 void handleWhatPage() {
