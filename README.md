@@ -31,7 +31,7 @@ Each [release](https://github.com/Mintysoft2026/turbodmd/releases) has:
 1. Change `FW_VERSION` in `firmware/TurboDMD/TurboDMD.ino` (for example `"2.0.1"`). TurboDMD and TurboDMD Colour share
    the first two numbers; the third is each product's own.
 2. Add `release-notes/v2.0.1.md` with a short bullet list of what changed.
-3. If the logo or `family.css` changed, run `python3 tools/make_assets.py`.
+3. If the logo, `family.css` or a font in `assets/fonts` changed, run `python3 tools/make_assets.py`.
 4. Push to `main`. GitHub Actions runs the PC tests, builds the firmware, creates release **v2.0.1** with the `.bin` files,
    and updates the installer page and `latest.json`. Every board then sees the update.
 5. A release installs by itself (overnight) **30 days after it comes out, or as soon as its number is added to

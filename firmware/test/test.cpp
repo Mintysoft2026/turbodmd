@@ -85,33 +85,33 @@ void v12tests() {
   { std::string pkt = "IMPROV"; pkt += (char)1; pkt += (char)0x03; pkt += (char)2; pkt += (char)0x03; pkt += (char)0;
     uint8_t sum = 0; for (char c : pkt) sum += (uint8_t)c; pkt += (char)sum;
     Serial.out.clear(); Serial.in = pkt; serviceImprov();
-    CHECK(Serial.out.rfind("IMPROV", 0) == 0 && (uint8_t)Serial.out[7] == 0x04 && Serial.out.find("TurboDMD") != std::string::npos && Serial.out.find("2.2.0") != std::string::npos && Serial.out.find("Runboard") == std::string::npos); }
+    CHECK(Serial.out.rfind("IMPROV", 0) == 0 && (uint8_t)Serial.out[7] == 0x04 && Serial.out.find("TurboDMD") != std::string::npos && Serial.out.find("2.3.0") != std::string::npos && Serial.out.find("Runboard") == std::string::npos); }
   // updates
-  g_web[updateUrl.s] = {200, "{\"version\":\"2.3\",\"notes\":\"New stuff\",\"bin\":\"https://example.org/r.bin\",\"md5\":\"\"}"};
-  CHECK(checkForUpdate() && updAvail && updLatest == "2.3");
+  g_web[updateUrl.s] = {200, "{\"version\":\"2.4\",\"notes\":\"New stuff\",\"bin\":\"https://example.org/r.bin\",\"md5\":\"\"}"};
+  CHECK(checkForUpdate() && updAvail && updLatest == "2.4");
   g_web["https://example.org/r.bin"] = {200, "BINARY"};
   CHECK(installUpdate() && Update.got == "BINARY");
   testActive = false;
   // automatic install: only once auto_install_after has passed, only 3-5 am, never when null
   { time_t n = time(nullptr); struct tm t; gmtime_r(&n, &t); char today[12]; strftime(today, sizeof(today), "%Y-%m-%d", &t);
-    g_web[updateUrl.s] = {200, std::string("{\"version\":\"2.3\",\"bin\":\"https://example.org/r.bin\",\"auto_install_after\":\"") + today + "\"}"};
+    g_web[updateUrl.s] = {200, std::string("{\"version\":\"2.4\",\"bin\":\"https://example.org/r.bin\",\"auto_install_after\":\"") + today + "\"}"};
     checkForUpdate(); CHECK(autoInstallInDays() == 0);
     struct tm l; localtime_r(&n, &l); bool night = l.tm_hour >= 3 && l.tm_hour < 5; CHECK(autoUpdateDue() == night);
-    g_web[updateUrl.s] = {200, "{\"version\":\"2.3\",\"bin\":\"https://example.org/r.bin\",\"auto_install_after\":null}"};
+    g_web[updateUrl.s] = {200, "{\"version\":\"2.4\",\"bin\":\"https://example.org/r.bin\",\"auto_install_after\":null}"};
     checkForUpdate(); CHECK(updAvail && autoInstallInDays() == 9999 && !autoUpdateDue());
-    g_web[updateUrl.s] = {200, "{\"version\":\"2.3\",\"bin\":\"https://example.org/r.bin\",\"auto_install_after\":\"2099-01-01\"}"};
+    g_web[updateUrl.s] = {200, "{\"version\":\"2.4\",\"bin\":\"https://example.org/r.bin\",\"auto_install_after\":\"2099-01-01\"}"};
     checkForUpdate(); CHECK(autoInstallInDays() > 1000 && !autoUpdateDue()); }
-  g_web[updateUrl.s] = {200, "{\"version\":\"2.2.0\",\"bin\":\"x\"}"}; CHECK(checkForUpdate() && !updAvail);
+  g_web[updateUrl.s] = {200, "{\"version\":\"2.3.0\",\"bin\":\"x\"}"}; CHECK(checkForUpdate() && !updAvail);
   g_web[updateUrl.s] = {404, ""}; CHECK(!checkForUpdate() && updErr.length());
   // rollback
   CHECK(!otaPending && canSwitchBack());
   server.args = {}; server.routes["GET /updates"](); CHECK(server.lastBody.find("Switch back") != std::string::npos);
-  restartPending = false; server.args = {{"a","rollback"}}; server.routes["POST /updates"](); CHECK(Update.rolled == 1 && restartPending && skipVer == "2.2.0");
+  restartPending = false; server.args = {{"a","rollback"}}; server.routes["POST /updates"](); CHECK(Update.rolled == 1 && restartPending && skipVer == "2.3.0");
   restartPending = false; setSkipVer("");
-  g_web[updateUrl.s] = {200, "{\"version\":\"2.3\",\"bin\":\"https://example.org/r.bin\",\"previous\":[{\"version\":\"1.1\",\"bin\":\"https://example.org/old.bin\"},{\"version\":\"2.2.0\",\"bin\":\"x\"}]}"};
+  g_web[updateUrl.s] = {200, "{\"version\":\"2.4\",\"bin\":\"https://example.org/r.bin\",\"previous\":[{\"version\":\"1.1\",\"bin\":\"https://example.org/old.bin\"},{\"version\":\"2.3.0\",\"bin\":\"x\"}]}"};
   CHECK(checkForUpdate() && previousReleases.size() == 1 && previousReleases[0].version == "1.1");
   g_web["https://example.org/old.bin"] = {200, "OLD"};
-  server.args = {{"a","older"},{"ver","1.1"}}; server.routes["POST /updates"](); CHECK(installPending && skipVer == "2.3");
+  server.args = {{"a","older"},{"ver","1.1"}}; server.routes["POST /updates"](); CHECK(installPending && skipVer == "2.4");
   tick(1000); CHECK(Update.got == "OLD"); testActive = false; setSkipVer("");
   // a version on trial is confirmed after a minute with Wi-Fi, or rolled back after 5 min without
   otaPending = true; serviceOtaConfirm(); CHECK(otaPending || millis() > 60000);
@@ -133,7 +133,7 @@ void v12tests() {
   server.args = {{"f","4"},{"cdName","Birthday"},{"cdDate","2099-01-01"}}; server.routes["POST /feeds/set"]();
   featWeather = featNews = featFootball = featTrains = false;
   CHECK(!featTimer && infoEveryMin == 3 && infoSecs == 8 && cdName == "BIRTHDAY");
-  server.args = {}; server.routes["GET /updates"](); CHECK(server.lastBody.find("version <b>2.2.0</b>") != std::string::npos);
+  server.args = {}; server.routes["GET /updates"](); CHECK(server.lastBody.find("version <b>2.3.0</b>") != std::string::npos);
   server.args = {}; server.routes["GET /wifi"](); CHECK(server.lastBody.find("BOOT") != std::string::npos);
   // colours follow the clock: green clock -> green info screens and message letters
   { alwaysClock = false; colourMode = 0; redGain = 0; greenGain = 100; infoColours = 0; noteFollow = true; featWeather = true; wx.ok = true;
@@ -181,7 +181,7 @@ void v12tests() {
   server.args = {}; server.routes["GET /diag"]();
   CHECK(server.lastBody.find("TD-A3A4A5") != std::string::npos && server.lastBody.find("mailto:support@mintysoft.com") != std::string::npos && server.lastBody.find("Row line A") != std::string::npos);
   { std::string rep = diagReport().s; std::cout << rep.substr(0, 400) << "...\n";
-    CHECK(rep.find("Board ID: TD-A3A4A5") != std::string::npos && rep.find("Version: v2.2.0") != std::string::npos && rep.find("Recent events") != std::string::npos);
+    CHECK(rep.find("Board ID: TD-A3A4A5") != std::string::npos && rep.find("Version: v2.3.0") != std::string::npos && rep.find("Recent events") != std::string::npos);
     CHECK(rep.find(wifiPass.s.size() ? wifiPass.s : "@@none@@") == std::string::npos && rep.find("newpass") == std::string::npos); }
   server.args = {{"t","rowB"}}; server.routes["POST /diag"](); CHECK(testActive && diagTestKey == "rowB");
   CHECK(dma->R[0][5] == 255 && dma->R[2][5] == 0 && dma->R[4][5] == 255);
@@ -257,10 +257,10 @@ void makeSynthCard(const char* path) {
   FILE* f = fopen(path, "wb"); fwrite(img.data(), 1, img.size(), f); fclose(f);
 }
 void familytests() {
-  const char* PAGES[8] = {"/", "/display", "/feeds", "/files", "/wifi", "/updates", "/diag", "/info"};
+  const char* PAGES[9] = {"/", "/display", "/feeds", "/files", "/wifi", "/updates", "/diag", "/info", "/settings"};
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.2.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.3.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "runboard/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -268,9 +268,9 @@ void familytests() {
     CHECK(server.lastCode == 200);
     size_t a = b.find("<nav>"), z = b.find("</nav>"); CHECK(a != std::string::npos && z != std::string::npos);
     std::string names; if (a != std::string::npos) { std::string nav = b.substr(a, z - a); size_t q = 0; while ((q = nav.find('>', nav.find("<a ", q))) != std::string::npos && q < nav.size()) { size_t e = nav.find("</a>", q); if (e == std::string::npos) break; names += nav.substr(q + 1, e - q - 1) + "|"; q = e; } }
-    CHECK(names == "Home|Display|Feeds|Files|Wi-Fi|Updates|Diagnostics|Info|");
-    if (names != "Home|Display|Feeds|Files|Wi-Fi|Updates|Diagnostics|Info|") std::cout << "  menu on " << p << ": " << names << "\n";
-    CHECK(has(b, "href=/family.css") && has(b, "src=/logo.png") && has(b, "<footer>TurboDMD v2.2.0 &middot; TD-A3A4A5") && has(b, "Sign out"));
+    CHECK(names == "Home|Display|Feeds|Files|Wi-Fi|Updates|Diagnostics|Info|Settings|");
+    if (names != "Home|Display|Feeds|Files|Wi-Fi|Updates|Diagnostics|Info|Settings|") std::cout << "  menu on " << p << ": " << names << "\n";
+    CHECK(has(b, "href=/family.css") && has(b, "src=/logo.png") && has(b, "<footer>TurboDMD v2.3.0 &middot; TD-A3A4A5") && has(b, "Sign out"));
     CHECK(has(b, std::string("<a href=" + std::string(p) + " class=on>").c_str()));
     CHECK(!has(b, "Runboard") && !has(b, "runboard") && !has(b, "RUNBOARD") && !has(b, "coreboard") && !has(b, "corekeeper"));
     if (has(b, "unboard")) std::cout << "  old name on " << p << "\n";
@@ -278,7 +278,7 @@ void familytests() {
   CHECK(!has(diagReport().s, "unboard") && !has(diagReport().s, "Score"));
   server.page("GET", "/family.css"); CHECK(server.lastCode == 200 && has(server.lastBody, "--accent") && has(server.lastBody, ".banner"));
   server.page("GET", "/logo.png"); CHECK(server.lastCode == 200 && server.lastBody.size() == LOGO_PNG_LEN && server.lastBody.compare(1, 3, "PNG") == 0);
-  server.page("GET", "/settings"); CHECK(server.lastCode == 303 && server.sent["Location"] == "/display");   // the page's old address
+  server.page("GET", "/settings"); CHECK(server.lastCode == 200 && has(server.lastBody, "Splash screen"));   // 2.3.0: the Settings tab (before 2.0.0 this was the Display page's address)
   // --- keys and passwords are never sent back to the browser ---
   apiKey = "API-KEY-SECRET"; fbKey = "FOOTBALL-SECRET"; trKey = "TRAINS-SECRET"; mqPass = "MQTT-SECRET"; adminPass = "ADMIN-SECRET"; wifiPass = "WIFI-SECRET";
   for (auto p : PAGES) { server.page("GET", p); for (auto sec : {"API-KEY-SECRET", "FOOTBALL-SECRET", "TRAINS-SECRET", "MQTT-SECRET", "ADMIN-SECRET", "WIFI-SECRET"}) CHECK(!has(server.lastBody, sec)); }
@@ -312,13 +312,13 @@ void familytests() {
   adminPass = ADMIN_PASS; updAvail = false; otaPending = false;
   server.page("GET", "/"); CHECK(has(server.lastBody, "Change the password") && !has(server.lastBody, "is available"));
   { bool found = false; for (auto& p : diagProblems()) if (p.indexOf("starting password") >= 0) found = true; CHECK(found); }
-  adminPass = "something-else"; updAvail = true; updLatest = "2.3";
-  server.page("GET", "/"); CHECK(!has(server.lastBody, "Change the password") && has(server.lastBody, "Version 2.3 is available"));
+  adminPass = "something-else"; updAvail = true; updLatest = "2.4";
+  server.page("GET", "/"); CHECK(!has(server.lastBody, "Change the password") && has(server.lastBody, "Version 2.4 is available"));
   otaPending = true; server.page("GET", "/"); CHECK(has(server.lastBody, "is on trial")); otaPending = false; updAvail = false; updLatest = "";
   brightness = 128; applyBrightness(true); CHECK(dma->bright == 128);
   server.page("POST", "/system", {{"a","pause"}}); CHECK(displayPaused && dma->bright == 0 && showingText() == "paused (panel dark)");
   req("POST", "/local-api/text", "STILL DARK"); tick(1500); CHECK(dma->bright == 0);                    // a message doesn't light a paused panel
-  server.page("GET", "/"); CHECK(has(server.lastBody, "Resume display"));
+  server.page("GET", "/settings/system"); CHECK(has(server.lastBody, "Resume display"));
   server.page("POST", "/system", {{"a","resume"}}); CHECK(!displayPaused && dma->bright > 0); exitNote(); tick(61000);
   { int r0 = ESP.restarts; restartPending = false; server.page("POST", "/system", {{"a","restart"}}); CHECK(restartPending && has(server.lastBody, "Restarting")); tick(900); CHECK(ESP.restarts == r0); tick(300); CHECK(ESP.restarts > r0); restartPending = false; }
   // --- Show logo ---
@@ -335,7 +335,7 @@ void familytests() {
   { std::string fw; for (int i = 0; i < 200; i++) fw += "FIRMWARE-IMAGE-";
     const char* good = "88912b64c6dd312921b3b0e041a356c63b74aad431f3bf63ca7ed3b42bf57a93";
     g_web["https://example.org/fw.bin"] = {200, fw};
-    g_web[updateUrl.s] = {200, std::string("{\"product\":\"turbodmd\",\"version\":\"2.3\",\"bin\":\"https://example.org/fw.bin\",\"sha256\":\"") + good + "\"}"};
+    g_web[updateUrl.s] = {200, std::string("{\"product\":\"turbodmd\",\"version\":\"2.4\",\"bin\":\"https://example.org/fw.bin\",\"sha256\":\"") + good + "\"}"};
     CHECK(checkForUpdate() && updAvail && updSha == good);
     int e0 = Update.ended, a0 = Update.aborted;
     CHECK(installUpdate() && Update.got == fw && Update.ended == e0 + 1 && Update.aborted == a0); testActive = false;
@@ -346,7 +346,7 @@ void familytests() {
     g_web[updateUrl.s] = {200, "{\"product\":\"turbodmd-colour\",\"version\":\"9.9.9\",\"bin\":\"https://example.org/fw.bin\"}"};
     CHECK(!checkForUpdate() && !updAvail && has(updErr.s, "different product") && updBin == "" && !autoUpdateDue());
     server.page("POST", "/updates", {{"a","install"}}); CHECK(!installPending);
-    g_web[updateUrl.s] = {200, "{\"version\":\"2.3\",\"bin\":\"https://example.org/fw.bin\",\"previous\":[{\"product\":\"turbodmd-colour\",\"version\":\"1.1.0\",\"bin\":\"x\"},{\"version\":\"1.2.4\",\"bin\":\"y\",\"sha256\":\"abc\"}]}"};
+    g_web[updateUrl.s] = {200, "{\"version\":\"2.4\",\"bin\":\"https://example.org/fw.bin\",\"previous\":[{\"product\":\"turbodmd-colour\",\"version\":\"1.1.0\",\"bin\":\"x\"},{\"version\":\"1.2.4\",\"bin\":\"y\",\"sha256\":\"abc\"}]}"};
     CHECK(checkForUpdate() && updAvail && previousReleases.size() == 1 && previousReleases[0].version == "1.2.4" && previousReleases[0].sha == "abc");   // no product name = a feed from before 2.0.0
     g_web[updateUrl.s] = {404, ""}; updAvail = false; updLatest = ""; updErr = ""; previousReleases.clear(); }
   // --- 2.2.0: home-screen icons, and a progress bar on the web page while a version installs ---
@@ -358,13 +358,13 @@ void familytests() {
     server.page("GET", "/login"); CHECK(has(server.lastBody, "rel=manifest href=/manifest.webmanifest") && has(server.lastBody, "rel=apple-touch-icon"));
     server.page("GET", "/api/update"); CHECK(server.lastCode == 401);               // the progress needs a sign-in, and says so plainly (no redirect)
     server.authOk = true;
-    updErr = ""; server.page("GET", "/api/update"); CHECK(server.lastCode == 200 && server.lastBody == "{\"version\":\"2.2.0\",\"busy\":false,\"pct\":null,\"step\":\"\",\"error\":\"\"}");
+    updErr = ""; server.page("GET", "/api/update"); CHECK(server.lastCode == 200 && server.lastBody == "{\"version\":\"2.3.0\",\"busy\":false,\"pct\":null,\"step\":\"\",\"error\":\"\"}");
     std::string fw; for (int i = 0; i < 400; i++) fw += "FIRMWARE-IMAGE-";
     g_web["https://example.org/fw2.bin"] = {200, fw};
-    g_web[updateUrl.s] = {200, "{\"product\":\"turbodmd\",\"version\":\"2.3'<x>\",\"bin\":\"https://example.org/fw2.bin\"}"};
+    g_web[updateUrl.s] = {200, "{\"product\":\"turbodmd\",\"version\":\"2.4'<x>\",\"bin\":\"https://example.org/fw2.bin\"}"};
     CHECK(checkForUpdate() && updAvail);
     server.page("POST", "/updates", {{"a","install"}});
-    CHECK(installPending && server.lastCode == 200 && has(server.lastBody, "<progress id=ubar") && has(server.lastBody, "/api/update") && has(server.lastBody, "from='2.2.0',v='2.3x'") && !has(server.lastBody, "http-equiv=refresh"));
+    CHECK(installPending && server.lastCode == 200 && has(server.lastBody, "<progress id=ubar") && has(server.lastBody, "/api/update") && has(server.lastBody, "from='2.3.0',v='2.4x'") && !has(server.lastBody, "http-equiv=refresh"));
     server.page("GET", "/api/update"); CHECK(has(server.lastBody, "\"busy\":true") && has(server.lastBody, "\"pct\":null"));
     // while it downloads, the page's questions are answered between percent steps, and nothing else is
     std::vector<int> pcts; int others = 0; bool sawRestart = false;
@@ -394,7 +394,7 @@ void familytests() {
     featMqtt = true; mqtt.disconnect(); mqtt.subs.clear(); mqttRetryAt = 0; tick(100);
     CHECK(mqtt.connected() && std::count(mqtt.subs.begin(), mqtt.subs.end(), "mintyserver/feed/turbodmd/+") == 0);
     { JsonDocument c; deserializeJson(c, mqtt.pub["runboard/a3a4a5/capabilities"]);
-      CHECK(String(c["product"].as<const char*>()) == "turbodmd" && c["feed"] == 1 && c["feed_on"] == false && String(c["colours"].as<const char*>()) == "rg" && c["scroll"] == false && c["bars"] == true && c["max_pieces"] == 24 && c["cols"] == 15); }
+      CHECK(String(c["product"].as<const char*>()) == "turbodmd" && c["feed"] == 1 && c["feed_on"] == false && String(c["colours"].as<const char*>()) == "rg" && c["scroll"] == false && c["bars"] == true && c["max_pieces"] == 48 && c["cols"] == 15); }
     mqtt.inject(P + "x", piece("")); CHECK(feedPieces.empty());                       // feed off: nothing is taken
     // turning it on (the private Mintyserver page) subscribes and says so
     server.page("GET", "/feeds"); CHECK(!has(server.lastBody, "Mintyserver") && !has(server.lastBody, "/mintyserver"));     // nothing leads to it
@@ -423,9 +423,10 @@ void familytests() {
     CHECK(feedPieces[0].text == "12 C OUTSIDE AN" && feedPieces[0].label == "LIVING ROOM TEM" && feedPieces[0].shortName == "LIVI" && feedPieces[0].bar == 50);
     mqtt.inject(P + "u", "{\"text\":null,\"value\":null}"); CHECK(feedPieces.size() == 2 && feedPieces[1].text == "--" && feedPieces[1].bar == -1 && feedPieces[1].label == "U");
     mqtt.inject(P + "v", "{\"text\":\"4C\",\"value\":4,\"unit\":\"C\"}"); CHECK(feedPieces[2].bar == -1);
-    // at most 24, but pieces already held still update
-    feedClear(); for (int i = 0; i < 30; i++) { char id[8]; snprintf(id, sizeof(id), "p%02d", i); mqtt.inject(P + id, piece(",\"order\":" + std::to_string(i))); }
-    CHECK(feedPieces.size() == 24); mqtt.inject(P + "p03", "{\"text\":\"NEW\",\"order\":3}"); CHECK(feedPieces.size() == 24 && feedPieces[3].text == "NEW");
+    // at most 48 listed and 24 switched on (2.3.0), but pieces already held still update
+    feedItemsOff = "\n"; feedClear(); for (int i = 0; i < 60; i++) { char id[8]; snprintf(id, sizeof(id), "p%02d", i); mqtt.inject(P + id, piece(",\"order\":" + std::to_string(i))); }
+    CHECK(feedPieces.size() == 48 && feedShownCount() == 24); mqtt.inject(P + "p03", "{\"text\":\"NEW\",\"order\":3}"); CHECK(feedPieces.size() == 48 && feedPieces[3].text == "NEW");
+    feedItemsOff = "\n";
     // stale: only from the piece's own limit, or while Mintyserver says it is offline
     feedClear();
     mqtt.inject(P + "old", piece(",\"ts\":" + std::to_string(now - 7 * 3600) + ",\"stale_after_s\":28800"));
@@ -488,7 +489,7 @@ void familytests() {
     server.page("GET", "/feeds"); { const std::string& b = server.lastBody;
       CHECK(has(b, "<body class=one>") && has(b, "TurboDMD built-in feeds") && has(b, "0 of 5 switched on") && has(b, "Feed display schedule") && has(b, "Not used") && !has(b, "Home Assistant feeds") && !has(b, "ive info")); }
     server.page("GET", "/features"); CHECK(server.lastCode == 303 && server.sent["Location"] == "/feeds");
-    server.page("GET", "/"); CHECK(!has(server.lastBody, "ive info") && !has(server.lastBody, "Timer") && has(server.lastBody, "Show the feeds now"));
+    server.page("GET", "/"); CHECK(!has(server.lastBody, "ive info") && !has(server.lastBody, "Timer") && has(server.lastBody, "What to display") && !has(server.lastBody, "Show the feeds now"));
     // built-in feeds: red OFF when ready, grey OFF that cannot be pressed until set up, green ON when on. One size for all three.
     server.page("GET", "/feeds/builtin"); { const std::string& b = server.lastBody;
       CHECK(has(b, "class='oo off'>OFF") && has(b, "class='oo na' disabled>OFF") && has(b, "Needs a date") && has(b, "/feeds/set?f=0") && has(b, "/feeds/group?g=sport") && has(b, "/feeds/group?g=travel") && !has(b, "class='oo on'")); }
@@ -536,8 +537,8 @@ void familytests() {
     server.page("POST", "/feeds/toggle", {{"k","ha"},{"back","/feeds/connection"}}); CHECK(!useHa && feedPieces.size() == 1); tick(100);     // (the board reconnects, and a real broker sends the retained readings again)
     // long lists are split over pages, never scrolled
     for (int i = 0; i < 20; i++) { char id[24]; snprintf(id, sizeof(id), "house.r%02d", i); char lb[8]; snprintf(lb, sizeof(lb), "R%02d", i); mqtt.inject(P + id, piece(lb, "X", 10 + i)); }
-    server.page("GET", "/feeds/readings", {{"src","m"},{"g","house"}}); CHECK(has(server.lastBody, "Page 1 of 4") && has(server.lastBody, "<b>R05</b>") && !has(server.lastBody, "<b>R06</b>"));
-    server.page("GET", "/feeds/readings", {{"src","m"},{"g","house"},{"p","1"}}); CHECK(has(server.lastBody, "<b>R06</b>") && has(server.lastBody, "Page 2 of 4"));
+    server.page("GET", "/feeds/readings", {{"src","m"},{"g","house"}}); CHECK(has(server.lastBody, "Page 1 of 4") && has(server.lastBody, "<b>R04</b>") && !has(server.lastBody, "<b>R05</b>"));
+    server.page("GET", "/feeds/readings", {{"src","m"},{"g","house"},{"p","1"}}); CHECK(has(server.lastBody, "<b>R05</b>") && has(server.lastBody, "Page 2 of 4"));
     // when the feeds are due, every switched-on feed is shown, one after another
     feedClear(); mqtt.inject(P + "lexus.range", piece("RANGE", "212 MI", 1));
     featCountdown = true; cdDate = "2099-01-01"; infoEveryMin = 1; infoSecs = 3; exitNote(); stopAnimation(); endInfo();
@@ -639,7 +640,7 @@ void familytests() {
   stopAnimation();
   server.page("POST", "/play", {{"a","twilight"}}); CHECK(player.active && player.name == "TWILIGHT_ZONE_003"); stopAnimation();
   server.page("POST", "/play", {{"a","NOPE"},{"back","http://evil.example/"}}); CHECK(server.sent["Location"] == "/" && !player.active);
-  server.page("GET", "/"); CHECK(has(server.lastBody, "No animation called &quot;NOPE&quot; was found") && has(server.lastBody, "4 animations"));
+  server.page("GET", "/"); CHECK(has(server.lastBody, "No animation called &quot;NOPE&quot; was found"));
   server.page("POST", "/play", {{"random","1"}}); CHECK(player.active); stopAnimation();
   CHECK(g_rawWrites == 0);
   insertCard(nullptr); CHECK(!sdOk);
@@ -647,6 +648,168 @@ void familytests() {
   exitNote(); showCurrent();
 }
 
+// ---------------- 2.3.0: run once as a new board and once with the settings 2.2.0 left behind ----------------
+int bmpWidth(const std::string& b) { int32_t w = 0; if (b.size() > 22) memcpy(&w, b.data() + 18, 4); return w; }
+void v23tests(bool upgraded) {
+  std::cout << (upgraded ? "2.3.0 on a board upgraded from 2.2.0\n" : "2.3.0 on a new board\n");
+  int before = fails;
+  prefStrOverride().clear(); prefIntOverride().clear();
+  if (upgraded) {     // what a 2.2.0 board with the Mintyserver feed, a large corner clock and a 12-hour clock has stored (nothing 2.3.0 adds)
+    auto& n = prefIntOverride(); auto& t = prefStrOverride();
+    n["holdmin"] = 20; n["bright"] = 51; n["rgain"] = 100; n["ggain"] = 60; n["clock24"] = 0; n["animevery"] = 0;
+    n["fWx"] = 1; n["fFeed"] = 1; n["fMqtt"] = 1; n["useHa"] = 0; n["aClock"] = 1; n["cLarge"] = 1; n["icol"] = 1; n["ievery"] = 3; n["isecs"] = 12; n["mqPort"] = 1883;
+    t["feedPfx"] = "mintyserver/feed/turbodmd"; t["mqHost"] = "192.168.1.103"; t["mqUser"] = "board"; t["fdGOff"] = "\nm:fiat\n"; t["fdIOff"] = "\nm:lexus.odometer\n";
+    t["apass"] = "a-changed-password"; t["wxPlace"] = "LEEDS";
+  }
+  loadSettings(); loadFeatures(); loadWaiting();
+  server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; applyBrightness(true);
+  exitNote(); endInfo(); testActive = false; stopAnimation(); tick(100);
+  // nothing 2.2.0 saved is lost, and everything new starts at its default
+  CHECK(splashOn && splashSecs == 3 && wmSetFont == 1 && wmSetSize == 1 && wmSetCol == 2 && wmHoldN == 30 && wmHoldUnit == 0 && wmWaiting.empty());
+  if (upgraded) CHECK(holdMin == 20 && !clock24 && animEveryMin == 0 && featFeed && featMqtt && !useHa && clockLarge && infoColours == 1 && infoEveryMin == 3 && wxPlace == "LEEDS" && feedListHas(feedItemsOff, "m:lexus.odometer") && feedListHas(feedGroupsOff, "m:fiat") && adminPass == "a-changed-password");
+  else CHECK(holdMin == 10 && clock24 && !featFeed && adminPass == ADMIN_PASS);
+  // --- the clock: Run 18, in the middle, and no date under it ---
+  { featWeather = false; infoEveryMin = 0; colourMode = 0; redGain = 100; greenGain = 0;
+    drawClock();
+    int top = 99, bottom = -1, left = 999, right = -1;
+    for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) if (dma->R[y][x] || dma->G[y][x]) { top = std::min(top, y); bottom = std::max(bottom, y); left = std::min(left, x); right = std::max(right, x); }
+    CHECK(top == 7 && bottom == 24);                                     // 18 lights high, nothing below it where the date used to be
+    time_t now = time(nullptr); struct tm t; localtime_r(&now, &t); char hm[10];
+    snprintf(hm, sizeof(hm), clock24 ? "%02d:%02d" : "%d:%02d", clock24 ? t.tm_hour : (t.tm_hour + 11) % 12 + 1, t.tm_min); if (!clock24) strcat(hm, t.tm_hour < 12 ? "AM" : "PM");
+    int w = run18Width(hm); CHECK(w <= 94 && left >= (128 - w) / 2 && right <= (128 - w) / 2 + w - 1 && right - left > w - 20);
+    CHECK(run18Width("12:01AM") == 91 && run18Width("10:56AM") == 94 && run18Width("") == 0); }
+  // --- every new page answers, with the nine tabs, and uses the "one screen" layout ---
+  for (auto p : {"/", "/what", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system"}) {
+    server.page("GET", p); const std::string& b = server.lastBody;
+    CHECK(server.lastCode == 200 && has(b, "<body class=one>") && has(b, ">Settings</a></nav>") && has(b, "<div id=splash><img src=/logo.png") && has(b, "Version 2.3.0</div>") && has(b, "},3000)"));
+    if (server.lastCode != 200) std::cout << "  page " << p << "\n";
+  }
+  // --- Home: the panel's picture, two rows, no heading and no "Showing" line ---
+  server.page("GET", "/"); { const std::string& b = server.lastBody;
+    CHECK(has(b, "class=hpv") && has(b, "src=/preview.bmp") && has(b, "Send a message to your TurboDMD</b>") && has(b, "What to display") && !has(b, "<div class=title>") && !has(b, "Showing") && !has(b, "Feeds and animations") && !has(b, "Colour test") && !has(b, "Restart") && !has(b, "Back to the clock")); }
+  server.page("GET", "/preview.bmp"); CHECK(server.lastCode == 200 && server.lastBody.size() == 54 + 1024 + 4096 && server.lastBody.substr(0, 2) == "BM" && bmpWidth(server.lastBody) == 128);
+  { brightness = 26; applyBrightness(true); drawClock(); server.page("GET", "/preview.bmp");            // a dim panel, a bright picture
+    int lit = 0; for (size_t i = 54 + 1024; i < server.lastBody.size(); i++) if ((uint8_t)server.lastBody[i] == 0xF0) lit++; CHECK(lit > 150); brightness = 128; applyBrightness(true); }
+  // --- splash: on or off, and how long ---
+  server.page("POST", "/settings/splash", {{"splash_secs","8"}}); CHECK(splashSecs == 8 && server.sent["Location"] == "/settings");
+  server.page("GET", "/settings"); CHECK(has(server.lastBody, "},8000)") && has(server.lastBody, "8 seconds"));
+  server.page("POST", "/settings/splash", {{"k","splash"}}); CHECK(!splashOn); server.page("GET", "/"); CHECK(!has(server.lastBody, "id=splash"));
+  server.page("POST", "/settings/splash", {{"k","splash"}}); server.page("POST", "/settings/splash", {{"splash_secs","99"}}); CHECK(splashOn && splashSecs == 10);
+  server.page("POST", "/settings/splash", {{"splash_secs","3"}});
+  // --- Settings: the tests and the system buttons moved here, and come back here ---
+  server.page("GET", "/settings/tests"); CHECK(has(server.lastBody, "Colour test") && has(server.lastBody, "Test pattern") && has(server.lastBody, "Show logo"));
+  server.page("POST", "/colourtest", {{"back","/settings/tests"}}); CHECK(testActive && server.sent["Location"] == "/settings/tests");
+  server.page("POST", "/logotest", {{"back","http://evil.example/"}}); CHECK(server.sent["Location"] == "/"); testActive = false; showCurrent();
+  server.page("POST", "/system", {{"a","pause"},{"back","/settings/system"}}); CHECK(displayPaused && server.sent["Location"] == "/settings/system");
+  server.page("GET", "/settings"); CHECK(has(server.lastBody, "Paused")); server.page("POST", "/system", {{"a","resume"},{"back","/settings/system"}}); CHECK(!displayPaused);
+  // --- What to display ---
+  { bool a0 = animEveryMin > 0; server.page("POST", "/what", {{"k","anim"}}); CHECK((animEveryMin > 0) == !a0 && server.sent["Location"] == "/what");
+    server.page("GET", "/what"); CHECK(has(server.lastBody, "Animations") && has(server.lastBody, a0 ? "oo off'>OFF" : "oo on'>ON")); server.page("POST", "/what", {{"k","anim"}}); CHECK((animEveryMin > 0) == a0); }
+  // --- how a message is laid out: wrapped when it fits, one scrolling line when it does not ---
+  { WLayout a = wmLayout("Hi", 1, 1); CHECK(!a.scroll && a.lines.size() == 1 && a.lines[0] == "Hi");
+    WLayout b = wmLayout("Dinner is ready in ten", 1, 0); CHECK(!b.scroll && b.lines.size() == 2 && b.lines[0] == "Dinner is ready" && b.lines[1] == "in ten");   // Arcade Small: 16 letters across, 3 lines down
+    WLayout c = wmLayout("one|two|three", 2, 0); CHECK(!c.scroll && c.lines.size() == 3);
+    WLayout d = wmLayout("Dinner is ready in ten minutes", 1, 2); CHECK(d.scroll && d.line == "Dinner is ready in ten minutes" && d.stripW == 30 * 24);
+    WLayout e = wmLayout("Supercalifragilistic", 1, 0); CHECK(e.scroll);                                 // a single word wider than the panel
+    WLayout f = wmLayout("hello", 0, 2); CHECK(!f.scroll && f.lines[0] == "HELLO" && wmTextW(wmFace(0, 2), "HELLO") == 5 * 18 - 3);   // Classic is capitals
+    CHECK(wmLineH(wmFace(1, 0)) == 8 && wmLineH(wmFace(1, 2)) == 24 && wmLineH(wmFace(3, 0)) == 13 && wmLineH(wmFace(3, 1)) == 18 && wmLineH(wmFace(3, 2)) == 26);
+    CHECK(wmPrepare("caf\xC3\xA9\nbar", false) == "caf|bar"); }
+  // --- Send: shown at once in the chosen font and colour, for the time chosen, and the choices are remembered ---
+  server.page("POST", "/message", {{"text","Hi"},{"font","arcade"},{"size","large"},{"colour","green"},{"hold_n","5"},{"hold_unit","minutes"},{"when","now"}});
+  CHECK(server.lastCode == 303 && server.sent["Location"] == "/" && noteMode && wmOn && showingText() == "message" && boardText() == "Hi" && holdArmed && holdMs == 300000UL);
+  { int lit = 0, other = 0, top = 99, bottom = -1; for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { if (dma->G[y][x] == 255 && dma->R[y][x] == 0) { lit++; top = std::min(top, y); bottom = std::max(bottom, y); } else if (dma->R[y][x] || dma->G[y][x]) other++; }
+    CHECK(lit > 100 && other == 0 && top >= 4 && bottom <= 27 && bottom - top >= 18); }                  // green only, 24 high letters, in the middle
+  CHECK(wmSetFont == 1 && wmSetSize == 2 && wmSetCol == 1 && wmHoldN == 5 && wmHoldUnit == 0);
+  server.page("GET", "/message"); CHECK(has(server.lastBody, "value=large selected") && has(server.lastBody, "name=colour id=mc value=green") && has(server.lastBody, "<option selected>5</option>") && has(server.lastBody, ">Send</button>"));
+  server.page("GET", "/"); CHECK(has(server.lastBody, "Back to the clock"));
+  tick(299000); CHECK(noteMode); tick(1500); CHECK(!noteMode && showingText() == "clock");              // five minutes, then the clock
+  // "Until I change it" stays; Back to the clock ends it
+  server.page("POST", "/message", {{"text","Stay"},{"font","classic"},{"size","medium"},{"colour","red"},{"hold_n","5"},{"hold_unit","forever"},{"when","now"}});
+  CHECK(noteMode && !holdArmed && wmHoldUnit == 2); tick(3600000); CHECK(noteMode);
+  { int red = 0, other = 0; for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { if (dma->R[y][x] == 255 && dma->G[y][x] == 0) red++; else if (dma->R[y][x] || dma->G[y][x]) other++; } CHECK(red > 60 && other == 0); }
+  server.page("POST", "/mode", {{"m","dmd"}}); CHECK(!noteMode);
+  // a message that does not fit scrolls: the lights move, from the right edge to the left
+  server.page("POST", "/message", {{"text","The quick brown fox jumps over the lazy dog"},{"font","terminal"},{"size","large"},{"colour","amber"},{"hold_n","1"},{"hold_unit","hours"},{"when","now"}});
+  CHECK(noteMode && wmLay.scroll && holdMs == 3600000UL);
+  { auto leftmost = [] { for (int x = 0; x < 128; x++) for (int y = 0; y < 32; y++) if (dma->R[y][x]) return x; return 999; };
+    tick(500); int a = leftmost(); tick(500); int b = leftmost(); CHECK(a > 60 && a < 128 && b < a && a - b >= 25 && a - b <= 35);     // 60 lights a second
+    tick(20000); CHECK(litPixels() > 50); }
+  // a message from Mintyserver (the Vestaboard way) replaces it and is drawn on tiles as before
+  req("POST", "/local-api/text", "TILES"); CHECK(noteMode && !wmOn && boardText() == "TILES"); exitNote();
+  server.page("POST", "/message", {{"text","   "},{"when","now"}}); CHECK(!noteMode && server.sent["Location"] == "/message");      // nothing to show
+  // --- the pictures the page shows ---
+  server.page("GET", "/message/preview.bmp", {{"t","Hi"},{"f","arcade"},{"z","medium"},{"c","orange"}});
+  CHECK(server.lastCode == 200 && bmpWidth(server.lastBody) == 128 && server.lastBody.size() == 62 + 16 * 32 && (uint8_t)server.lastBody[60] == 255 && (uint8_t)server.lastBody[59] == 102);
+  { int lit = 0; for (size_t i = 62; i < server.lastBody.size(); i++) lit += __builtin_popcount((uint8_t)server.lastBody[i]); CHECK(lit > 40); }
+  server.page("GET", "/message/preview.bmp", {{"t","Dinner is ready in ten minutes"},{"f","arcade"},{"z","large"},{"c","red"}}); CHECK(bmpWidth(server.lastBody) == 720);
+  server.page("GET", "/message/preview.bmp", {{"t","Dinner is ready in ten minutes"},{"f","arcade"},{"z","large"},{"c","red"},{"crop","1"}}); CHECK(bmpWidth(server.lastBody) == 128);
+  { std::string longText(255, 'W'); server.page("GET", "/message/preview.bmp", {{"t",longText},{"f","arcade"},{"z","large"},{"c","red"}}); CHECK(bmpWidth(server.lastBody) == 1600); }   // never a huge picture
+  // --- Schedule: up to five wait, each can be changed or cancelled, and they survive a restart ---
+  prefPut().clear();
+  for (int i = 0; i < 5; i++) { std::string n = std::to_string(10 * (i + 1));
+    server.page("POST", "/message", {{"text","Later " + n},{"font","silkscreen"},{"size","small"},{"colour","amber"},{"hold_n","2"},{"hold_unit","hours"},{"when","in"},{"in_n",n},{"in_unit","minutes"}});
+    CHECK(server.sent["Location"] == "/message/scheduled" && (int)wmWaiting.size() == i + 1 && !noteMode); }
+  server.page("POST", "/message", {{"text","One too many"},{"when","in"},{"in_n","5"},{"in_unit","minutes"}}); CHECK(server.sent["Location"] == "/message?full=1" && wmWaiting.size() == 5);
+  server.page("GET", "/message", {{"full","1"}}); CHECK(has(server.lastBody, "Five messages are already waiting") && has(server.lastBody, "5 of 5 waiting"));
+  server.page("GET", "/"); CHECK(has(server.lastBody, "5 waiting"));
+  server.page("GET", "/message/scheduled"); { const std::string& b = server.lastBody; int n = 0; for (size_t q = 0; (q = b.find(">Cancel</button>", q)) != std::string::npos; q++) n++;
+    CHECK(n == 5 && has(b, "Later 10") && has(b, "for 2 hours") && has(b, "Today ") + has(b, "Tomorrow ") >= 1 && has(b, "&crop=1") && has(b, ">Edit</a>")); }
+  CHECK(wmWaiting[0].text == "Later 10" && wmWaiting[4].text == "Later 50" && wmWaiting[0].holdS == 7200 && wmWaiting[0].font == 2 && wmWaiting[0].size == 0 && wmWaiting[0].col == 2);
+  { uint32_t id = wmWaiting[1].id; std::string ids = std::to_string(id);
+    server.page("GET", "/message", {{"edit",ids}}); CHECK(has(server.lastBody, ">Later 20</textarea>") && has(server.lastBody, ("name=edit value='" + ids + "'").c_str()) && has(server.lastBody, "id=sb>Schedule</button>") && has(server.lastBody, "value=silkscreen selected") && has(server.lastBody, "value=hours selected"));
+    server.page("POST", "/message", {{"edit",ids},{"text","Changed"},{"font","arcade"},{"size","small"},{"colour","red"},{"hold_n","10"},{"hold_unit","minutes"},{"when","in"},{"in_n","3"},{"in_unit","hours"}});
+    CHECK(wmWaiting.size() == 5 && waitingIndex(id) < 0 && wmWaiting[4].text == "Changed" && wmWaiting[4].holdS == 600);          // took the old one's place, now the last to be shown
+    server.page("POST", "/message/cancel", {{"id",std::to_string(wmWaiting[4].id)}}); CHECK(wmWaiting.size() == 4 && server.sent["Location"] == "/message/scheduled"); }
+  { std::string saved = prefPut()["wmSched"]; CHECK(saved.find("Later 10") != std::string::npos && saved.find("Changed") == std::string::npos);
+    prefStrOverride()["wmSched"] = saved; wmWaiting.clear(); loadWaiting(); CHECK(wmWaiting.size() == 4 && wmWaiting[0].text == "Later 10" && wmWaiting[0].font == 2 && wmWaiting[0].holdS == 7200);
+    prefStrOverride()["wmSched"] = "not json"; loadWaiting(); CHECK(wmWaiting.empty()); prefStrOverride()["wmSched"] = saved; loadWaiting(); }
+  // its time comes: shown by itself, and gone from the list (the later of two due together wins)
+  wmWaiting[0].at = (uint32_t)time(nullptr) - 5; wmWaiting[1].at = (uint32_t)time(nullptr) - 1; tick(1200);
+  CHECK(noteMode && wmOn && boardText() == "Later 30" && wmWaiting.size() == 2 && holdMs == 7200000UL && wmFont == 2);
+  server.page("POST", "/message", {{"edit",std::to_string(wmWaiting[0].id)},{"text","Now instead"},{"when","now"}}); CHECK(wmWaiting.size() == 1 && boardText() == "Now instead");   // Send on a waiting message shows it now
+  wmWaiting.clear(); saveWaiting(); exitNote();
+  // --- the 24 squares: readings chosen, Mintyserver and Home Assistant together ---
+  { std::string P = "mintyserver/feed/turbodmd/";
+    featFeed = true; featMqtt = true; useHa = true; feedPrefix = "mintyserver/feed/turbodmd"; feedGroupsOff = "\n"; feedItemsOff = "\n"; mqttReconnect = true; mqttRetryAt = 0; tick(200); feedClear();
+    auto piece = [](int order) { return "{\"text\":\"X\",\"label\":\"R" + std::to_string(order) + "\",\"order\":" + std::to_string(order) + "}"; };
+    for (int i = 0; i < 20; i++) mqtt.inject(P + "house.r" + std::to_string(100 + i), piece(100 + i));
+    for (int i = 0; i < 3; i++) mqtt.inject("runboard/a3a4a5/feed/ha.r" + std::to_string(i), piece(200 + i));
+    CHECK(feedPieces.size() == 23 && feedShownCount() == 23);
+    server.page("GET", "/feeds/readings", {{"src","m"},{"g","house"}}); { const std::string& b = server.lastBody; int f = 0; for (size_t q = 0; (q = b.find("<i class=f></i>", q)) != std::string::npos; q++) f++;
+      CHECK(f == 23 && has(b, "<b>23 of 24</b> readings chosen") && has(b, "Page 1 of 4") && !has(b, "No more space")); }
+    server.page("GET", "/feeds/source", {{"src","h"}}); CHECK(has(server.lastBody, "<b>23 of 24</b>"));
+    mqtt.inject(P + "car.a", piece(300)); CHECK(feedShownCount() == 24 && !feedListHas(feedItemsOff, "m:car.a"));
+    mqtt.inject(P + "car.b", piece(301)); mqtt.inject("runboard/a3a4a5/feed/ha.late", piece(302));              // the squares are full: new readings start switched off
+    CHECK(feedPieces.size() == 26 && feedShownCount() == 24 && feedListHas(feedItemsOff, "m:car.b") && feedListHas(feedItemsOff, "h:ha.late"));
+    server.page("POST", "/feeds/toggle", {{"k","i:m:car.b"},{"back","/feeds/readings?src=m&g=car"}});
+    CHECK(server.sent["Location"] == "/feeds/readings?src=m&g=car&full=1" && feedListHas(feedItemsOff, "m:car.b"));
+    server.page("GET", "/feeds/readings", {{"src","m"},{"g","car"},{"full","1"}});
+    CHECK(has(server.lastBody, "No more space. Switch off one or more readings before trying to add more.") && has(server.lastBody, "<i class='f full'></i>") && has(server.lastBody, "<b>24 of 24</b>"));
+    server.page("POST", "/feeds/toggle", {{"k","i:m:house.r100"},{"back","/feeds/readings?src=m&g=house"}}); CHECK(feedShownCount() == 23 && server.sent["Location"] == "/feeds/readings?src=m&g=house");
+    server.page("POST", "/feeds/toggle", {{"k","i:m:car.b"},{"back","/feeds/readings?src=m&g=car"}}); CHECK(feedShownCount() == 24 && !feedListHas(feedItemsOff, "m:car.b"));
+    // a whole group is refused the same way when it would not fit
+    server.page("POST", "/feeds/toggle", {{"k","g:h:ha"},{"back","/feeds/source?src=h"}}); CHECK(feedShownCount() == 21 && feedListHas(feedGroupsOff, "h:ha"));
+    server.page("POST", "/feeds/toggle", {{"k","i:m:house.r100"},{"back","/feeds"}}); CHECK(feedShownCount() == 22);
+    for (int i = 0; i < 2; i++) mqtt.inject(P + "pool.p" + std::to_string(i), piece(400 + i)); CHECK(feedShownCount() == 24);
+    server.page("POST", "/feeds/toggle", {{"k","g:h:ha"},{"back","/feeds/source?src=h"}}); CHECK(server.sent["Location"] == "/feeds/source?src=h&full=1" && feedListHas(feedGroupsOff, "h:ha"));
+    // the list holds 48. When it is full, a switched-off reading with a higher order makes way; one that is switched on never does
+    for (int i = 0; i < 30; i++) mqtt.inject(P + "extra.e" + std::to_string(i), piece(500 + i));
+    CHECK(feedPieces.size() == 48 && feedShownCount() == 24);
+    { bool last = false, over = false; for (auto& q : feedPieces) { if (q.id == "extra.e19") last = true; if (q.id == "extra.e20") over = true; } CHECK(last && !over); }
+    mqtt.inject(P + "early.one", piece(5));
+    { bool early = false, last = false; int on = 0; for (auto& q : feedPieces) { if (q.id == "early.one") early = true; if (q.id == "extra.e19") last = true; if (feedIsOn(q)) on++; }
+      CHECK(feedPieces.size() == 48 && early && !last && on == 24 && feedPieces[0].id == "early.one" && !feedIsOn(feedPieces[0])); }
+    CHECK(capabilitiesJson().indexOf("\"max_pieces\":48") > 0);
+    // the panel shows only the 24 that are on
+    CHECK(feedPages() == 8 && feedShownAt(23) && !feedShownAt(24));
+    feedClear(); feedItemsOff = "\n"; feedGroupsOff = "\n"; useHa = false; featFeed = false; featMqtt = false; saveFeatures(); tick(200); }
+  // --- wording: nothing sends people to a page that no longer exists, and no date is offered anywhere ---
+  featMqtt = true; mqtt.conn = false; mqttRetryAt = millis() + 600000; { bool old = false, found = false; for (auto& p : diagProblems()) { if (p.indexOf("Features page") >= 0) old = true; if (p.indexOf("under Feeds") >= 0) found = true; } CHECK(!old && found); } featMqtt = false;
+  server.page("GET", "/display"); CHECK(!has(server.lastBody, " date") && !has(server.lastBody, "Date"));
+  prefStrOverride().clear(); prefIntOverride().clear(); loadSettings(); loadFeatures(); loadWaiting();
+  server.authOk = true; exitNote(); tick(100);
+  std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
+}
 int main() {
   setup();
   // start-up: the logo for 5 s, then version, IP address and name for 10 s
@@ -760,11 +923,13 @@ int main() {
     colourMode = 2; shadeColour(15, r, g); CHECK(r == 0 && g == 255); shadeColour(1, r, g); CHECK(r == 2 && g == 0);
     shadeColour(8, r, g); CHECK(r == 40 && g == 43); }
   { auto bc = base; bc["cmode"] = "1"; post(bc); CHECK(colourMode == 1); bc["cmode"] = "7"; post(bc); CHECK(colourMode == 2); }
-  server.request("GET", "/", "", ""); CHECK(server.lastBody.find("Colour test") != std::string::npos);
+  server.request("GET", "/settings/tests", "", ""); CHECK(server.lastBody.find("Colour test") != std::string::npos);
   server.request("GET", "/display", "", ""); CHECK(server.lastBody.find("value=2 selected>Red to amber") != std::string::npos);
   v12tests();
   rawtests();
   familytests();
+  v23tests(false);     // a brand-new board
+  v23tests(true);      // a board upgraded from 2.2.0, with the settings that version saved
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
@@ -773,9 +938,20 @@ int main() {
   // TD_PAGES=<folder>: write each web page there as HTML, for looking at in a browser (not a test)
   if (const char* dir = getenv("TD_PAGES")) {
     server.headers.clear(); server.authOk = true; apMode = false; adminPass = ADMIN_PASS; updAvail = true; updLatest = "2.2.1"; updNotes = "Example notes";
-    const char* pg[][2] = {{"/","home"},{"/display","display"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/feeds/schedule","feeds-schedule"},{"/feeds/setup","feeds-setup"},{"/feeds/connection","feeds-connection"},{"/mintyserver","mintyserver"},{"/files","files"},{"/wifi","wifi"},{"/updates","updates"},{"/diag","diag"},{"/info","info"}};
+    const char* pg[][2] = {{"/","home"},{"/display","display"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/feeds/schedule","feeds-schedule"},{"/feeds/setup","feeds-setup"},{"/feeds/connection","feeds-connection"},{"/mintyserver","mintyserver"},{"/files","files"},{"/wifi","wifi"},{"/updates","updates"},{"/diag","diag"},{"/info","info"},
+      {"/what","what"},{"/message","message"},{"/message/scheduled","scheduled"},{"/settings","settings"},{"/settings/splash","settings-splash"},{"/settings/tests","settings-tests"},{"/settings/system","settings-system"}};
     auto put = [&](const std::string& name, const std::string& body) { FILE* f = fopen((std::string(dir) + "/" + name).c_str(), "wb"); if (f) { fwrite(body.data(), 1, body.size(), f); fclose(f); } };
+    // some life for the pictures: a message on the panel, two waiting, and readings that fill the 24 squares
+    wmWaiting.clear(); addWaiting("Dinner is ready", 1, 1, 2, 1800, (uint32_t)time(nullptr) + 900); addWaiting("Leave for the airport at 6", 3, 1, 0, 0, (uint32_t)time(nullptr) + 7200);
+    featFeed = true; featMqtt = true; mqttReconnect = true; tick(200); feedActive = "mintyserver/feed/turbodmd"; feedItemsOff = "\n"; feedGroupsOff = "\n"; feedClear();
+    for (int i = 0; i < 26; i++) { char id[24], body[96]; snprintf(id, sizeof(id), "house.r%02d", i); snprintf(body, sizeof(body), "{\"label\":\"ROOM %d\",\"text\":\"%d C\",\"order\":%d}", i + 1, 18 + i % 5, i); mqtt.inject(std::string("mintyserver/feed/turbodmd/") + id, body); }
+    server.page("GET", "/feeds/readings", {{"src","m"},{"g","house"},{"full","1"}}); { FILE* f = fopen((std::string(dir) + "/readings-full.html").c_str(), "wb"); if (f) { fwrite(server.lastBody.data(), 1, server.lastBody.size(), f); fclose(f); } }
+    server.page("GET", "/feeds/source", {{"src","m"}}); { FILE* f = fopen((std::string(dir) + "/source.html").c_str(), "wb"); if (f) { fwrite(server.lastBody.data(), 1, server.lastBody.size(), f); fclose(f); } }
+    { const char* pv[][5] = {{"msg-still.bmp","Hi Paul","arcade","medium","amber"},{"msg-scroll.bmp","Dinner is ready in ten minutes","terminal","large","green"},{"sched-0.bmp","Dinner is ready","arcade","medium","amber"},{"sched-1.bmp","Leave for the airport at 6","terminal","medium","red"}};
+      for (auto& x : pv) { std::map<std::string, std::string> a = {{"t",x[1]},{"f",x[2]},{"z",x[3]},{"c",x[4]}}; if (std::string(x[0]).rfind("sched", 0) == 0) a["crop"] = "1"; server.page("GET", "/message/preview.bmp", a); put(x[0], server.lastBody); } }
+    showWebMessage("Hi Paul", 1, 1, 2, 0); server.page("GET", "/preview.bmp"); { FILE* f = fopen((std::string(dir) + "/preview.bmp").c_str(), "wb"); if (f) { fwrite(server.lastBody.data(), 1, server.lastBody.size(), f); fclose(f); } }
     for (auto& x : pg) { server.page("GET", x[0]); put(std::string(x[1]) + ".html", server.lastBody); }
+    exitNote(); clock24 = false; drawClock(); server.page("GET", "/preview.bmp"); put("clock-12h.bmp", server.lastBody); clock24 = true; drawClock(); server.page("GET", "/preview.bmp"); put("clock-24h.bmp", server.lastBody);
     server.authOk = false; server.page("GET", "/login"); put("login.html", server.lastBody);
     server.page("POST", "/login", {{"password","nope"}}); put("login-wrong.html", server.lastBody);
     apMode = true; server.page("GET", "/setup"); put("setup.html", server.lastBody); apMode = false; server.authOk = true;    sendInstalling("2.2.1"); put("installing.html", server.lastBody);
