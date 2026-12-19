@@ -60,6 +60,7 @@
 #include "family_css.h"   // the page style shared with TurboDMD Colour (made by tools/make_assets.py)
 #include "logo.h"         // the logo for the web pages and for the panel (made by tools/make_assets.py)
 #include "icons.h"        // the home-screen icons for phones (made by tools/make_assets.py)
+#include "fonts.h"        // the message fonts and the clock font Run 18 (made by tools/make_assets.py)
 
 // ======================= EDIT THESE (optional) ================
 // Wi-Fi is set up on the board itself: the "TurboDMD-Setup" hotspot or the browser
@@ -115,10 +116,13 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 //         "runboard" and the Home Assistant ids still start runboard_ so nothing saved is lost.
 // 2.1.0 = MQTT data feed (pieces as a live info page in green, amber and red, with bars), progress bar on
 //         the web page while an update installs, home-screen icons for phones.
+// 2.3.0 = splash screen, Settings tab, new Home (panel picture, two rows), Send a message in four fonts,
+//         three sizes and four colours with scrolling and up to five scheduled messages, the clock in
+//         Run 18 with no date, and the 24 squares that show how many readings are chosen.
 // 2.2.0 = the Features page became the Feeds pages (a stacked menu, every page fits one phone screen),
 //         readings switched by group and one by one, every switched-on feed shown each time,
 //         request limits for the built-in feeds, Timers removed.
-#define FW_VERSION "2.2.0"
+#define FW_VERSION "2.3.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -128,6 +132,10 @@ enum CardKind : uint8_t { KIND_NONE, KIND_TURBO, KIND_RUNDMD };
 struct RdEntry { uint16_t index; bool enabled; uint8_t frames, steps; uint32_t start; char name[44]; };
 
 String hostName = DEFAULT_HOSTNAME;      // name on the network, changed on the Wi-Fi page
+// A message font at one size (f = nullptr is Classic, the 5 x 7 letters), and a message waiting to be shown.
+struct WFace { const MFont* f; uint8_t scale, gap; };
+struct WSched { uint32_t id, at, holdS; String text; uint8_t font, size, col; };
+struct WLayout { bool scroll = false; std::vector<String> lines; String line; int stripW = 0; };
 // Time zones offered on the Wi-Fi page (same names as TurboDMD Colour) and their clock-change rules
 // One piece of the data feed (see "data feed" further down). It is defined here, before the first
 // function, because the Arduino builder lists every function at that point and they must know the type.
@@ -324,7 +332,9 @@ inline bool cornerAt(int x, int y, uint8_t& r, uint8_t& g) {
   return true;
 }
 
+uint8_t shadow[128 * 32];   // what the panel shows, for the picture on the Home page: red level << 4 | green level
 void putPixel(int x, int y, uint8_t r, uint8_t g) {
+  shadow[y * W + x] = (r & 0xF0) | (g >> 4);
   if (invertData) { r = 255 - r; g = 255 - g; }
   dma->drawPixelRGB888(swapPanels ? (x + 64) % W : x, y, r, g, 0);
 }
@@ -454,8 +464,11 @@ bool holdArmed = false;
 unsigned long holdStart = 0, holdMs = 0;
 
 bool noteOnTop();
+bool wmOn = false;           // the last message came from the Send a message page (drawn in its own font, not on tiles)
+void drawWebMsg();
 void drawNote() {
   if (!noteOnTop()) return;   // a scoreboard, timer or alarm has the screen
+  if (wmOn) { drawWebMsg(); return; }
   canvas.fillScreen(P_OFF);
   for (int r = 0; r < ROWS; r++) {
     for (int c = 0; c < COLS; c++) {
@@ -568,6 +581,26 @@ void serviceFlips() {
 // ---------------- clock ----------------
 bool timeValid() { return time(nullptr) > 1700000000; }
 
+// The clock is drawn in Run 18: ready-drawn digits 18 lights high, a colon, and small A, P and M
+// that sit on the bottom line. Two dark columns between characters. No date (2.3.0).
+int run18Index(char c) { return c >= '0' && c <= '9' ? c - '0' : c == ':' ? 10 : c == 'A' ? 11 : c == 'P' ? 12 : c == 'M' ? 13 : -1; }
+int run18Width(const char* s) {
+  int w = 0;
+  for (; *s; s++) { int i = run18Index(*s); if (i >= 0) w += pgm_read_byte(&RUN18_W[i]) + 2; }
+  return max(0, w - 2);
+}
+void run18Draw(const char* s, int x, int y, uint8_t shade, bool hideColon) {
+  for (; *s; s++) {
+    int i = run18Index(*s); if (i < 0) continue;
+    int w = pgm_read_byte(&RUN18_W[i]);
+    if (!(i == 10 && hideColon))
+      for (int r = 0; r < 18; r++) {
+        uint32_t bits = pgm_read_dword(&RUN18_R[i][r]);
+        for (int c = 0; c < w; c++) if (bits >> (31 - c) & 1) canvas.drawPixel(x + c, y + r, shade);
+      }
+    x += w + 2;
+  }
+}
 void drawClock() {
   canvas.fillScreen(0);
   if (!timeValid()) {
@@ -578,15 +611,9 @@ void drawClock() {
   }
   time_t now = time(nullptr); struct tm t; localtime_r(&now, &t);
   int hr = clock24 ? t.tm_hour : ((t.tm_hour + 11) % 12 + 1);
-  char hm[6]; snprintf(hm, sizeof(hm), clock24 ? "%02d:%02d" : "%d:%02d", hr, t.tm_min);
-  if (t.tm_sec % 2) { char* p = strchr(hm, ':'); if (p) *p = ' '; }   // blinking colon
-  canvas.setTextSize(3); canvas.setTextColor(15);
-  int wpx = strlen(hm) * 18 - 3;
-  canvas.setCursor((W - wpx) / 2, 0); canvas.print(hm);
-  char date[20]; strftime(date, sizeof(date), "%a %d %b", &t);
-  for (char* p = date; *p; p++) *p = toupper(*p);
-  canvas.setTextSize(1); canvas.setTextColor(8);
-  canvas.setCursor((W - (int)strlen(date) * 6 + 1) / 2, 24); canvas.print(date);
+  char hm[10]; snprintf(hm, sizeof(hm), clock24 ? "%02d:%02d" : "%d:%02d", hr, t.tm_min);
+  if (!clock24) strcat(hm, t.tm_hour < 12 ? "AM" : "PM");
+  run18Draw(hm, (W - run18Width(hm)) / 2, (H - 18) / 2, 15, t.tm_sec % 2);   // the colon blinks, keeping its place
   present(false);
 }
 
@@ -848,6 +875,10 @@ int  infoSecs;            // seconds each info screen stays up
 uint8_t colUp;            // timer digits colour (NOTE_PAL index), used with Mixed colours
 extern int infoColours;
 uint8_t upCol() { return infoColours == 1 ? colUp : P_TEXT; }
+// Send a message (2.3.0): the choices last used, and the splash screen of the web pages
+int wmSetFont = 1, wmSetSize = 1, wmSetCol = 2;   // Arcade, Medium, amber
+int wmHoldN = 30, wmHoldUnit = 0;                 // "Display message for": a number and 0 minutes, 1 hours, 2 until I change it
+bool splashOn = true; int splashSecs = 3;
 // Live info settings
 String wxLat, wxLon, wxPlace;
 String newsUrl;
@@ -879,6 +910,10 @@ void loadFeatures() {
   { int h = prefs.getInt("useHa", -1); useHa = h < 0 ? (featMqtt && !featFeed) : h > 0; }
   feedGroupsOff = prefs.getString("fdGOff", "\n"); feedItemsOff = prefs.getString("fdIOff", "\n");
   if (!feedGroupsOff.startsWith("\n")) feedGroupsOff = "\n"; if (!feedItemsOff.startsWith("\n")) feedItemsOff = "\n";
+  wmSetFont = constrain(prefs.getInt("wmFont", 1), 0, 3); wmSetSize = constrain(prefs.getInt("wmSize", 1), 0, 2);
+  wmSetCol = constrain(prefs.getInt("wmCol", 2), 0, 3);
+  wmHoldN = constrain(prefs.getInt("wmHoldN", 30), 1, 999); wmHoldUnit = constrain(prefs.getInt("wmHoldU", 0), 0, 2);
+  splashOn = prefs.getBool("splOn", true); splashSecs = constrain(prefs.getInt("splSecs", 3), 1, 10);
   infoMono     = prefs.getBool("imono", false);
   infoColours  = prefs.getInt("icol", infoMono ? 2 : 0);
   noteFollow   = prefs.getBool("nfollow", true);
@@ -927,6 +962,9 @@ void saveFeatures() {
   prefs.putInt("useHa", useHa ? 1 : 0); prefs.putString("fdGOff", feedGroupsOff); prefs.putString("fdIOff", feedItemsOff);
   prefs.putBool("imono", infoColours == 2); prefs.putInt("icol", infoColours); prefs.putBool("nfollow", noteFollow);
   prefs.putInt("ievery", infoEveryMin); prefs.putInt("isecs", infoSecs);
+  prefs.putInt("wmFont", wmSetFont); prefs.putInt("wmSize", wmSetSize); prefs.putInt("wmCol", wmSetCol);
+  prefs.putInt("wmHoldN", wmHoldN); prefs.putInt("wmHoldU", wmHoldUnit);
+  prefs.putBool("splOn", splashOn); prefs.putInt("splSecs", splashSecs);
   prefs.putInt("colUp", colUp);
   prefs.putString("wxLat", wxLat); prefs.putString("wxLon", wxLon); prefs.putString("wxPlace", wxPlace);
   prefs.putString("newsUrl", newsUrl);
@@ -1175,7 +1213,8 @@ void toggleNote() { if (noteMode) exitNote(); else { enterNote(); armHold(); } }
 
 // A new message: switch to the Note, run the transition, restart the hold timer
 void showMessage(const uint8_t msg[ROWS][COLS], const String& strategy, int stepMs, int stepSize) {
-  bool wasNote = noteMode;
+  bool wasNote = noteMode && !wmOn;
+  wmOn = false;
   memcpy(board, msg, sizeof(board));
   stopAnimation(); testActive = false;
   noteMode = true;
@@ -1198,6 +1237,196 @@ void showMessage(const uint8_t msg[ROWS][COLS], const String& strategy, int step
   mqttStateChanged();
 }
 
+// ---------------- messages from the Send a message page (2.3.0) ----------------
+// Ordinary text in one of four fonts, three sizes and four colours. A message that fits the panel
+// is shown still, on as many lines as it needs. One that does not fit scrolls along a single line.
+// Classic is the 5 x 7 letter font (capitals); Arcade, Silkscreen and Terminal are drawn from the
+// tables in fonts.h, doubled or trebled for the larger sizes.
+const int WM_FONTS = 4, WM_SIZES = 3, WM_COLS = 4, WM_MAX_TEXT = 255, WM_MAX_WAITING = 5, WM_SCROLL_PX_S = 60, WM_STRIP_MAX = 1600;
+const char* const WM_FONT_KEY[WM_FONTS]  = {"classic", "arcade", "silkscreen", "terminal"};
+const char* const WM_FONT_NAME[WM_FONTS] = {"Classic", "Arcade", "Silkscreen", "Terminal"};
+const char* const WM_SIZE_KEY[WM_SIZES]  = {"small", "medium", "large"};
+const char* const WM_SIZE_NAME[WM_SIZES] = {"Small", "Medium", "Large"};
+const char* const WM_COL_KEY[WM_COLS]    = {"red", "green", "amber", "orange"};
+const char* const WM_COL_NAME[WM_COLS]   = {"Red", "Green", "Amber", "Orange"};
+const char* const WM_COL_HEX[WM_COLS]    = {"#ff0000", "#00cc00", "#ffcc00", "#ff6600"};   // as the picture on the web page shows them
+const uint8_t WM_COL_PAL[WM_COLS]        = {P_RED, P_GREEN, P_YELLOW, P_ORANGE};
+int wmIndex(const String& v, const char* const* keys, int n, int fallback) { for (int i = 0; i < n; i++) if (v == keys[i]) return i; return fallback; }
+
+WFace wmFace(int font, int size) {
+  size = constrain(size, 0, 2);
+  WFace none = {nullptr, (uint8_t)(size + 1), (uint8_t)(size + 1)};
+  if (font == 1) { WFace f = {&F_ARCADE, (uint8_t)(size + 1), (uint8_t)(size == 2 ? 2 : 1)}; return f; }
+  if (font == 2) { WFace f = {&F_SILK, (uint8_t)(size + 1), (uint8_t)(size == 2 ? 2 : 1)}; return f; }
+  if (font == 3) { WFace f = {size == 1 ? &F_TERM24 : &F_TERM16, (uint8_t)(size == 2 ? 2 : 1), (uint8_t)(size == 0 ? 1 : 2)}; return f; }
+  return none;
+}
+int wmLineH(const WFace& f) { return (f.f ? f.f->h : 7) * f.scale; }
+int wmCharW(const WFace& f, char c) {
+  if (!f.f) return 6 * f.scale;
+  return (c >= 32 && c < 127 ? pgm_read_byte(&f.f->w[c - 32]) : 0) * f.scale;
+}
+int wmTextW(const WFace& f, const String& s) {
+  int w = 0; for (size_t i = 0; i < s.length(); i++) w += wmCharW(f, s[i]);
+  return f.f ? w : max(0, w - f.scale);
+}
+// Text a font can draw: plain ASCII (Classic: capitals), with | or a new line starting a new line
+String wmPrepare(const String& in, bool classic) {
+  String o;
+  for (size_t i = 0; i < in.length() && (int)o.length() < WM_MAX_TEXT; i++) {
+    unsigned char c = (unsigned char)in[i];
+    if (c == '\n') o += '|';
+    else if (c >= 32 && c < 127) o += classic ? (char)toupper(c) : (char)c;
+  }
+  o.trim();
+  return o;
+}
+// Lines that fit the panel's width. false when a single word is too wide.
+bool wmWrap(const String& text, const WFace& f, std::vector<String>& lines) {
+  String cur, word;
+  for (size_t i = 0; i <= text.length(); i++) {
+    char c = i < text.length() ? text[i] : '|';
+    if (c != ' ' && c != '|') { word += c; continue; }
+    if (word.length()) {
+      String t = cur.length() ? cur + " " + word : word;
+      if (wmTextW(f, t) <= W) cur = t;
+      else {
+        if (wmTextW(f, word) > W) return false;
+        if (cur.length()) lines.push_back(cur);
+        cur = word;
+      }
+      word = "";
+    }
+    if (c == '|' && cur.length()) { lines.push_back(cur); cur = ""; }
+  }
+  return lines.size() > 0;
+}
+WLayout wmLayout(const String& raw, int font, int size) {
+  WFace f = wmFace(font, size);
+  WLayout l;
+  String text = wmPrepare(raw, !f.f);
+  if (wmWrap(text, f, l.lines) && (int)l.lines.size() * wmLineH(f) + ((int)l.lines.size() - 1) * f.gap <= H) return l;
+  l.lines.clear(); l.scroll = true;
+  bool space = false;
+  for (size_t i = 0; i < text.length(); i++) {       // one line: new lines and runs of spaces become one space
+    char c = text[i];
+    if (c == ' ' || c == '|') { space = l.line.length() > 0; continue; }
+    if (space) { l.line += ' '; space = false; }
+    l.line += c;
+  }
+  if (!l.line.length()) l.line = " ";
+  l.stripW = max(1, wmTextW(f, l.line));
+  return l;
+}
+// Drawing goes through wmPlot, so the same code lights the panel and makes the picture for the web page.
+typedef void (*WmPlotFn)(int x, int y);
+WmPlotFn wmPlot = nullptr;
+uint8_t wmPal = P_YELLOW;
+void wmPlotCanvas(int x, int y) { canvas.drawPixel(x, y, wmPal); }
+uint8_t* wmBits = nullptr; int wmBitsW = 0, wmBitsStride = 0;
+void wmPlotBits(int x, int y) { if (x >= 0 && x < wmBitsW && y >= 0 && y < H) wmBits[y * wmBitsStride + x / 8] |= 0x80 >> (x & 7); }
+void wmDrawLine(const WFace& f, const String& s, int x, int y, int clipW) {
+  int sc = f.scale, h = f.f ? f.f->h : 7;
+  for (size_t i = 0; i < s.length(); i++) {
+    char c = s[i]; int cw = wmCharW(f, c);
+    if (x + cw > 0 && x < clipW && c != ' ') {
+      const uint8_t* g = f.f ? nullptr : GLYPH[charToCode(c) < 63 ? charToCode(c) : 0];
+      int cols = f.f ? cw / sc : 5;
+      for (int r = 0; r < h; r++) {
+        uint16_t bits = f.f ? pgm_read_word(&f.f->rows[(c - 32) * h + r]) : 0;
+        for (int col = 0; col < cols; col++) {
+          if (!(f.f ? bits >> (15 - col) & 1 : g[col] >> r & 1)) continue;
+          for (int dy = 0; dy < sc; dy++) for (int dx = 0; dx < sc; dx++) wmPlot(x + col * sc + dx, y + r * sc + dy);
+        }
+      }
+    }
+    x += cw;
+  }
+}
+void wmDraw(const WLayout& l, int font, int size, int xoff, int clipW) {
+  WFace f = wmFace(font, size);
+  if (l.scroll) { wmDrawLine(f, l.line, xoff, max(0, (H - wmLineH(f)) / 2), clipW); return; }
+  int total = (int)l.lines.size() * wmLineH(f) + ((int)l.lines.size() - 1) * f.gap, y = (H - total) / 2;
+  for (auto& ln : l.lines) { wmDrawLine(f, ln, (W - wmTextW(f, ln)) / 2, y, clipW); y += wmLineH(f) + f.gap; }
+}
+// the message on the panel now
+String wmText; int wmFont = 1, wmSize = 1, wmCol = 2;
+WLayout wmLay; unsigned long wmStart = 0, wmLastDraw = 0;
+void drawWebMsg() {
+  canvas.fillScreen(P_OFF);
+  wmPlot = wmPlotCanvas; wmPal = WM_COL_PAL[constrain(wmCol, 0, WM_COLS - 1)];
+  int x = 0;
+  if (wmLay.scroll) {
+    unsigned long pass = (unsigned long)(W + wmLay.stripW) * 1000UL / WM_SCROLL_PX_S;
+    x = W - (int)(((millis() - wmStart) % pass) * WM_SCROLL_PX_S / 1000UL);
+  }
+  wmDraw(wmLay, wmFont, wmSize, x, W);
+  present(true);
+}
+void serviceWebMsg() { if (wmLay.scroll && millis() - wmLastDraw >= 33) { wmLastDraw = millis(); drawNote(); } }
+// Show a message now. holdS = how long it stays, 0 = until it is changed.
+void showWebMessage(const String& text, int font, int size, int col, uint32_t holdS) {
+  wmFont = constrain(font, 0, WM_FONTS - 1); wmSize = constrain(size, 0, WM_SIZES - 1); wmCol = constrain(col, 0, WM_COLS - 1);
+  wmText = wmPrepare(text, false);
+  wmLay = wmLayout(text, wmFont, wmSize);
+  stopAnimation(); testActive = false;
+  wmOn = true; noteMode = true; revealing = flipping = false; memset(seam, 0, sizeof(seam));
+  wmStart = wmLastDraw = millis();
+  holdArmed = holdS > 0; holdStart = millis(); holdMs = (unsigned long)holdS * 1000UL;
+  if (overlayActive()) { popupOn = true; popupUntil = millis() + POPUP_MS; }
+  wakeScreen(); applyBrightness();
+  if (infoShowing()) endInfo();
+  drawNote();
+  mqttStateChanged();
+}
+// --- messages waiting to be shown (kept through a restart) ---
+std::vector<WSched> wmWaiting; unsigned long wmSchedCheck = 0; uint32_t wmSeq = 0;
+void saveWaiting() {
+  JsonDocument d; JsonArray a = d.to<JsonArray>();
+  for (auto& m : wmWaiting) { JsonObject o = a.add<JsonObject>(); o["id"] = m.id; o["at"] = m.at; o["hold"] = m.holdS; o["t"] = m.text; o["f"] = m.font; o["z"] = m.size; o["c"] = m.col; }
+  String out; serializeJson(d, out);
+  prefs.begin("runboard", false); prefs.putString("wmSched", out); prefs.end();
+}
+void loadWaiting() {
+  prefs.begin("runboard", true); String in = prefs.getString("wmSched", "[]"); prefs.end();
+  wmWaiting.clear();
+  JsonDocument d;
+  if (deserializeJson(d, in) || !d.is<JsonArray>()) return;
+  for (JsonObjectConst o : d.as<JsonArrayConst>()) {
+    if ((int)wmWaiting.size() >= WM_MAX_WAITING || !o["t"].is<const char*>()) continue;
+    WSched m; m.id = o["id"] | 0u; m.at = o["at"] | 0u; m.holdS = o["hold"] | 0u; m.text = o["t"].as<const char*>();
+    m.font = constrain((int)(o["f"] | 1), 0, WM_FONTS - 1); m.size = constrain((int)(o["z"] | 1), 0, WM_SIZES - 1); m.col = constrain((int)(o["c"] | 2), 0, WM_COLS - 1);
+    wmWaiting.push_back(m);
+  }
+}
+int waitingIndex(uint32_t id) { for (size_t i = 0; i < wmWaiting.size(); i++) if (wmWaiting[i].id == id) return i; return -1; }
+void cancelWaiting(uint32_t id) { int i = waitingIndex(id); if (i >= 0) { wmWaiting.erase(wmWaiting.begin() + i); saveWaiting(); } }
+// false when five are already waiting. replaceId = the waiting message this one takes the place of.
+bool addWaiting(const String& text, int font, int size, int col, uint32_t holdS, uint32_t at, uint32_t replaceId = 0) {
+  int i = replaceId ? waitingIndex(replaceId) : -1;
+  if (i < 0 && (int)wmWaiting.size() >= WM_MAX_WAITING) return false;
+  if (i >= 0) wmWaiting.erase(wmWaiting.begin() + i);
+  WSched m; m.id = (uint32_t)time(nullptr) * 8u + (wmSeq++ & 7u); m.at = at; m.holdS = holdS; m.text = text.substring(0, WM_MAX_TEXT);
+  m.font = font; m.size = size; m.col = col;
+  size_t pos = 0; while (pos < wmWaiting.size() && wmWaiting[pos].at <= at) pos++;       // kept in the order they will be shown
+  wmWaiting.insert(wmWaiting.begin() + pos, m);
+  saveWaiting();
+  return true;
+}
+void serviceWaiting() {            // show the messages whose time has come (the latest wins if two are due together)
+  if (millis() - wmSchedCheck < 1000) return;
+  wmSchedCheck = millis();
+  if (!wmWaiting.size() || !timeValid()) return;
+  uint32_t now = (uint32_t)time(nullptr); int due = -1;
+  for (size_t i = 0; i < wmWaiting.size(); i++) if (wmWaiting[i].at <= now) due = i;
+  if (due < 0) return;
+  WSched m = wmWaiting[due];
+  wmWaiting.erase(wmWaiting.begin(), wmWaiting.begin() + due + 1);
+  saveWaiting();
+  logEvent("Scheduled message shown");
+  showWebMessage(m.text, m.font, m.size, m.col, m.holdS);
+}
+
 void serviceDisplay() {
   if (testActive) { if ((long)(millis() - testUntil) < 0) return; testActive = false; showCurrent(); }
   serviceTimer();
@@ -1214,7 +1443,7 @@ void serviceDisplay() {
     if (millis() - lastOverlayDraw >= 200) { lastOverlayDraw = millis(); drawTimer(); }
     return;
   }
-  if (noteMode) { serviceReveal(); serviceFlips(); return; }
+  if (noteMode) { if (wmOn) serviceWebMsg(); else { serviceReveal(); serviceFlips(); } return; }
   if (serviceInfo()) return;
   if (millis() - lastClockDraw >= 500) { lastClockDraw = millis(); drawClock(); }
   if (animEveryMin > 0 && sdOk && enabledAnims.size() && !screenDark() &&
@@ -1481,6 +1710,10 @@ int newsIdx = 0, newsShown = 0;
 // ---------------- data feed (shared-contract.md v0.3, section 3) ----------------
 // Ready-made pieces from Mintyserver (or a Home Assistant automation) arrive over MQTT and are
 // shown with the other feeds, three to a page, lowest "order" first.
+// 2.3.0: the board lists up to 48 readings and shows the 24 that are switched on (the 24 squares on
+// the Feeds pages). A reading that arrives when all 24 are taken starts switched off. When the list
+// is full, a reading that is switched on is never dropped: the one with the highest order that is
+// switched off makes way for one with a lower order.
 //   Topic   <feed prefix>/<item id>     retained, one piece per message, at most 300 bytes
 //   Piece   {"label":"LEXUS BATTERY","short":"LEX","text":"67%","value":67,"unit":"%","level":"ok",
 //            "order":10,"min":0,"max":100,"ts":1797540000,"stale_after_s":28800}
@@ -1489,7 +1722,8 @@ int newsIdx = 0, newsShown = 0;
 // The board only listens. It never asks anything for a reading, and it has no stale limit of its
 // own: a piece is stale when its reading is older than the piece's own stale_after_s, or while
 // Mintyserver says it is offline. Until the board has the time, nothing is marked stale.
-const int FEED_MAX = 24;
+const int FEED_MAX = 48;                 // readings listed
+const int FEED_SHOWN_MAX = 24;           // readings switched on at once, Mintyserver and Home Assistant together
 const unsigned FEED_MAX_BYTES = 300;
 const char* FEED_STATUS_TOPIC = "mintyserver/status";
 // (struct FeedPiece is near the top of the file, with the other types the Arduino builder must see first)
@@ -1558,9 +1792,20 @@ bool feedSourceOn(char src) { return src == 'h' ? useHa : featFeed; }
 bool feedIsOn(const FeedPiece& p) {
   return feedSourceOn(p.src) && !feedListHas(feedGroupsOff, feedGroupKey(p)) && !feedListHas(feedItemsOff, feedItemKey(p));
 }
-int feedShownCount() { int n = 0; for (auto& p : feedPieces) if (feedIsOn(p)) n++; return n; }
+int feedShownCount() { int n = 0; for (auto& p : feedPieces) if (feedIsOn(p)) n++; return min(n, FEED_SHOWN_MAX); }
+// true if switching this group ('g', "m:lexus") or reading ('i', "m:lexus.odometer") on still fits in the 24 squares
+bool feedRoomFor(char kind, const String& key) {
+  int on = 0, add = 0;
+  for (auto& p : feedPieces) {
+    if (feedIsOn(p)) { on++; continue; }
+    if (!feedSourceOn(p.src)) continue;
+    if (kind == 'g' ? feedGroupKey(p) == key && !feedListHas(feedItemsOff, feedItemKey(p))
+                    : feedItemKey(p) == key && !feedListHas(feedGroupsOff, feedGroupKey(p))) add++;
+  }
+  return on + add <= FEED_SHOWN_MAX;
+}
 // The n-th reading the panel shows (only the ones switched on), or nullptr
-const FeedPiece* feedShownAt(int n) { for (auto& p : feedPieces) if (feedIsOn(p) && n-- == 0) return &p; return nullptr; }
+const FeedPiece* feedShownAt(int n) { if (n >= FEED_SHOWN_MAX) return nullptr; for (auto& p : feedPieces) if (feedIsOn(p) && n-- == 0) return &p; return nullptr; }
 void feedUpdate(const String& id, const uint8_t* payload, unsigned len, char src = 'm') {
   bool blank = true; for (unsigned i = 0; i < len; i++) if (payload[i] > ' ') { blank = false; break; }
   if (blank) { feedRemove(id, src); return; }
@@ -1568,11 +1813,6 @@ void feedUpdate(const String& id, const uint8_t* payload, unsigned len, char src
   JsonDocument d;
   if (deserializeJson(d, payload, len) || !d.is<JsonObject>()) { feedIgnored++; return; }
   bool known = false; for (auto& q : feedPieces) if (q.id == id && q.src == src) known = true;
-  if (!known && (int)feedPieces.size() >= FEED_MAX) {
-    feedIgnored++;
-    if (!feedWarnedFull) { feedWarnedFull = true; logEvent("Data feed: more than " + String(FEED_MAX) + " pieces, the extra ones are ignored"); }
-    return;
-  }
   FeedPiece p;
   p.id = id; p.src = src;
   p.text = feedClean(d["text"].is<const char*>() ? d["text"].as<const char*>() : "", 15); if (!p.text.length()) p.text = "--";
@@ -1593,6 +1833,20 @@ void feedUpdate(const String& id, const uint8_t* payload, unsigned len, char src
     String unit = d["unit"].is<const char*>() ? String(d["unit"].as<const char*>()) : String(""); unit.trim();
     if (!hasLo && !hasHi && unit == "%") { lo = 0; hi = 100; hasLo = hasHi = true; }   // a percentage needs no range
     if (hasLo && hasHi && hi > lo) p.bar = constrain((int)lround((v - lo) * 100.0 / (hi - lo)), 0, 100);
+  }
+  if (!known && (int)feedPieces.size() >= FEED_MAX) {      // the list is full: a switched-off reading with a higher order makes way
+    int drop = -1;
+    for (int i = (int)feedPieces.size() - 1; i >= 0 && drop < 0; i--) if (!feedIsOn(feedPieces[i]) && feedPieces[i].order > p.order) drop = i;
+    if (drop < 0) {
+      feedIgnored++;
+      if (!feedWarnedFull) { feedWarnedFull = true; logEvent("Data feed: more than " + String(FEED_MAX) + " readings, the extra ones are ignored"); }
+      return;
+    }
+    feedPieces.erase(feedPieces.begin() + drop);
+  }
+  if (!known && feedIsOn(p)) {                               // all 24 squares taken: the new reading starts switched off
+    int on = 0; for (auto& q : feedPieces) if (feedIsOn(q)) on++;
+    if (on >= FEED_SHOWN_MAX) { feedListFlip(feedItemsOff, feedItemKey(p)); saveFeatures(); }
   }
   feedRemove(id, src);
   size_t at = 0;
@@ -1841,6 +2095,7 @@ void featSet(int i, bool on) {
 }
 String showingText();
 String boardText() {   // last message as plain text (for Home Assistant)
+  if (wmOn) return wmText;
   String s;
   for (int r = 0; r < ROWS; r++) { String line; for (int c = 0; c < COLS; c++) line += codeToText(board[r][c]); line.trim(); if (line.length()) { if (s.length()) s += " / "; s += line; } }
   return s;
@@ -2471,7 +2726,7 @@ std::vector<String> diagProblems() {
   if (rr == ESP_RST_BROWNOUT) p.push_back("The last restart was a power dip. Use a 5 V supply of at least 4 A and thick wires to the panels.");
   if (rr == ESP_RST_PANIC || rr == ESP_RST_INT_WDT || rr == ESP_RST_TASK_WDT || rr == ESP_RST_WDT) p.push_back("The last restart was a crash. Download the report below and send it to the firmware author.");
   if (ESP.getMinFreeHeap() < 20000) p.push_back("Memory got low (" + String(ESP.getMinFreeHeap() / 1024) + " KB). Turning off some feeds may help.");
-  if (featMqtt && !mqtt.connected()) p.push_back("The MQTT connection (Home Assistant and the data feed) is turned on but not connected: check the broker address, username and password on the Features page.");
+  if (featMqtt && !mqtt.connected()) p.push_back("The MQTT connection (Home Assistant and the data feed) is turned on but not connected: check the broker address, user name and password under Feeds in the top menu, on its last row.");
   if (featFeed && !featMqtt) p.push_back("The data feed is on but the MQTT connection is off, so no readings can arrive. Turn the connection on from the Feeds page.");
   auto bad = [&](bool on, const String& e, const char* n) { if (on && e.length() && !e.startsWith("ok")) p.push_back(String(n) + ": " + e); };
   bad(featWeather, errWx, "Weather"); bad(featNews, errNews, "News"); bad(featFootball, errFoot, "Football"); bad(featTrains, errTrain, "Trains");
@@ -2670,7 +2925,15 @@ void serviceStartup() {
 // =====================================================================
 struct NavItem { const char* href; const char* name; };
 const NavItem NAV[] = {{"/", "Home"}, {"/display", "Display"}, {"/feeds", "Feeds"}, {"/files", "Files"},
-                       {"/wifi", "Wi-Fi"}, {"/updates", "Updates"}, {"/diag", "Diagnostics"}, {"/info", "Info"}};
+                       {"/wifi", "Wi-Fi"}, {"/updates", "Updates"}, {"/diag", "Diagnostics"}, {"/info", "Info"}, {"/settings", "Settings"}};
+// Black, the logo across nine tenths of the screen, the version at the bottom. Shown once each time
+// the web app is opened (the browser remembers it until the app is closed), not from page to page.
+String splashHtml() {
+  if (!splashOn || apMode) return "";
+  return "<div id=splash><img src=/logo.png alt=''><div>Version " FW_VERSION "</div></div>"
+         "<script>(function(){var s=document.getElementById('splash');try{if(sessionStorage.getItem('splash')){s.remove();return}"
+         "sessionStorage.setItem('splash','1')}catch(e){}setTimeout(function(){s.remove()}," + String(constrain(splashSecs, 1, 10) * 1000) + ")})()</script>";
+}
 
 String pageHead(const char* title, const char* active = "", bool menu = true, const String& extraHead = "", bool one = false) {
   String h = F("<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
@@ -2678,7 +2941,7 @@ String pageHead(const char* title, const char* active = "", bool menu = true, co
                "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=icon type=image/png sizes=192x192 href=/icon-192.png>"
                "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href=/family.css><style>:root{--accent:#ffb300}</style>");
   h += extraHead;
-  h += "<title>" + String(title) + " &middot; " PRODUCT_NAME "</title></head><body" + String(one ? " class=one" : "") + "><header><a class=brand href=/><img src=/logo.png alt='" PRODUCT_NAME "'></a>";
+  h += "<title>" + String(title) + " &middot; " PRODUCT_NAME "</title></head><body" + String(one ? " class=one" : "") + ">" + splashHtml() + "<header><a class=brand href=/><img src=/logo.png alt='" PRODUCT_NAME "'></a>";
   if (menu) {
     h += "<nav>";
     for (auto& n : NAV) h += String("<a href=") + n.href + (strcmp(n.href, active) ? "" : " class=on") + ">" + n.name + "</a>";
@@ -2893,41 +3156,16 @@ void sendInstalling(const String& version) {
 String homeMsg; bool homeMsgBad = false;
 String banners() {
   String h;
-  if (adminPass == ADMIN_PASS) h += F("<div class='banner warn'><b>Change the password.</b> These pages still use the starting password, which anyone can look up. <a href=/wifi>Change it on the Wi-Fi page</a>.</div>");
-  if (otaPending) h += F("<div class=banner><b>Version " FW_VERSION " is on trial.</b> If it restarts in its first minute, the board goes back to the previous version by itself.</div>");
-  else if (updAvail) h += "<div class=banner><b>Version " + esc(updLatest) + " is available.</b> <a href=/updates>See what is new and install it on the Updates page</a>.</div>";
+  if (adminPass == ADMIN_PASS) h += F("<div class='banner warn'><a href=/wifi><b>Change the password</b></a></div>");
+  if (otaPending) h += F("<div class=banner><b>Version " FW_VERSION " is on trial</b></div>");
+  else if (updAvail) h += "<div class=banner><a href=/updates><b>Version " + esc(updLatest) + " is available</b></a></div>";
   return h;
 }
-void handleHome() {
-  if (!adminOk()) return;
-  String h = pageHead("Home", "/");
-  if (homeMsg.length()) { h += String("<div class='banner") + (homeMsgBad ? " warn" : "") + "'><b>" + esc(homeMsg) + "</b></div>"; homeMsg = ""; }
-  h += banners();
-  time_t now = time(nullptr); char ts[32]; struct tm t; localtime_r(&now, &t); strftime(ts, sizeof(ts), "%a %d %b %H:%M", &t);
-  h += "<div class=card>" + kv("Showing", esc(showingText())) + kv("Brightness", esc(scheduleStatus())) +
-       kv("Time", String(timeValid() ? ts : "not set yet")) +
-       kv("Card", sdOk ? esc(cardText()) + ", " + String(animTotal) + " animations" : String("not found")) + "</div>";
-  h += F("<fieldset><legend>Send a message</legend><form method=post action=/text>"
-         "<textarea name=t rows=3 style='width:100%' maxlength=255 placeholder='Up to 3 lines of 15 letters (use | for a new line).'></textarea>"
-         "<button>Show it</button> <small>");
-  h += holdMin ? "It stays for " + String(holdMin) + " minutes, then the clock comes back." : String("It stays until you send another or go back to the clock.");
-  h += F("</small></form><form method=post action=/mode class=row><button class=alt name=m value=note>Show last message</button>"
-         "<button class=alt name=m value=dmd>Back to the clock</button></form><small>Last message:</small><pre>");
-  for (int r = 0; r < ROWS; r++) { String line; for (int c = 0; c < COLS; c++) line += codeToText(board[r][c]); h += esc(line) + "\n"; }
-  h += "</pre></fieldset>";
-  h += F("<fieldset><legend>Feeds and animations</legend>"
-         "<form method=post action=/infonow class=row><button>Show the feeds now</button> <a class='btn alt' href=/feeds>Choose feeds</a></form>");
-  h += F("<form method=post action=/play class=row><input name=a size=26 placeholder='Animation name or number'>"
-         "<button>Play</button><button class=alt name=random value=1>Random animation</button></form><small>");
-  h += String(animTotal) + " animations on the card. <a href=/files>See them on the Files page</a>.</small></fieldset>";
-  h += F("<fieldset><legend>Tests</legend><div class=row><form method=post action=/colourtest><button class=alt>Colour test</button></form>"
-         "<form method=post action=/test><button class=alt>Test pattern</button></form>"
-         "<form method=post action=/logotest><button class=alt>Show logo</button></form>"
-         "<a class='btn alt' href=/diag>More panel tests</a></div></fieldset>"
-         "<fieldset><legend>System</legend><form method=post action=/system class=row>");
-  h += displayPaused ? "<button class=alt name=a value=resume>Resume display</button>" : "<button class=alt name=a value=pause>Pause display (panel dark)</button>";
-  h += F("<button class=alt name=a value=restart onclick=\"return confirm('Restart the board?')\">Restart</button></form></fieldset>");
-  server.send(200, "text/html", h + pageFoot());
+// Buttons on the Settings pages come back to the page they are on
+void redirectBack() {
+  String back = server.arg("back");
+  if (back.startsWith("/settings") && back.indexOf("//") < 0 && back.indexOf('\n') < 0 && back.indexOf('\r') < 0) redirectTo(back.c_str());
+  else redirectHome();
 }
 void handleText() {
   if (!adminOk()) return;
@@ -2970,21 +3208,21 @@ void handleTest() {
   canvas.setCursor(4, 22); canvas.print("TOP-LEFT IS HERE ^");
   present(false);
   testActive = true; testUntil = millis() + 15000;   // keep the test pattern up for 15 s
-  redirectHome();
+  redirectBack();
 }
 void handleColourTest() {
   if (!adminOk()) return;
   stopAnimation();
   drawColourTest();
   testActive = true; testUntil = millis() + 30000;   // keep it up for 30 s
-  redirectHome();
+  redirectBack();
 }
 void handleLogoTest() {
   if (!adminOk()) return;
   stopAnimation(); startupInfoPending = false;
   drawLogo();
   testActive = true; testUntil = millis() + 30000;
-  redirectHome();
+  redirectBack();
 }
 void handleSystem() {
   if (!adminOk()) return;
@@ -2995,11 +3233,11 @@ void handleSystem() {
     applyBrightness(true); mqttStateChanged();
   } else if (a == "restart") {
     logEvent("Restart from the web page");
-    sendMsg("Restarting", "<p>Restarting: back in about 20 seconds. This page reloads by itself.</p>", 20);
+    sendMsg("Restarting", "<p>Restarting: back in about 20 seconds. This page reloads by itself.</p>", 20, "/settings/system");
     restartPending = true; restartAt = millis() + 1000;
     return;
   }
-  redirectHome();
+  redirectBack();
 }
 
 // ---------------- Display ----------------
@@ -3067,7 +3305,7 @@ void handleDisplaySave() {
     restartPending = true; restartAt = millis() + 1000;
     return;
   }
-  if (noteMode) armHold();   // new hold time applies from now
+  if (noteMode && !wmOn) armHold();   // new hold time applies from now
   applyBrightness(true);
   if (!player.active && !testActive) showCurrent();
   mqttStateChanged();
@@ -3197,7 +3435,10 @@ int connState() { if (!useHa && !featFeed) return 0; return featMqtt && mqtt.con
 String connText() {
   if (!useHa && !featFeed) return "Not used";
   if (!featMqtt) return "Switched off";
-  return mqtt.connected() ? "Connected to " + esc(mqHost) : String("Not connected");
+  if (mqtt.connected()) return "Connected to " + esc(mqHost);
+  int st = mqtt.state();        // PubSubClient's reason for the last failure
+  return String("Not connected") + (st == -2 || st == -4 ? ": nothing answers at " + esc(mqHost) : st == 4 || st == 5 ? String(": user name or password refused")
+                                    : st == -3 ? String(": the connection was lost") : String(""));
 }
 // The groups of one source, in the order their readings are shown
 std::vector<String> feedGroups(char src) {
@@ -3308,15 +3549,25 @@ void handleFeedSetSave() {
   redirectTo(biParent(i).c_str());
 }
 // Rows that would run off the screen are split over pages, with a way on and back
-String feedsPaged(const std::vector<String>& rows, const String& base) {
+String feedsPaged(const std::vector<String>& rows, const String& base, int per = FEEDS_PER_PAGE) {
   int n = rows.size(), p = max(0, (int)server.arg("p").toInt());
   String h;
-  if (n <= FEEDS_PER_PAGE + 1) { for (auto& r : rows) h += r; return h; }
-  int last = (n - 1) / FEEDS_PER_PAGE;
+  if (n <= per + 1) { for (auto& r : rows) h += r; return h; }
+  int last = (n - 1) / per;
   p = min(p, last);
-  for (int i = p * FEEDS_PER_PAGE; i < n && i < (p + 1) * FEEDS_PER_PAGE; i++) h += rows[i];
+  for (int i = p * per; i < n && i < (p + 1) * per; i++) h += rows[i];
   return h + "<a class=srow href=\"" + base + "&p=" + String(p < last ? p + 1 : 0) + "\"><span class=tx><b>" + (p < last ? "More" : "Back to the first") +
          "</b><span>Page " + String(p + 1) + " of " + String(last + 1) + "</span></span><span class=go>&rsaquo;</span></a>";
+}
+// Two rows of twelve squares: one fills for each reading switched on
+const int GAUGE_PER_PAGE = 5;
+String feedsGauge() {
+  int n = feedShownCount(); bool full = n >= FEED_SHOWN_MAX;
+  String h = "<div class=gauge>";
+  if (server.hasArg("full")) h += F("<div class=fullmsg>No more space. Switch off one or more readings before trying to add more.</div>");
+  h += "<div class=gcap><b>" + String(n) + " of " + String(FEED_SHOWN_MAX) + "</b> readings chosen</div><div class=gsq>";
+  for (int i = 0; i < FEED_SHOWN_MAX; i++) h += i < n ? (full ? "<i class='f full'></i>" : "<i class=f></i>") : "<i></i>";
+  return h + "</div></div>";
 }
 String pageArg() { return String(max(0, (int)server.arg("p").toInt())); }
 void handleFeedsSource() {
@@ -3332,7 +3583,7 @@ void handleFeedsSource() {
                            "/feeds/readings?src=" + String(src) + "&g=" + urlEncode(g.substring(2)), feedListHas(feedGroupsOff, g) ? 0 : 1, "g:" + g, base + "&p=" + pageArg()));
   }
   String h = feedsHead(who + " feeds", "/feeds", "Feeds");
-  if (rows.size()) h += "<div class=stack>" + feedsPaged(rows, base) + "</div>";
+  if (rows.size()) h += "<div class=stack>" + feedsPaged(rows, base, GAUGE_PER_PAGE) + "</div>" + feedsGauge();
   else h += "<p class=note>No readings have arrived from " + who + " yet. They appear here by themselves when it sends some.</p>";
   server.send(200, "text/html", h + feedsFoot());
 }
@@ -3349,7 +3600,7 @@ void handleFeedsReadings() {
                            "i:" + feedItemKey(p), base + "&p=" + pageArg()));
   }
   if (!rows.size()) { redirectTo(parent.c_str()); return; }
-  server.send(200, "text/html", feedsHead(esc(feedGroupName(g)), parent.c_str(), who + " feeds") + "<div class=stack>" + feedsPaged(rows, base) + "</div>" + feedsFoot());
+  server.send(200, "text/html", feedsHead(esc(feedGroupName(g)), parent.c_str(), who + " feeds") + "<div class=stack>" + feedsPaged(rows, base, GAUGE_PER_PAGE) + "</div>" + feedsGauge() + feedsFoot());
 }
 // Every ON/OFF button posts here and goes back to the page it is on
 void handleFeedsToggle() {
@@ -3360,8 +3611,14 @@ void handleFeedsToggle() {
     int i = k[2] - '0';
     if (biState(i) < 2) { *featPtr(i) = !*featPtr(i); if (*featPtr(i) && i <= 3) refetchAllSoon(); }
   }
-  else if (k.startsWith("g:m:") || k.startsWith("g:h:")) feedListFlip(feedGroupsOff, k.substring(2, 82));
-  else if (k.startsWith("i:m:") || k.startsWith("i:h:")) feedListFlip(feedItemsOff, k.substring(2, 82));
+  else if (k.startsWith("g:m:") || k.startsWith("g:h:") || k.startsWith("i:m:") || k.startsWith("i:h:")) {
+    String key = k.substring(2, 82); String& list = k[0] == 'g' ? feedGroupsOff : feedItemsOff;
+    if (feedListHas(list, key) && !feedRoomFor(k[0], key)) {          // switching on, and the 24 squares are taken
+      redirectTo((back + (back.indexOf('?') >= 0 ? "&" : "?") + "full=1").c_str());
+      return;
+    }
+    feedListFlip(list, key);
+  }
   else if (k == "clock") alwaysClock = !alwaysClock;
   else if (k == "ha") { useHa = !useHa; if (!useHa) feedClearSrc('h'); mqttReconnect = true; }
   else if (k == "mqtt") { featMqtt = !featMqtt; mqttRetryAt = millis(); }
@@ -3481,6 +3738,262 @@ template <class Fn> void eachAnimation(Fn fn) {
   }
   n.close();
 }
+// ---------------- Home, Send a message, What to display, Settings (2.3.0) ----------------
+// Like the Feeds pages, each one fits a phone screen with no scrolling, and the button that finishes
+// a page sits at the bottom of the screen.
+//   /                     the panel's picture and two rows      /preview.bmp   that picture
+//   /what                 what the panel shows by itself
+//   /message              Send a message (?edit=<id> changes a waiting one)   /message/preview.bmp
+//   /message/scheduled    the messages waiting, each with Edit and Cancel
+//   /settings             Splash screen, Tests, System
+const char* const IC_BOLT = "<path d='M13 2L4 14h7l-1 8 9-12h-7z'/>";
+String oneHead(const String& title, const char* active, const char* backHref = nullptr, const String& backName = "", const String& msg = "", bool heading = true) {
+  String h = pageHead(title.c_str(), active, true, "", true);
+  if (backHref) h += String("<a class=back href=\"") + backHref + "\">&lsaquo; " + backName + "</a>";
+  if (heading) h += "<div class=title>" + title + "</div>";
+  if (msg.length()) h += "<div class='banner warn'>" + esc(msg) + "</div>";
+  return h;
+}
+String wrapRow(const char* icon, const String& name, const String& st, const char* href) {
+  return String("<a class='srow wrap' href=\"") + href + "\"><span class=ic>" + svgIcon(icon) + "</span><span class=tx><b>" + name + "</b><span>" + st +
+         "</span></span><span class=go>&rsaquo;</span></a>";
+}
+String switchRow(const String& name, const char* action, const char* key, bool on, const char* icon = nullptr) {
+  String h = "<div class=srow>";
+  if (icon) h += "<span class=ic>" + svgIcon(icon) + "</span>";
+  return h + "<span class=tx><b>" + name + "</b></span><form method=post action=" + action + "><input type=hidden name=k value=" + key +
+         "><button class='oo " + (on ? "on'>ON" : "off'>OFF") + "</button></form></div>";
+}
+// A Windows picture file (BMP), the simplest thing a browser shows and the board can make.
+// bits = one bit per light, row by row from the top; the lit colour is r, g.
+void sendBmp1(const uint8_t* bits, int w, int stride, uint8_t r, uint8_t g) {
+  int row = ((w + 31) / 32) * 4; uint32_t size = 62 + (uint32_t)row * H;
+  std::vector<uint8_t> b(size, 0);
+  b[0] = 'B'; b[1] = 'M'; memcpy(&b[2], &size, 4); b[10] = 62; b[14] = 40;
+  int32_t ww = w, hh = H; memcpy(&b[18], &ww, 4); memcpy(&b[22], &hh, 4);
+  b[26] = 1; b[28] = 1; b[46] = 2;
+  b[58] = 0; b[59] = (uint8_t)(g * 4 / 5); b[60] = r;                 // colour 1 (colour 0 stays black); stored blue, green, red
+  for (int y = 0; y < H; y++) memcpy(&b[62 + (H - 1 - y) * row], bits + y * stride, (w + 7) / 8);   // a BMP starts at the bottom row
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "image/bmp", (const char*)b.data(), b.size());
+}
+void handlePreviewBmp() {       // the panel as it is now, at full brightness whatever the panel's brightness is
+  if (!adminOk()) return;
+  const uint32_t size = 54 + 1024 + W * H;
+  std::vector<uint8_t> b(size, 0);
+  b[0] = 'B'; b[1] = 'M'; memcpy(&b[2], &size, 4); b[10] = 0x36; b[11] = 0x04; b[14] = 40;
+  int32_t ww = W, hh = H; memcpy(&b[18], &ww, 4); memcpy(&b[22], &hh, 4);
+  b[26] = 1; b[28] = 8;
+  for (int i = 0; i < 256; i++) { b[54 + i * 4 + 1] = (uint8_t)((i & 15) * 17 * 4 / 5); b[54 + i * 4 + 2] = (uint8_t)((i >> 4) * 17); }
+  for (int y = 0; y < H; y++) memcpy(&b[54 + 1024 + (H - 1 - y) * W], shadow + y * W, W);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "image/bmp", (const char*)b.data(), b.size());
+}
+// ---- Home ----
+String whatSummary() {
+  String t = animEveryMin > 0 ? "Animations, Clock" : "Clock";
+  if (featWeather) t += ", Weather";
+  return t;
+}
+void handleHome() {
+  if (!adminOk()) return;
+  String h = oneHead("Home", "/", nullptr, "", "", false);
+  if (homeMsg.length()) { h += String("<div class='banner") + (homeMsgBad ? " warn" : "") + "'><b>" + esc(homeMsg) + "</b></div>"; homeMsg = ""; }
+  h += banners();
+  h += F("<img id=pv class=hpv style='aspect-ratio:128/32' src=/preview.bmp alt='What the panel shows'>"
+         "<script>setInterval(function(){var i=document.getElementById('pv');if(i&&!document.hidden)i.src='/preview.bmp?'+Date.now()},1000)</script><div class=stack>");
+  h += wrapRow(IC_NEWS, "Send a message to your " PRODUCT_NAME, wmWaiting.size() ? String((int)wmWaiting.size()) + " waiting" : String(""), "/message");
+  h += wrapRow(IC_GRID, "What to display", whatSummary(), "/what");
+  h += "</div>";
+  if (noteMode) h += F("<form method=post action=/mode class=acts><input type=hidden name=m value=dmd><button>Remove message now</button></form>");   // a command, so a button
+  server.send(200, "text/html", h + pageFoot());
+}
+// ---- What to display ----
+void handleWhatPage() {
+  if (!adminOk()) return;
+  String h = oneHead("What to display", "/", "/", "Home") + "<div class=stack>" +
+             switchRow("Animations", "/what", "anim", animEveryMin > 0) + switchRow("Weather", "/what", "weather", featWeather) + "</div>";
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleWhatToggle() {
+  if (!adminOk()) return;
+  String k = server.arg("k");
+  if (k == "anim") featSet(6, animEveryMin == 0);
+  else if (k == "weather") { featSet(0, !featWeather); feedsChanged(); }
+  redirectTo("/what");
+}
+// ---- Send a message ----
+String selOpts(const char* name, const char* const* keys, const char* const* names, int n, int cur) {
+  String h = String("<select name=") + name + ">";
+  for (int i = 0; i < n; i++) h += String("<option value=") + keys[i] + (i == cur ? " selected>" : ">") + names[i] + "</option>";
+  return h + "</select>";
+}
+String selNumber(const char* name, int cur) {     // the numbers offered for minutes and hours, plus the one in use
+  std::vector<int> v = {1, 2, 3, 4, 5, 10, 15, 20, 30, 45};
+  if (std::find(v.begin(), v.end(), cur) == v.end()) { v.push_back(cur); std::sort(v.begin(), v.end()); }
+  String h = String("<select name=") + name + ">";
+  for (int n : v) h += String("<option") + (n == cur ? " selected>" : ">") + String(n) + "</option>";
+  return h + "</select>";
+}
+void handleMessagePage() {
+  if (!adminOk()) return;
+  int font = wmSetFont, size = wmSetSize, col = wmSetCol, holdN = wmHoldN, holdU = wmHoldUnit, inN = 15, inU = 0;
+  String text, editId;
+  int e = server.hasArg("edit") ? waitingIndex(strtoul(server.arg("edit").c_str(), nullptr, 10)) : -1;
+  if (e >= 0) {
+    const WSched& m = wmWaiting[e];
+    editId = String(m.id); text = m.text; font = m.font; size = m.size; col = m.col;
+    if (m.holdS == 0) { holdN = 30; holdU = 2; } else if (m.holdS % 3600 == 0) { holdN = m.holdS / 3600; holdU = 1; } else { holdN = max(1, (int)(m.holdS / 60)); holdU = 0; }
+    long left = max(60L, (long)m.at - (long)time(nullptr));
+    if (left >= 5400) { inN = max(1L, (left + 1800) / 3600); inU = 1; } else inN = max(1L, (left + 30) / 60);
+  }
+  static const char* const HU_KEY[3] = {"minutes", "hours", "forever"}; static const char* const HU_NAME[3] = {"minutes", "hours", "Until I change it"};
+  static const char* const WHEN_KEY[2] = {"in", "now"}; static const char* const WHEN_NAME[2] = {"In", "Now"};
+  const char* label = e >= 0 ? "Schedule" : "Send";
+  String msg = server.hasArg("full") ? "Five messages are already waiting" : server.hasArg("clock") ? "The board does not have the time yet" : "";
+  String h = oneHead("Send a message to your " PRODUCT_NAME, "/", "/", "Home", msg);
+  h += "<form method=post action=/message class='f mform' id=mf><input type=hidden name=edit value='" + editId + "'>"
+       "<textarea name=text id=mt rows=2 maxlength=255 required>" + esc(text) + "</textarea>"
+       "<div class=two><label><span>Font</span>" + selOpts("font", WM_FONT_KEY, WM_FONT_NAME, WM_FONTS, font) + "</label><label><span>Text size</span>" +
+       selOpts("size", WM_SIZE_KEY, WM_SIZE_NAME, WM_SIZES, size) + "</label></div><div class=two><label><span>Colour</span><div class=csel>"
+       "<input type=hidden name=colour id=mc value=" + WM_COL_KEY[col] + "><button type=button class=cbtn id=cb aria-haspopup=listbox><i style='background:" + WM_COL_HEX[col] +
+       "'></i><span>" + WM_COL_NAME[col] + "</span><b>&#x2304;</b></button><div class=cmenu id=cm hidden>";
+  for (int i = 0; i < WM_COLS; i++) h += String("<button type=button data-v=") + WM_COL_KEY[i] + " data-c='" + WM_COL_HEX[i] + "'><i style='background:" + WM_COL_HEX[i] + "'></i>" + WM_COL_NAME[i] + "</button>";
+  h += "</div></div></label><label><span>Display message for</span><span class=pair>" + selNumber("hold_n", holdN) + selOpts("hold_unit", HU_KEY, HU_NAME, 3, holdU) + "</span></label></div>"
+       "<div class=mled id=ml style='aspect-ratio:128/32'><img id=mp alt=Preview></div>"
+       "<div class=actbar><a class=slim href=/message/scheduled>Scheduled messages &middot; " + String((int)wmWaiting.size()) + " of " + String(WM_MAX_WAITING) + " waiting &rsaquo;</a>"
+       "<button type=button class=send id=sb>" + label + "</button></div>"
+       "<div class=shade id=sh hidden></div><div class=sheet id=st hidden><div class=title>When to send</div>"
+       "<div class=two><label><span>Send</span>" + selOpts("when", WHEN_KEY, WHEN_NAME, 2, 0) + "</label><label><span>&nbsp;</span>" + selNumber("in_n", inN) +
+       "</label><label><span>&nbsp;</span>" + selOpts("in_unit", HU_KEY, HU_NAME, 2, inU) + "</label></div><button class=send>Schedule</button></div></form>";
+  // The page's own script: the picture follows the choices, the colour list opens and closes, and
+  // holding the button for half a second turns Send into Schedule (the button keeps its size).
+  h += F("<script>(function(){var f=document.getElementById('mf'),b=document.getElementById('sb'),sheet=document.getElementById('st'),"
+         "shade=document.getElementById('sh'),img=document.getElementById('mp'),box=document.getElementById('ml'),t,held=false,d,pw=128,ph=32,edit=");
+  h += e >= 0 ? "true" : "false";
+  h += String(",label='") + label + "';";
+  h += F("function q(n){return encodeURIComponent(f.elements[n].value)}"
+         "function draw(){img.src='/message/preview.bmp?t='+q('text')+'&f='+q('font')+'&z='+q('size')+'&c='+q('colour')}"
+         "img.onload=function(){var long=img.naturalWidth/img.naturalHeight>pw/ph+0.01;box.className=long?'mled sc':'mled';"
+         "if(long){box.style.setProperty('--w',box.clientWidth+'px');box.style.setProperty('--d',((pw+img.naturalWidth)/60)+'s')}};"
+         "function later(){clearTimeout(d);d=setTimeout(draw,400)}"
+         "f.elements.text.oninput=later;f.elements.font.onchange=draw;f.elements.size.onchange=draw;"
+         "var cb=document.getElementById('cb'),cm=document.getElementById('cm');"
+         "cb.onclick=function(){cm.hidden=!cm.hidden};"
+         "Array.prototype.forEach.call(cm.children,function(o){o.onclick=function(){f.elements.colour.value=o.dataset.v;"
+         "cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}});"
+         "function open(){if(!f.reportValidity())return;sheet.hidden=false;shade.hidden=false}"
+         "function now(){if(!f.reportValidity())return;f.elements.when.value='now';f.submit()}"
+         "b.onpointerdown=function(){held=false;clearTimeout(t);t=setTimeout(function(){held=true;b.textContent='Schedule'},500)};"
+         "b.onpointerup=function(){clearTimeout(t);if(held||edit){held=false;b.textContent=label;open()}else now()};"
+         "b.onpointerleave=b.onpointercancel=function(){clearTimeout(t);held=false;b.textContent=label};"
+         "b.oncontextmenu=function(){return false};"
+         "b.onkeydown=function(e){if(e.key=='Enter'||e.key==' '){e.preventDefault();if(edit)open();else now()}};"
+         "shade.onclick=function(){sheet.hidden=true;shade.hidden=true};"
+         "draw()})()</script>");
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleMessageSend() {
+  if (!adminOk()) return;
+  String text = server.arg("text"); text.trim(); text = text.substring(0, WM_MAX_TEXT);
+  if (!wmPrepare(text, false).length()) { redirectTo("/message"); return; }
+  int font = wmIndex(server.arg("font"), WM_FONT_KEY, WM_FONTS, 1), size = wmIndex(server.arg("size"), WM_SIZE_KEY, WM_SIZES, 1), col = wmIndex(server.arg("colour"), WM_COL_KEY, WM_COLS, 2);
+  String unit = server.arg("hold_unit");
+  int holdU = unit == "hours" ? 1 : unit == "forever" ? 2 : 0, n = constrain((int)server.arg("hold_n").toInt(), 1, 999);
+  uint32_t holdS = holdU == 2 ? 0 : (uint32_t)n * (holdU == 1 ? 3600UL : 60UL);
+  wmSetFont = font; wmSetSize = size; wmSetCol = col; wmHoldN = n; wmHoldUnit = holdU; saveFeatures();
+  uint32_t editId = strtoul(server.arg("edit").c_str(), nullptr, 10);
+  if (server.arg("when") == "in") {
+    if (!timeValid()) { redirectTo("/message?clock=1"); return; }      // a time to send it at cannot be worked out yet
+    uint32_t at = (uint32_t)time(nullptr) + (uint32_t)constrain((int)server.arg("in_n").toInt(), 1, 999) * (server.arg("in_unit") == "hours" ? 3600UL : 60UL);
+    if (!addWaiting(text, font, size, col, holdS, at, editId)) { redirectTo("/message?full=1"); return; }
+    redirectTo("/message/scheduled"); return;
+  }
+  if (editId) cancelWaiting(editId);
+  logEvent("Message from the web page");
+  showWebMessage(text, font, size, col, holdS);
+  redirectHome();
+}
+void handleMessagePreview() {        // still: the panel itself. Scrolling: the whole line (crop=1: only its start)
+  if (!adminOk()) return;
+  int font = wmIndex(server.arg("f"), WM_FONT_KEY, WM_FONTS, 1), size = wmIndex(server.arg("z"), WM_SIZE_KEY, WM_SIZES, 1), col = wmIndex(server.arg("c"), WM_COL_KEY, WM_COLS, 2);
+  WLayout l = wmLayout(server.arg("t").substring(0, WM_MAX_TEXT), font, size);
+  int w = l.scroll && !server.hasArg("crop") ? constrain(l.stripW, W, WM_STRIP_MAX) : W, stride = (w + 7) / 8;
+  std::vector<uint8_t> bits(stride * H, 0);
+  wmBits = bits.data(); wmBitsW = w; wmBitsStride = stride; wmPlot = wmPlotBits;
+  wmDraw(l, font, size, 0, w);
+  wmBits = nullptr;
+  sendBmp1(bits.data(), w, stride, NOTE_PAL[WM_COL_PAL[col]][0], NOTE_PAL[WM_COL_PAL[col]][1]);
+}
+String whenText(uint32_t at) {
+  time_t a = at, n = time(nullptr), tm_ = n + 86400; struct tm ta, tn, tt; localtime_r(&a, &ta); localtime_r(&n, &tn); localtime_r(&tm_, &tt);
+  char day[8], hm[8]; strftime(day, sizeof(day), "%a", &ta); strftime(hm, sizeof(hm), "%H:%M", &ta);
+  bool today = ta.tm_yday == tn.tm_yday && ta.tm_year == tn.tm_year, tomorrow = ta.tm_yday == tt.tm_yday && ta.tm_year == tt.tm_year;
+  return String(today ? "Today" : tomorrow ? "Tomorrow" : day) + " " + hm;
+}
+String holdText(uint32_t holdS) {
+  if (!holdS) return "until changed";
+  if (holdS % 3600 == 0) return "for " + String(holdS / 3600) + (holdS == 3600 ? " hour" : " hours");
+  return "for " + String(holdS / 60) + (holdS == 60 ? " minute" : " minutes");
+}
+void handleScheduledPage() {
+  if (!adminOk()) return;
+  String h = oneHead("Scheduled messages", "/", "/message", "Send a message");
+  for (auto& m : wmWaiting) {
+    String q = "t=" + urlEncode(m.text) + "&f=" + WM_FONT_KEY[m.font] + "&z=" + WM_SIZE_KEY[m.size] + "&c=" + WM_COL_KEY[m.col] + "&crop=1";
+    h += "<div class=sched><div class=l><img style='aspect-ratio:128/32' src='/message/preview.bmp?" + q + "' alt=\"" + esc(m.text) + "\"><small>" + whenText(m.at) +
+         " &middot; " + holdText(m.holdS) + "</small></div><a class='btn alt' href='/message?edit=" + String(m.id) + "'>Edit</a>"
+         "<form method=post action=/message/cancel><input type=hidden name=id value=" + String(m.id) + "><button class=bad>Cancel</button></form></div>";
+  }
+  if (!wmWaiting.size()) h += F("<div class=note>None waiting</div>");
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleMessageCancel() {
+  if (!adminOk()) return;
+  cancelWaiting(strtoul(server.arg("id").c_str(), nullptr, 10));
+  redirectTo("/message/scheduled");
+}
+// ---- Settings ----
+void handleSettingsPage() {
+  if (!adminOk()) return;
+  String h = oneHead("Settings", "/settings") + "<div class=stack>" +
+             wrapRow(IC_SUN, "Splash screen", splashOn ? String(splashSecs) + (splashSecs == 1 ? " second" : " seconds") : String("Off"), "/settings/splash") +
+             wrapRow(IC_GRID, "Tests", "", "/settings/tests") + wrapRow(IC_BOLT, "System", displayPaused ? "Paused" : "", "/settings/system") + "</div>";
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleSplashPage() {
+  if (!adminOk()) return;
+  String h = oneHead("Splash screen", "/settings", "/settings", "Settings") + "<div class=stack>" + switchRow("Splash screen", "/settings/splash", "splash", splashOn) +
+             "</div><form method=post action=/settings/splash class=f><label><span>Seconds</span><select name=splash_secs>";
+  static const int SECS[] = {1, 2, 3, 4, 5, 8, 10};
+  for (int v : SECS) h += String("<option") + (v == splashSecs ? " selected>" : ">") + String(v) + "</option>";
+  h += String("</select></label>") + FEEDS_SAVE + "</form>";
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleSplashSave() {
+  if (!adminOk()) return;
+  if (server.arg("k") == "splash") { splashOn = !splashOn; saveFeatures(); redirectTo("/settings/splash"); return; }
+  splashSecs = constrain((int)server.arg("splash_secs").toInt(), 1, 10); saveFeatures();
+  redirectTo("/settings");
+}
+void handleTestsPage() {
+  if (!adminOk()) return;
+  String h = oneHead("Tests", "/settings", "/settings", "Settings");
+  h += F("<div class='acts two'><form method=post action=/colourtest><input type=hidden name=back value=/settings/tests><button class=alt>Colour test</button></form>"
+         "<form method=post action=/test><input type=hidden name=back value=/settings/tests><button class=alt>Test pattern</button></form>"
+         "<form method=post action=/logotest><input type=hidden name=back value=/settings/tests><button class=alt>Show logo</button></form></div>"
+         "<a class=slim href=/diag>More panel tests &rsaquo;</a>");
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleSystemPage() {
+  if (!adminOk()) return;
+  String h = oneHead("System", "/settings", "/settings", "Settings") + "<form method=post action=/system class=acts><input type=hidden name=back value=/settings/system>";
+  h += displayPaused ? "<button class=alt name=a value=resume>Resume display</button>" : "<button class=alt name=a value=pause>Pause display</button>";
+  h += F("<button class=alt name=a value=restart onclick=\"return confirm('Restart the board?')\">Restart</button></form>");
+  server.send(200, "text/html", h + pageFoot());
+}
+
+// ---------------- Files ----------------
 const int FILES_PER_PAGE = 50;
 void handleFilesPage() {
   if (!adminOk()) return;
@@ -3754,6 +4267,7 @@ void setup() {
   Serial.println(PRODUCT_NAME " v" FW_VERSION);
   loadSettings();
   loadFeatures();
+  loadWaiting();
   checkOtaState();
   loadSchedule();
   savedAnimEvery = animEveryMin > 0 ? animEveryMin : 5;
@@ -3825,7 +4339,19 @@ void setup() {
   server.on("/", HTTP_GET, handleHome);
   server.on("/display", HTTP_GET, handleDisplayPage);
   server.on("/display", HTTP_POST, handleDisplaySave);
-  server.on("/settings", HTTP_GET, []() { server.sendHeader("Location", "/display"); server.send(303); });   // its name before 2.0.0
+  server.on("/preview.bmp", HTTP_GET, handlePreviewBmp);
+  server.on("/what", HTTP_GET, handleWhatPage);
+  server.on("/what", HTTP_POST, handleWhatToggle);
+  server.on("/message", HTTP_GET, handleMessagePage);
+  server.on("/message", HTTP_POST, handleMessageSend);
+  server.on("/message/preview.bmp", HTTP_GET, handleMessagePreview);
+  server.on("/message/scheduled", HTTP_GET, handleScheduledPage);
+  server.on("/message/cancel", HTTP_POST, handleMessageCancel);
+  server.on("/settings", HTTP_GET, handleSettingsPage);
+  server.on("/settings/splash", HTTP_GET, handleSplashPage);
+  server.on("/settings/splash", HTTP_POST, handleSplashSave);
+  server.on("/settings/tests", HTTP_GET, handleTestsPage);
+  server.on("/settings/system", HTTP_GET, handleSystemPage);
   server.on("/features", HTTP_GET, []() { server.sendHeader("Location", "/feeds"); server.send(303); });   // its name before 2.2.0
   server.on("/feeds", HTTP_GET, handleFeeds);
   server.on("/feeds/builtin", HTTP_GET, handleFeedsBuiltin);
@@ -3886,6 +4412,7 @@ void loop() {
   serviceOtaConfirm();
   serviceDiagTest();
   serviceBrightness();
+  serviceWaiting();
   static unsigned long lastWifi = 0;
   if (!WiFi.isConnected() && millis() - lastWifi > 30000) { lastWifi = millis(); WiFi.reconnect(); }
 }

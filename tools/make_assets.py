@@ -6,6 +6,8 @@
   firmware/TurboDMD/assets/splash-128x32.png -> logo.h         (the logo on the LED panel at start-up)
   firmware/TurboDMD/assets/icon-180.png      -> icons.h        (home-screen icon, iPhone)
   firmware/TurboDMD/assets/icon-192.png      -> icons.h        (home-screen icon, Android)
+  firmware/TurboDMD/assets/fonts/*.ttf       -> fonts.h        (the message fonts Arcade, Silkscreen and Terminal)
+  firmware/TurboDMD/assets/fonts/Run-18.txt  -> fonts.h        (the clock font Run 18)
 
 Run it from the top of the repository after changing any of those files:
 
@@ -75,10 +77,90 @@ def icons_h():
     return out
 
 
+# ---- fonts for messages and the clock (2.3.0) ----
+# The three open-licence fonts are drawn once here, at their natural sizes, into tables the board
+# can copy lights from: Arcade (Press Start 2P, 8 high), Silkscreen (8 high) and Terminal (VT323,
+# 16 and 24 high). The board doubles or trebles them for the larger sizes. The clock font Run 18
+# comes ready-drawn in assets/fonts/Run-18.txt (digits, a colon, and small A, P and M).
+MSG_FONTS = (("ARCADE", "PressStart2P-Regular.ttf", 8), ("SILK", "Silkscreen-Regular.ttf", 8),
+             ("TERM16", "VT323-Regular.ttf", 16), ("TERM24", "VT323-Regular.ttf", 24))
+
+
+def font_table(name, ttf, px):
+    from PIL import ImageDraw, ImageFont
+    font = ImageFont.truetype(os.path.join(SKETCH, "assets", "fonts", ttf), px)
+    box = font.getbbox("Ag")
+    top, line_h = box[1], box[3] - box[1]
+    widths, rows = [], []
+    for code in range(32, 127):
+        ch = chr(code)
+        w = int(font.getlength(ch))
+        assert 0 < w <= 16, "%s: character %r is %d wide" % (name, ch, w)
+        im = Image.new("L", (w, line_h), 0)
+        d = ImageDraw.Draw(im)
+        d.fontmode = "1"
+        d.text((0, -top), ch, font=font, fill=255)
+        px_ = im.load()
+        widths.append(w)
+        for y in range(line_h):
+            rows.append(sum(1 << (15 - x) for x in range(w) if px_[x, y]))
+    out = "const uint8_t F_%s_W[95] PROGMEM = {%s};\n" % (name, ",".join(str(w) for w in widths))
+    out += "const uint16_t F_%s_R[%d] PROGMEM = {\n" % (name, len(rows))
+    for i in range(0, len(rows), line_h):
+        out += "  " + ",".join(str(r) for r in rows[i:i + line_h]) + ",\n"
+    out += "};\nconst MFont F_%s = {%d, F_%s_W, F_%s_R};\n" % (name, line_h, name, name)
+    return out
+
+
+def read_clock_font(path):
+    """{character: rows of '#' and '.'} from a CHAR ... SIZE ... file."""
+    glyphs, cur = {}, None
+    for line in open(path).read().splitlines():
+        line = line.strip()
+        if line.startswith("CHAR "):
+            cur = glyphs.setdefault(line.split()[1], [])
+        elif not line:
+            cur = None
+        elif cur is not None:
+            assert set(line) <= set("#."), "odd line in %s: %r" % (path, line)
+            cur.append(line)
+    return glyphs
+
+
+def run18_table():
+    g = read_clock_font(os.path.join(SKETCH, "assets", "fonts", "Run-18.txt"))
+    order = "0123456789:APM"
+    out = "// Run 18, in the order %s. Rows from the top, the left light in bit 31; A, P and M sit on the bottom line.\n" % order
+    widths, rows = [], []
+    for ch in order:
+        r = g[ch]
+        w = len(r[0])
+        assert all(len(x) == w for x in r) and w <= 32 and len(r) <= 18, "Run-18.txt: character %s" % ch
+        r = ["." * w] * (18 - len(r)) + r
+        widths.append(w)
+        rows.append([sum(1 << (31 - x) for x in range(w) if line[x] == "#") for line in r])
+    out += "const uint8_t RUN18_W[14] PROGMEM = {%s};\n" % ",".join(str(w) for w in widths)
+    out += "const uint32_t RUN18_R[14][18] PROGMEM = {\n"
+    for r in rows:
+        out += "  {" + ",".join("0x%08X" % v for v in r) + "},\n"
+    return out + "};\n"
+
+
+def fonts_h():
+    out = ("// Made by tools/make_assets.py from the fonts in assets/fonts. Do not edit by hand.\n"
+           "// Press Start 2P, Silkscreen and VT323 are under the SIL Open Font License (assets/fonts/OFL-*.txt).\n"
+           "// One table per font: the width of each character from space (32) to ~ (126), then its rows from\n"
+           "// the top, the left light in bit 15.\n"
+           "struct MFont { uint8_t h; const uint8_t* w; const uint16_t* rows; };\n")
+    for name, ttf, px in MSG_FONTS:
+        out += font_table(name, ttf, px)
+    return out + run18_table()
+
+
 # family.css is shared with TurboDMD Colour and must be the same file, byte for byte, in both
 # repositories. When it changes, change it in both and put the new SHA-256 here and in
 # turbodmd-colour/tests/test_family.py.
-FAMILY_CSS_SHA256 = "32270384d21a0adcaa5cfc30f26e9b2926ba25d720fba4df310f2d240b97ee4f"
+FAMILY_CSS_SHA256 = "d1c1cd7e8a9136e2ec5433ba7e55171969d641f94682e6272224c4aa41e3fa16"
 
 
 def main():
@@ -91,7 +173,7 @@ def main():
         bad = 1
     else:
         print("family.css: same as the shared family file")
-    for name, make in (("family_css.h", family_css_h), ("logo.h", logo_h), ("icons.h", icons_h)):
+    for name, make in (("family_css.h", family_css_h), ("logo.h", logo_h), ("icons.h", icons_h), ("fonts.h", fonts_h)):
         path = os.path.join(SKETCH, name)
         want = make()
         have = open(path).read() if os.path.exists(path) else ""
