@@ -85,33 +85,33 @@ void v12tests() {
   { std::string pkt = "IMPROV"; pkt += (char)1; pkt += (char)0x03; pkt += (char)2; pkt += (char)0x03; pkt += (char)0;
     uint8_t sum = 0; for (char c : pkt) sum += (uint8_t)c; pkt += (char)sum;
     Serial.out.clear(); Serial.in = pkt; serviceImprov();
-    CHECK(Serial.out.rfind("IMPROV", 0) == 0 && (uint8_t)Serial.out[7] == 0x04 && Serial.out.find("TurboDMD") != std::string::npos && Serial.out.find("2.3.0") != std::string::npos && Serial.out.find("Runboard") == std::string::npos); }
+    CHECK(Serial.out.rfind("IMPROV", 0) == 0 && (uint8_t)Serial.out[7] == 0x04 && Serial.out.find("TurboDMD") != std::string::npos && Serial.out.find("2.4.0") != std::string::npos && Serial.out.find("Runboard") == std::string::npos); }
   // updates
-  g_web[updateUrl.s] = {200, "{\"version\":\"2.4\",\"notes\":\"New stuff\",\"bin\":\"https://example.org/r.bin\",\"md5\":\"\"}"};
-  CHECK(checkForUpdate() && updAvail && updLatest == "2.4");
+  g_web[updateUrl.s] = {200, "{\"version\":\"2.5\",\"notes\":\"New stuff\",\"bin\":\"https://example.org/r.bin\",\"md5\":\"\"}"};
+  CHECK(checkForUpdate() && updAvail && updLatest == "2.5");
   g_web["https://example.org/r.bin"] = {200, "BINARY"};
   CHECK(installUpdate() && Update.got == "BINARY");
   testActive = false;
   // automatic install: only once auto_install_after has passed, only 3-5 am, never when null
   { time_t n = time(nullptr); struct tm t; gmtime_r(&n, &t); char today[12]; strftime(today, sizeof(today), "%Y-%m-%d", &t);
-    g_web[updateUrl.s] = {200, std::string("{\"version\":\"2.4\",\"bin\":\"https://example.org/r.bin\",\"auto_install_after\":\"") + today + "\"}"};
+    g_web[updateUrl.s] = {200, std::string("{\"version\":\"2.5\",\"bin\":\"https://example.org/r.bin\",\"auto_install_after\":\"") + today + "\"}"};
     checkForUpdate(); CHECK(autoInstallInDays() == 0);
     struct tm l; localtime_r(&n, &l); bool night = l.tm_hour >= 3 && l.tm_hour < 5; CHECK(autoUpdateDue() == night);
-    g_web[updateUrl.s] = {200, "{\"version\":\"2.4\",\"bin\":\"https://example.org/r.bin\",\"auto_install_after\":null}"};
+    g_web[updateUrl.s] = {200, "{\"version\":\"2.5\",\"bin\":\"https://example.org/r.bin\",\"auto_install_after\":null}"};
     checkForUpdate(); CHECK(updAvail && autoInstallInDays() == 9999 && !autoUpdateDue());
-    g_web[updateUrl.s] = {200, "{\"version\":\"2.4\",\"bin\":\"https://example.org/r.bin\",\"auto_install_after\":\"2099-01-01\"}"};
+    g_web[updateUrl.s] = {200, "{\"version\":\"2.5\",\"bin\":\"https://example.org/r.bin\",\"auto_install_after\":\"2099-01-01\"}"};
     checkForUpdate(); CHECK(autoInstallInDays() > 1000 && !autoUpdateDue()); }
-  g_web[updateUrl.s] = {200, "{\"version\":\"2.3.0\",\"bin\":\"x\"}"}; CHECK(checkForUpdate() && !updAvail);
+  g_web[updateUrl.s] = {200, "{\"version\":\"2.4.0\",\"bin\":\"x\"}"}; CHECK(checkForUpdate() && !updAvail);
   g_web[updateUrl.s] = {404, ""}; CHECK(!checkForUpdate() && updErr.length());
   // rollback
   CHECK(!otaPending && canSwitchBack());
   server.args = {}; server.routes["GET /updates"](); CHECK(server.lastBody.find("Switch back") != std::string::npos);
-  restartPending = false; server.args = {{"a","rollback"}}; server.routes["POST /updates"](); CHECK(Update.rolled == 1 && restartPending && skipVer == "2.3.0");
+  restartPending = false; server.args = {{"a","rollback"}}; server.routes["POST /updates"](); CHECK(Update.rolled == 1 && restartPending && skipVer == "2.4.0");
   restartPending = false; setSkipVer("");
-  g_web[updateUrl.s] = {200, "{\"version\":\"2.4\",\"bin\":\"https://example.org/r.bin\",\"previous\":[{\"version\":\"1.1\",\"bin\":\"https://example.org/old.bin\"},{\"version\":\"2.3.0\",\"bin\":\"x\"}]}"};
+  g_web[updateUrl.s] = {200, "{\"version\":\"2.5\",\"bin\":\"https://example.org/r.bin\",\"previous\":[{\"version\":\"1.1\",\"bin\":\"https://example.org/old.bin\"},{\"version\":\"2.4.0\",\"bin\":\"x\"}]}"};
   CHECK(checkForUpdate() && previousReleases.size() == 1 && previousReleases[0].version == "1.1");
   g_web["https://example.org/old.bin"] = {200, "OLD"};
-  server.args = {{"a","older"},{"ver","1.1"}}; server.routes["POST /updates"](); CHECK(installPending && skipVer == "2.4");
+  server.args = {{"a","older"},{"ver","1.1"}}; server.routes["POST /updates"](); CHECK(installPending && skipVer == "2.5");
   tick(1000); CHECK(Update.got == "OLD"); testActive = false; setSkipVer("");
   // a version on trial is confirmed after a minute with Wi-Fi, or rolled back after 5 min without
   otaPending = true; serviceOtaConfirm(); CHECK(otaPending || millis() > 60000);
@@ -133,7 +133,7 @@ void v12tests() {
   server.args = {{"f","4"},{"cdName","Birthday"},{"cdDate","2099-01-01"}}; server.routes["POST /feeds/set"]();
   featWeather = featNews = featFootball = featTrains = false;
   CHECK(!featTimer && infoEveryMin == 3 && infoSecs == 8 && cdName == "BIRTHDAY");
-  server.args = {}; server.routes["GET /updates"](); CHECK(server.lastBody.find("version <b>2.3.0</b>") != std::string::npos);
+  server.args = {}; server.routes["GET /updates"](); CHECK(server.lastBody.find("version <b>2.4.0</b>") != std::string::npos);
   server.args = {}; server.routes["GET /wifi"](); CHECK(server.lastBody.find("BOOT") != std::string::npos);
   // colours follow the clock: green clock -> green info screens and message letters
   { alwaysClock = false; colourMode = 0; redGain = 0; greenGain = 100; infoColours = 0; noteFollow = true; featWeather = true; wx.ok = true;
@@ -181,7 +181,7 @@ void v12tests() {
   server.args = {}; server.routes["GET /diag"]();
   CHECK(server.lastBody.find("TD-A3A4A5") != std::string::npos && server.lastBody.find("mailto:support@mintysoft.com") != std::string::npos && server.lastBody.find("Row line A") != std::string::npos);
   { std::string rep = diagReport().s; std::cout << rep.substr(0, 400) << "...\n";
-    CHECK(rep.find("Board ID: TD-A3A4A5") != std::string::npos && rep.find("Version: v2.3.0") != std::string::npos && rep.find("Recent events") != std::string::npos);
+    CHECK(rep.find("Board ID: TD-A3A4A5") != std::string::npos && rep.find("Version: v2.4.0") != std::string::npos && rep.find("Recent events") != std::string::npos);
     CHECK(rep.find(wifiPass.s.size() ? wifiPass.s : "@@none@@") == std::string::npos && rep.find("newpass") == std::string::npos); }
   server.args = {{"t","rowB"}}; server.routes["POST /diag"](); CHECK(testActive && diagTestKey == "rowB");
   CHECK(dma->R[0][5] == 255 && dma->R[2][5] == 0 && dma->R[4][5] == 255);
@@ -260,7 +260,7 @@ void familytests() {
   const char* PAGES[9] = {"/", "/display", "/feeds", "/files", "/wifi", "/updates", "/diag", "/info", "/settings"};
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.3.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.4.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "runboard/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -270,7 +270,7 @@ void familytests() {
     std::string names; if (a != std::string::npos) { std::string nav = b.substr(a, z - a); size_t q = 0; while ((q = nav.find('>', nav.find("<a ", q))) != std::string::npos && q < nav.size()) { size_t e = nav.find("</a>", q); if (e == std::string::npos) break; names += nav.substr(q + 1, e - q - 1) + "|"; q = e; } }
     CHECK(names == "Home|Display|Feeds|Files|Wi-Fi|Updates|Diagnostics|Info|Settings|");
     if (names != "Home|Display|Feeds|Files|Wi-Fi|Updates|Diagnostics|Info|Settings|") std::cout << "  menu on " << p << ": " << names << "\n";
-    CHECK(has(b, "href=/family.css") && has(b, "src=/logo.png") && has(b, "<footer>TurboDMD v2.3.0 &middot; TD-A3A4A5") && has(b, "Sign out"));
+    CHECK(has(b, "href=/family.css") && has(b, "src=/logo.png") && has(b, "<footer>TurboDMD v2.4.0 &middot; TD-A3A4A5") && has(b, "Sign out") == (std::string(p) == "/diag"));   // 2.4.0: Sign out on Diagnostics only
     CHECK(has(b, std::string("<a href=" + std::string(p) + " class=on>").c_str()));
     CHECK(!has(b, "Runboard") && !has(b, "runboard") && !has(b, "RUNBOARD") && !has(b, "coreboard") && !has(b, "corekeeper"));
     if (has(b, "unboard")) std::cout << "  old name on " << p << "\n";
@@ -278,7 +278,7 @@ void familytests() {
   CHECK(!has(diagReport().s, "unboard") && !has(diagReport().s, "Score"));
   server.page("GET", "/family.css"); CHECK(server.lastCode == 200 && has(server.lastBody, "--accent") && has(server.lastBody, ".banner"));
   server.page("GET", "/logo.png"); CHECK(server.lastCode == 200 && server.lastBody.size() == LOGO_PNG_LEN && server.lastBody.compare(1, 3, "PNG") == 0);
-  server.page("GET", "/settings"); CHECK(server.lastCode == 200 && has(server.lastBody, "Splash screen"));   // 2.3.0: the Settings tab (before 2.0.0 this was the Display page's address)
+  server.page("GET", "/settings"); CHECK(server.lastCode == 200 && has(server.lastBody, "Splash screen"));   // 2.4.0: the Settings tab (before 2.0.0 this was the Display page's address)
   // --- keys and passwords are never sent back to the browser ---
   apiKey = "API-KEY-SECRET"; fbKey = "FOOTBALL-SECRET"; trKey = "TRAINS-SECRET"; mqPass = "MQTT-SECRET"; adminPass = "ADMIN-SECRET"; wifiPass = "WIFI-SECRET";
   for (auto p : PAGES) { server.page("GET", p); for (auto sec : {"API-KEY-SECRET", "FOOTBALL-SECRET", "TRAINS-SECRET", "MQTT-SECRET", "ADMIN-SECRET", "WIFI-SECRET"}) CHECK(!has(server.lastBody, sec)); }
@@ -312,8 +312,8 @@ void familytests() {
   adminPass = ADMIN_PASS; updAvail = false; otaPending = false;
   server.page("GET", "/"); CHECK(has(server.lastBody, "Change the password") && !has(server.lastBody, "is available"));
   { bool found = false; for (auto& p : diagProblems()) if (p.indexOf("starting password") >= 0) found = true; CHECK(found); }
-  adminPass = "something-else"; updAvail = true; updLatest = "2.4";
-  server.page("GET", "/"); CHECK(!has(server.lastBody, "Change the password") && has(server.lastBody, "Version 2.4 is available"));
+  adminPass = "something-else"; updAvail = true; updLatest = "2.5";
+  server.page("GET", "/"); CHECK(!has(server.lastBody, "Change the password") && has(server.lastBody, "Version 2.5 is available"));
   otaPending = true; server.page("GET", "/"); CHECK(has(server.lastBody, "is on trial")); otaPending = false; updAvail = false; updLatest = "";
   brightness = 128; applyBrightness(true); CHECK(dma->bright == 128);
   server.page("POST", "/system", {{"a","pause"}}); CHECK(displayPaused && dma->bright == 0 && showingText() == "paused (panel dark)");
@@ -335,7 +335,7 @@ void familytests() {
   { std::string fw; for (int i = 0; i < 200; i++) fw += "FIRMWARE-IMAGE-";
     const char* good = "88912b64c6dd312921b3b0e041a356c63b74aad431f3bf63ca7ed3b42bf57a93";
     g_web["https://example.org/fw.bin"] = {200, fw};
-    g_web[updateUrl.s] = {200, std::string("{\"product\":\"turbodmd\",\"version\":\"2.4\",\"bin\":\"https://example.org/fw.bin\",\"sha256\":\"") + good + "\"}"};
+    g_web[updateUrl.s] = {200, std::string("{\"product\":\"turbodmd\",\"version\":\"2.5\",\"bin\":\"https://example.org/fw.bin\",\"sha256\":\"") + good + "\"}"};
     CHECK(checkForUpdate() && updAvail && updSha == good);
     int e0 = Update.ended, a0 = Update.aborted;
     CHECK(installUpdate() && Update.got == fw && Update.ended == e0 + 1 && Update.aborted == a0); testActive = false;
@@ -346,7 +346,7 @@ void familytests() {
     g_web[updateUrl.s] = {200, "{\"product\":\"turbodmd-colour\",\"version\":\"9.9.9\",\"bin\":\"https://example.org/fw.bin\"}"};
     CHECK(!checkForUpdate() && !updAvail && has(updErr.s, "different product") && updBin == "" && !autoUpdateDue());
     server.page("POST", "/updates", {{"a","install"}}); CHECK(!installPending);
-    g_web[updateUrl.s] = {200, "{\"version\":\"2.4\",\"bin\":\"https://example.org/fw.bin\",\"previous\":[{\"product\":\"turbodmd-colour\",\"version\":\"1.1.0\",\"bin\":\"x\"},{\"version\":\"1.2.4\",\"bin\":\"y\",\"sha256\":\"abc\"}]}"};
+    g_web[updateUrl.s] = {200, "{\"version\":\"2.5\",\"bin\":\"https://example.org/fw.bin\",\"previous\":[{\"product\":\"turbodmd-colour\",\"version\":\"1.1.0\",\"bin\":\"x\"},{\"version\":\"1.2.4\",\"bin\":\"y\",\"sha256\":\"abc\"}]}"};
     CHECK(checkForUpdate() && updAvail && previousReleases.size() == 1 && previousReleases[0].version == "1.2.4" && previousReleases[0].sha == "abc");   // no product name = a feed from before 2.0.0
     g_web[updateUrl.s] = {404, ""}; updAvail = false; updLatest = ""; updErr = ""; previousReleases.clear(); }
   // --- 2.2.0: home-screen icons, and a progress bar on the web page while a version installs ---
@@ -358,13 +358,13 @@ void familytests() {
     server.page("GET", "/login"); CHECK(has(server.lastBody, "rel=manifest href=/manifest.webmanifest") && has(server.lastBody, "rel=apple-touch-icon"));
     server.page("GET", "/api/update"); CHECK(server.lastCode == 401);               // the progress needs a sign-in, and says so plainly (no redirect)
     server.authOk = true;
-    updErr = ""; server.page("GET", "/api/update"); CHECK(server.lastCode == 200 && server.lastBody == "{\"version\":\"2.3.0\",\"busy\":false,\"pct\":null,\"step\":\"\",\"error\":\"\"}");
+    updErr = ""; server.page("GET", "/api/update"); CHECK(server.lastCode == 200 && server.lastBody == "{\"version\":\"2.4.0\",\"busy\":false,\"pct\":null,\"step\":\"\",\"error\":\"\"}");
     std::string fw; for (int i = 0; i < 400; i++) fw += "FIRMWARE-IMAGE-";
     g_web["https://example.org/fw2.bin"] = {200, fw};
-    g_web[updateUrl.s] = {200, "{\"product\":\"turbodmd\",\"version\":\"2.4'<x>\",\"bin\":\"https://example.org/fw2.bin\"}"};
+    g_web[updateUrl.s] = {200, "{\"product\":\"turbodmd\",\"version\":\"2.5'<x>\",\"bin\":\"https://example.org/fw2.bin\"}"};
     CHECK(checkForUpdate() && updAvail);
     server.page("POST", "/updates", {{"a","install"}});
-    CHECK(installPending && server.lastCode == 200 && has(server.lastBody, "<progress id=ubar") && has(server.lastBody, "/api/update") && has(server.lastBody, "from='2.3.0',v='2.4x'") && !has(server.lastBody, "http-equiv=refresh"));
+    CHECK(installPending && server.lastCode == 200 && has(server.lastBody, "<progress id=ubar") && has(server.lastBody, "/api/update") && has(server.lastBody, "from='2.4.0',v='2.5x'") && !has(server.lastBody, "http-equiv=refresh"));
     server.page("GET", "/api/update"); CHECK(has(server.lastBody, "\"busy\":true") && has(server.lastBody, "\"pct\":null"));
     // while it downloads, the page's questions are answered between percent steps, and nothing else is
     std::vector<int> pcts; int others = 0; bool sawRestart = false;
@@ -681,7 +681,9 @@ void v23tests(bool upgraded) {
   // --- every new page answers, with the nine tabs, and uses the "one screen" layout ---
   for (auto p : {"/", "/what", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system"}) {
     server.page("GET", p); const std::string& b = server.lastBody;
-    CHECK(server.lastCode == 200 && has(b, "<body class=one>") && has(b, ">Settings</a></nav>") && has(b, "<div id=splash><img src=/logo.png") && has(b, "Version 2.3.0</div>") && has(b, "},3000)"));
+    CHECK(server.lastCode == 200 && has(b, "<body class=one>") && has(b, ">Settings</a></nav>") && has(b, "<div id=splash><img src=/logo.png") && has(b, "Version 2.4.0</div>") && has(b, "},3000)"));
+    server.page("GET", "/diag"); CHECK(server.lastCode == 200 && has(server.lastBody, "action=/logout><button class=alt>Sign out"));   // 2.4.0: Sign out on Diagnostics only
+    for (const char* q : {"/", "/files", "/settings", "/feeds", "/wifi"}) { server.page("GET", q); CHECK(server.lastCode == 200 && !has(server.lastBody, "Sign out")); }
     if (server.lastCode != 200) std::cout << "  page " << p << "\n";
   }
   // --- Home: the panel's picture, two rows, no heading and no "Showing" line ---
