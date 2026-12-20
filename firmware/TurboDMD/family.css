@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 3.
+/* TurboDMD Family web style, version 4.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -96,11 +96,11 @@ details.inf>div{display:block;font-size:13px;color:var(--dim);margin:6px 0;white
 .hpv{display:block;width:95vw;max-width:none;margin:6px 0 10px calc(50% - 47.5vw);image-rendering:pixelated;background:#000;border:1px solid var(--line);border-radius:6px}
 button.rowbtn{width:100%;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;margin:0;font:inherit;text-align:left;cursor:pointer}
 .mform textarea{width:100%;font-size:16px;margin:0}
-.f .pair{display:flex!important;gap:6px}.f .pair select:first-child{flex:0 0 62px;width:62px;padding-left:6px;padding-right:2px}.f .pair select:last-child{flex:1;min-width:0;width:auto;padding-left:6px;padding-right:2px}
+.f .pair{display:flex!important;gap:6px}.f .pair select:first-child{flex:0 0 62px;width:62px;padding-left:6px;padding-right:20px;background-position:right 5px center}.f .pair select:last-child{flex:1;min-width:0;width:auto;padding-left:6px;padding-right:20px;background-position:right 5px center}
 .csel{position:relative}
 .csel .cbtn{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:0;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);font-weight:400;font-size:16px}
 .csel i{flex:0 0 22px;width:22px;height:22px;border-radius:5px;border:1px solid #555;display:block}
-.csel .cbtn b{margin-left:auto;color:var(--dim)}
+.csel .cbtn b{margin-left:auto;flex:0 0 12px;width:12px;height:8px;background:var(--dd) no-repeat center/12px 8px}
 .cmenu{position:absolute;left:0;right:0;top:48px;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .cmenu button{display:flex;align-items:center;gap:8px;width:100%;min-height:42px;margin:0;padding:0 10px;border-radius:0;background:none;color:var(--text);font-weight:400;font-size:16px}
 .mled{margin-top:8px;background:#000;border:1px solid var(--line);border-radius:6px;overflow:hidden;position:relative}
@@ -124,3 +124,18 @@ button.send{display:block;width:100%;height:52px;margin:0;border-radius:12px;fon
 .gauge .gsq i.f{background:#1f8a3b;border-color:#1f8a3b}.gauge .gsq i.full{background:#b3261e;border-color:#b3261e}
 .fullmsg{margin:0 0 6px;padding:6px 10px;border-radius:8px;background:#421a1a;color:#ffb4ab;font-size:13px;font-weight:600}
 .srow.wrap .tx b{white-space:normal}
+/* --- version 4: every drop-down shows a down arrow at its right edge; the Display and Clock pages. --- */
+:root{--dd:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1h10L6 7z' fill='%23eceef2'/%3E%3C/svg%3E")}
+select{-webkit-appearance:none;appearance:none;background-image:var(--dd);background-repeat:no-repeat;background-position:right 10px center;background-size:12px 8px;padding-right:30px}
+.drow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;margin:0;border-top:1px solid var(--line)}
+.drow b{font-size:17px}.drow select{min-width:110px;min-height:44px}
+.drow input[type=checkbox]{width:28px;height:28px}
+.dnote{font-size:15px;color:var(--dim);margin:0 0 10px}
+.dtimes{display:flex;align-items:center;gap:10px;margin:0 0 12px;color:var(--dim)}.dtimes select{flex:1;min-width:0;min-height:44px}
+.dform{padding-bottom:84px}.dform>.srow{border-top:1px solid var(--line)}
+.dsave{position:fixed;left:0;right:0;bottom:0;padding:10px 14px 14px;background:var(--bg);border-top:1px solid var(--line)}
+.f label.drow{display:flex;margin:0}.cform .drow{border-bottom:1px solid var(--line)}.cform .mled{width:95vw;margin:8px 0 6px calc(50% - 47.5vw)}
+.cform .mled img{width:100%;height:auto}
+.cap{font-size:13px;color:var(--dim);margin:6px 0 0}
+.rad{display:flex;gap:26px}.f .rad label{display:flex;align-items:center;gap:8px;margin:2px 0;white-space:nowrap}.f .rad input{flex:0 0 22px;width:22px;height:22px}
+.cform .csel i{flex:0 0 34px;width:34px}

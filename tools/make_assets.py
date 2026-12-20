@@ -7,7 +7,7 @@
   firmware/TurboDMD/assets/icon-180.png      -> icons.h        (home-screen icon, iPhone)
   firmware/TurboDMD/assets/icon-192.png      -> icons.h        (home-screen icon, Android)
   firmware/TurboDMD/assets/fonts/*.ttf       -> fonts.h        (the message fonts Arcade, Silkscreen and Terminal)
-  firmware/TurboDMD/assets/fonts/Run-18.txt  -> fonts.h        (the clock font Run 18)
+  firmware/TurboDMD/assets/fonts/Run-*.txt, Bold-*.txt -> fonts.h  (the clock fonts Run and Bold, 18 and 15)
 
 Run it from the top of the repository after changing any of those files:
 
@@ -127,23 +127,36 @@ def read_clock_font(path):
     return glyphs
 
 
-def run18_table():
-    g = read_clock_font(os.path.join(SKETCH, "assets", "fonts", "Run-18.txt"))
+# The clock fonts Run and Bold, each 18 and 15 lights high (2.5.0; before that only Run 18).
+CLOCK_FONTS = (("RUN18", "Run-18.txt", 18), ("RUN15", "Run-15.txt", 15), ("BOLD18", "Bold-18.txt", 18), ("BOLD15", "Bold-15.txt", 15))
+
+
+def clock_table(name, file, height):
+    g = read_clock_font(os.path.join(SKETCH, "assets", "fonts", file))
     order = "0123456789:APM"
-    out = "// Run 18, in the order %s. Rows from the top, the left light in bit 31; A, P and M sit on the bottom line.\n" % order
+    nice = name[:-2].capitalize() + " " + name[-2:]
+    out = "// %s, in the order %s. Rows from the top, the left light in bit 31; A, P and M sit on the bottom line.\n" % (nice, order)
     widths, rows = [], []
     for ch in order:
         r = g[ch]
         w = len(r[0])
-        assert all(len(x) == w for x in r) and w <= 32 and len(r) <= 18, "Run-18.txt: character %s" % ch
-        r = ["." * w] * (18 - len(r)) + r
+        assert all(len(x) == w for x in r) and w <= 32 and len(r) <= height, "%s: character %s" % (file, ch)
+        r = ["." * w] * (height - len(r)) + r
         widths.append(w)
         rows.append([sum(1 << (31 - x) for x in range(w) if line[x] == "#") for line in r])
-    out += "const uint8_t RUN18_W[14] PROGMEM = {%s};\n" % ",".join(str(w) for w in widths)
-    out += "const uint32_t RUN18_R[14][18] PROGMEM = {\n"
+    out += "const uint8_t %s_W[14] PROGMEM = {%s};\n" % (name, ",".join(str(w) for w in widths))
+    out += "const uint32_t %s_R[14][%d] PROGMEM = {\n" % (name, height)
     for r in rows:
         out += "  {" + ",".join("0x%08X" % v for v in r) + "},\n"
     return out + "};\n"
+
+
+def clock_tables():
+    out = "".join(clock_table(*f) for f in CLOCK_FONTS)
+    out += ("// The four of them for the Clock page: Run 18, Run 15, Bold 18, Bold 15.\n"
+            "struct CFont { uint8_t h; const uint8_t* w; const uint32_t* rows; };\n"
+            "const CFont CLOCK_FONTS[4] = {%s};\n" % ", ".join("{%d, %s_W, &%s_R[0][0]}" % (h, n, n) for n, _f, h in CLOCK_FONTS))
+    return out
 
 
 def fonts_h():
@@ -154,13 +167,13 @@ def fonts_h():
            "struct MFont { uint8_t h; const uint8_t* w; const uint16_t* rows; };\n")
     for name, ttf, px in MSG_FONTS:
         out += font_table(name, ttf, px)
-    return out + run18_table()
+    return out + clock_tables()
 
 
 # family.css is shared with TurboDMD Colour and must be the same file, byte for byte, in both
 # repositories. When it changes, change it in both and put the new SHA-256 here and in
 # turbodmd-colour/tests/test_family.py.
-FAMILY_CSS_SHA256 = "d1c1cd7e8a9136e2ec5433ba7e55171969d641f94682e6272224c4aa41e3fa16"
+FAMILY_CSS_SHA256 = "b6680b99d9cffa5ca10880bdb028a0c9e45f84db3f7b092905f96e0a1e6f521d"
 
 
 def main():
