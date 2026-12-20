@@ -3,7 +3,7 @@
 > **Building it? Use the beginner PDF instead:** the TurboDMD Build Guide PDF. It has the stripboard layout, the track cuts, and the parts actually used (3 × 74AHCT125, a 16-pin box header on the small dotted board that comes with the sockets, and jumper wires to the ESP32). This README is the technical reference.
 
 The TurboDMD replaces the Run-DMD controller with an ESP32. It drives your two red/green HUB08 panels and gives you:
-- a **Vestaboard Note** for Mintyserver, built to the shared spec *"Mintyboard display spec: one Vestaboard Note contract for all boards"* (12 Dec 2026), with `vesta_emu.py` (RPI2DMD) as the reference: 3 rows × 15 tiles, the same Local API on port 7000, the same character codes, and the same layout and red/green colours,
+- a **Vestaboard Note** (from 2.6.0 sent from the board's own Send a message page, no longer by Mintyserver), built to the shared spec *"Mintyboard display spec: one Vestaboard Note contract for all boards"* (12 Dec 2026), with `vesta_emu.py` (RPI2DMD) as the reference: 3 rows × 15 tiles, the same character codes, and the same layout and red/green colours,
 - a **clock** (internet time, switches between GMT and BST automatically) as its normal display,
 - the **original Run-DMD animations** from a microSD card, played at random while the clock is showing, or on request.
 
@@ -156,7 +156,7 @@ Every page has the same menu: **Home, Display, Feeds, Files, Wi-Fi, Updates, Dia
 - **Files**: what is on the SD card, with a search box. The board only reads the card and never changes it.
 - **Wi-Fi**: open the setup hotspot, change the admin password, the network name (`turbodmd` to start with) and the time zone.
 - **Diagnostics** (`/diag`):
-  - The top of the page lists problems in plain words: no Wi-Fi, weak signal, no internet time, no SD card, last restart was a crash or a power dip, low memory, Home Assistant not connected, live info errors, update errors, no API key.
+  - The top of the page lists problems in plain words: no Wi-Fi, weak signal, no internet time, no SD card, last restart was a crash or a power dip, low memory, Home Assistant not connected, live info errors, update errors.
   - Panel tests run for 30 s each: all red, all green, top/bottom halves, row lines A to D, columns, a moving dot, brightness steps and left/right. Each test says what you should see and which wire to check if you don't (header pin and GPIO).
   - The full status and the last 40 events can be downloaded, copied, or sent by email with **Send report by email**. That opens the phone's email app addressed to support@mintysoft.com (`SUPPORT_EMAIL` in the code), with the subject "TurboDMD TD-xxxxxx vX.Y.Z" and the report in the body. The report contains no passwords or keys.
   - The board ID (TD- plus the last 6 digits of the ESP32's MAC address) is shown on the page.
@@ -187,32 +187,9 @@ Every page has the same menu: **Home, Display, Feeds, Files, Wi-Fi, Updates, Dia
 
 ## 7. Connect Mintyserver
 
-In Mintyserver's board list add:
-- host `turbodmd.local` (or its IP address; set a DHCP reservation in your router as well), port **7000**
-- the API key you set on the settings page
-- hold minutes 10 (or what you set on the TurboDMD)
+From 2.6.0 the TurboDMD takes only the **data feed** from Mintyserver (readings over MQTT, set up on the Feeds tab). It no longer takes Vestaboard messages: the Local API on port 7000 and its key are gone, so there is nothing to add to Mintyserver's board list.
 
-The name is `turbodmd.local`, not the spec's suggested `rundmd.local`, because `rundmd.local` is already used by the time-sync add-on for the old clock.
-
-The TurboDMD answers exactly as the spec says (header `X-Vestaboard-Local-Api-Key`):
-
-| Request | Reply |
-|---|---|
-| `POST /local-api/message` with a bare 3 × 15 array of codes 0-71 | `201 {"message":"ok"}`; `400` bad JSON, shape or code; `401` wrong key |
-| `POST /local-api/message` with `{"characters": [...], "strategy": "column", "step_interval_ms": 60, "step_size": 1}` | as above. Strategies: `column`, `reverse-column`, `edges-to-center`, `row`, `diagonal`, `random` (anything else just shows the message) |
-| `GET /local-api/message` | `200` with the last 3 × 15 array |
-| `POST /local-api/enablement` | `200 {"message":"Local API enabled","apiKey":"..."}` |
-| `POST /emu/mode` with `{"mode":"note"}`, `"dmd"` or `"toggle"` | `200 {"note_mode":true/false}` (optional, Mintyserver doesn't need it) |
-
-Drawing follows the spec: 8 × 10 pixel tiles (4 spare pixels each side, 1 top and bottom), the same 5 × 7 font as `vesta_emu.py`, colour tiles filling the tile with a 1-pixel gap, blank tiles off, and the red/green column of the colour table (blue = dim green checkerboard, violet = dim red checkerboard). This was checked pixel by pixel against `vesta_emu.py`'s `render()`.
-
-TurboDMD extras, not part of the spec: `POST /local-api/animation` with `{"name":"MEDIEVAL_MADNESS_012"}` or `{"index":123}` plays an animation. `POST /local-api/text` with plain text shows it as a 3 × 15 message (use `|` for a new line). The settings page has an optional **flap flips** effect for messages sent without a transition; it's off by default so plain messages just appear, as in the spec.
-
-Quick test from a PC (Windows PowerShell: use `curl.exe`):
-
-```
-curl -X POST http://turbodmd.local:7000/local-api/message -H "X-Vestaboard-Local-Api-Key: YOUR_KEY" -H "Content-Type: application/json" -d "[[8,5,12,12,15,0,0,0,0,0,0,0,0,0,0],[63,64,65,66,67,68,69,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]"
-```
+A message in the style of a Vestaboard is sent from the board's own page: **Home → Send a message**, **Send as Vestaboard**. It is drawn as before: 8 × 10 pixel tiles (3 rows of 15), the same 5 × 7 font as `vesta_emu.py`, in green, red or amber, with optional flap flips and the transitions `column`, `reverse-column`, `edges-to-center`, `row`, `diagonal` and `random`.
 
 ## Stray dots or a fuzzy picture
 

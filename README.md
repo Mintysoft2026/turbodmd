@@ -3,7 +3,7 @@
 *by [Mintysoft.co.uk](https://mintysoft.co.uk)*
 
 Firmware for the **TurboDMD**: an ESP32 that drives two 64×32 red/green HUB08 LED panels
-as a clock, a Vestaboard-style message board (Local API on port 7000) and an animation player.
+as a clock, a message board (also in the style of a Vestaboard) and an animation player.
 
 ## Install
 
@@ -13,7 +13,7 @@ No Arduino software needed.
 
 **Updates (Wi-Fi):** open `http://turbodmd.local`, sign in and press **Check for updates**.
 Or download `turbodmd-vX.Y-update.bin` from the [latest release](https://github.com/Mintysoft2026/turbodmd/releases/latest)
-and upload it at `http://turbodmd.local/update`.
+and upload it at `http://turbodmd.local/update` (the emergency address: no page links to it).
 
 ## Which file is which
 

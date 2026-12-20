@@ -1,3 +1,4 @@
+#include <set>
 #pragma once
 #include <string>
 #include <cstring>
@@ -45,6 +46,7 @@ class String {
   bool operator!=(const String& o) const { return s != o.s; }
   char operator[](size_t i) const { return s[i]; }
   char& operator[](size_t i) { return s[i]; }
+  int lastIndexOf(char c) const { auto p = s.rfind(c); return p == std::string::npos ? -1 : (int)p; }
   int indexOf(char c, int from = 0) const { auto p = s.find(c, from); return p == std::string::npos ? -1 : (int)p; }
   int indexOf(const char* c, int from = 0) const { auto p = s.find(c, from); return p == std::string::npos ? -1 : (int)p; }
   String substring(int a, int b = -1) const { if (b < 0) b = s.size(); return String(s.substr(a, b - a)); }
@@ -129,12 +131,14 @@ extern MDNST MDNS;
 inline std::map<std::string, std::string>& prefStrOverride() { static std::map<std::string, std::string> m; return m; }   // test hook: stored strings
 inline std::map<std::string, int>& prefIntOverride() { static std::map<std::string, int> m; return m; }   // test hook: stored numbers and switches (as an older version left them)
 inline std::map<std::string, int>& prefPutInt() { static std::map<std::string, int> m; return m; }   // test hook: numbers and switches the firmware saved
+inline std::set<std::string>& prefRemoved() { static std::set<std::string> s; return s; }   // test hook: settings the firmware deleted
 inline std::map<std::string, std::string>& prefPut() { static std::map<std::string, std::string> m; return m; }   // test hook: strings the firmware saved
 struct Preferences {
   void begin(const char*, bool) {} void end() {}
+  bool isKey(const char* k) { return prefStrOverride().count(k) || prefIntOverride().count(k); }
   String getString(const char* k, const char* d) { auto& m = prefStrOverride(); auto it = m.find(k); return it != m.end() ? String(it->second.c_str()) : String(d); } int getInt(const char* k, int d) { auto& m = prefIntOverride(); auto it = m.find(k); return it != m.end() ? it->second : d; } bool getBool(const char* k, bool d) { return getInt(k, d ? 1 : 0) != 0; }
   void putString(const char* k, const String& v) { prefPut()[k] = v.s; } void putInt(const char* k, int v) { prefPutInt()[k] = v; } void putBool(const char* k, bool v) { prefPutInt()[k] = v ? 1 : 0; }
-  size_t getBytesLength(const char*) { return 0; } size_t getBytes(const char*, void*, size_t) { return 0; } size_t putBytes(const char*, const void*, size_t n) { return n; } bool remove(const char*) { return true; }
+  size_t getBytesLength(const char*) { return 0; } size_t getBytes(const char*, void*, size_t) { return 0; } size_t putBytes(const char*, const void*, size_t n) { return n; } bool remove(const char* k) { prefRemoved().insert(k); prefStrOverride().erase(k); prefIntOverride().erase(k); return true; }
 };
 // ---- networking mocks for v1.2 ----
 typedef uint8_t byte;

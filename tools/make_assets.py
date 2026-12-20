@@ -173,7 +173,7 @@ def fonts_h():
 # family.css is shared with TurboDMD Colour and must be the same file, byte for byte, in both
 # repositories. When it changes, change it in both and put the new SHA-256 here and in
 # turbodmd-colour/tests/test_family.py.
-FAMILY_CSS_SHA256 = "b6680b99d9cffa5ca10880bdb028a0c9e45f84db3f7b092905f96e0a1e6f521d"
+FAMILY_CSS_SHA256 = "e2b181a3f271d2b623fa236288ac5802d06bbd1ec41f18ebea6f7ad1976d0238"
 
 
 def main():
