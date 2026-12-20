@@ -1051,6 +1051,8 @@ int main() {
       for (auto& x : pv) { std::map<std::string, std::string> a = {{"t",x[1]},{"f",x[2]},{"z",x[3]},{"c",x[4]}}; if (std::string(x[0]).rfind("sched", 0) == 0) a["crop"] = "1"; server.page("GET", "/message/preview.bmp", a); put(x[0], server.lastBody); } }
     showWebMessage("Hi Paul", 1, 1, 2, 0); server.page("GET", "/preview.bmp"); { FILE* f = fopen((std::string(dir) + "/preview.bmp").c_str(), "wb"); if (f) { fwrite(server.lastBody.data(), 1, server.lastBody.size(), f); fclose(f); } }
     for (auto& x : pg) { server.page("GET", x[0]); put(std::string(x[1]) + ".html", server.lastBody); }
+    { const char* cv[][5] = {{"clock-run.bmp","1","run","18","red"},{"clock-fire.bmp","0","bold","18","fire"},{"clock-traffic.bmp","1","arcade","16","traffic"},{"clock-meadow.bmp","0","terminal","32","meadow"}};
+      for (auto& x : cv) { server.page("GET", "/display/clock/preview.bmp", {{"h",x[1]},{"f",x[2]},{"z",x[3]},{"c",x[4]}}); put(x[0], server.lastBody); } }
     exitNote(); clock24 = false; drawClock(); server.page("GET", "/preview.bmp"); put("clock-12h.bmp", server.lastBody); clock24 = true; drawClock(); server.page("GET", "/preview.bmp"); put("clock-24h.bmp", server.lastBody);
     server.authOk = false; server.page("GET", "/login"); put("login.html", server.lastBody);
     server.page("POST", "/login", {{"password","nope"}}); put("login-wrong.html", server.lastBody);
