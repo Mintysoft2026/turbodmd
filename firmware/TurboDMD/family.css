@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 4.
+/* TurboDMD Family web style, version 5.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -139,3 +139,10 @@ select{-webkit-appearance:none;appearance:none;background-image:var(--dd);backgr
 .cap{font-size:13px;color:var(--dim);margin:6px 0 0}
 .rad{display:flex;gap:26px}.f .rad label{display:flex;align-items:center;gap:8px;margin:2px 0;white-space:nowrap}.f .rad input{flex:0 0 22px;width:22px;height:22px}
 .cform .csel i{flex:0 0 34px;width:34px}
+/* --- version 5: the Updates page, the Dark period page and Send as DMD or Vestaboard. --- */
+.urow{border-top:1px solid var(--line);padding:14px 0;font-size:17px}.back+.urow,main>.urow:first-child,#splash+.urow{border-top:0}
+.urow form{margin:0}
+.ulist{margin:10px 0 4px;padding-left:22px;line-height:1.7}
+.umore{color:var(--dim);font-size:15px;margin-left:22px}
+button.wide{display:block;width:100%;min-height:48px;margin:0;border-radius:12px;background:none;border:2px solid var(--dim);color:var(--text);font-weight:700;font-size:17px}
+.mform .rad{align-items:center;gap:18px;margin:6px 0 2px}.mform .rad>span{font-size:13px;color:var(--dim)}.mform label.drow{border-top:0;min-height:48px}

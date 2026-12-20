@@ -6,16 +6,11 @@
   Built to "Mintyboard display spec: one Vestaboard Note contract for all boards"
   (Dec 12, 2026). vesta_emu.py from the RPI2DMD project is the reference.
 
-  Local API, port 7000, header X-Vestaboard-Local-Api-Key (empty key setting = accept any):
-    POST /local-api/message     body [[15 codes],[..],[..]]  (3 x 15, codes 0-71)
-                                or {"characters":[..], "strategy":"column", "step_interval_ms":60, "step_size":1}
-                                -> 201 {"message":"ok"}  | 400 bad shape/code | 401 wrong key
-    GET  /local-api/message     -> 200 the current 3 x 15 array
-    POST /local-api/enablement  -> 200 {"message":"Local API enabled"}   (the key is never given out)
-    POST /emu/mode              {"mode":"note"|"dmd"|"toggle"} -> 200 {"note_mode":true|false}
-  TurboDMD extras (not part of the spec, Mintyserver doesn't need them):
-    POST /local-api/animation   {"name":"MEDIEVAL_MADNESS_012"} or {"index":123}
-    POST /local-api/text        plain text, turned into a 3 x 15 message
+  Until 2.6.0 Mintyserver sent Vestaboard messages to a Local API on port 7000. By the owner's
+  decision (20 Dec 2026, shared contract v0.8) the board no longer takes them: it takes the
+  data feed only, and that service and its key are gone. A message in the style of a
+  Vestaboard can still be sent from the board's own Send a message page, and Home Assistant's
+  "message" command still shows on the 3 x 15 tiles.
 
   Display behaviour (spec "Display behaviour"):
     - Normal display = clock (NTP, UK GMT/BST) with random Run-DMD animations from microSD.
@@ -77,8 +72,6 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 #define OLD_UPDATE_URL "https://mintysoft2026.github.io/runboard/latest.json"   // dead since the repo was renamed (15 Dec 2026)
 // Where Diagnostics > "Send report by email" sends to
 #define SUPPORT_EMAIL "support@mintysoft.com"
-// The Local API key is NOT set here: type your own on the settings page
-// (http://turbodmd.local) and put the same key in Mintyserver's board list.
 // ==============================================================
 
 // ---- Pins (ESP32 GPIO numbers). Panel signals go through the 74AHCT125s. ----
@@ -127,7 +120,7 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 //         readings switched by group and one by one, every switched-on feed shown each time,
 //         request limits for the built-in feeds, Timers removed.
 // 2.4.0 = Sign out is on the Diagnostics page only (it was at the foot of every page).
-#define FW_VERSION "2.5.0"
+#define FW_VERSION "2.6.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -139,7 +132,8 @@ struct RdEntry { uint16_t index; bool enabled; uint8_t frames, steps; uint32_t s
 String hostName = DEFAULT_HOSTNAME;      // name on the network, changed on the Wi-Fi page
 // A message font at one size (f = nullptr is Classic, the 5 x 7 letters), and a message waiting to be shown.
 struct WFace { const MFont* f; uint8_t scale, gap; };
-struct WSched { uint32_t id, at, holdS; String text; uint8_t font, size, col; };
+struct WSched { uint32_t id, at, holdS; String text; uint8_t font, size, col;
+                uint8_t as = 0, flap = 0, strat = 0, vcol = 0; };   // 2.6.0: as 1 = sent as a Vestaboard, with its flap flips, transition and colour
 struct WLayout { bool scroll = false; std::vector<String> lines; String line; int stripW = 0; };
 // Time zones offered on the Wi-Fi page (same names as TurboDMD Colour) and their clock-change rules
 // One piece of the data feed (see "data feed" further down). It is defined here, before the first
@@ -178,12 +172,10 @@ const int OY = (H - CH * ROWS) / 2;       // 1 px spare top and bottom
 MatrixPanel_I2S_DMA* dma = nullptr;
 GFXcanvas8 canvas(W, H);   // clock/animations: shade 0..15.  Note: colour index into NOTE_PAL.
 WebServer server(80);
-WebServer api(7000);       // Vestaboard Local API port
 HTTPUpdateServer httpUpdater;
 Preferences prefs;
 
 // ---------------- settings ----------------
-String apiKey;        // empty = accept any key (testing only)
 int  holdMin;         // minutes the Note stays up after a message (0 = permanent)
 int  brightness;      // 0..255 panel brightness
 int  redGain, greenGain;  // 0..100 %, colour of the clock and animations (red only = 100/0, amber = 100/100)
@@ -225,7 +217,6 @@ int clockNearestSize(int font, int size);
 void upgradeTo25(bool oldSchedOn, const String& oldPeriods, bool usedFeed);
 void loadSettings() {
   prefs.begin("runboard", true);
-  apiKey       = prefs.getString("key", "");
   holdMin      = prefs.getInt("holdmin", 10);
   brightness   = prefs.getInt("bright", 204);      // 80 %
   redGain      = prefs.getInt("rgain", 100);
@@ -255,13 +246,14 @@ void loadSettings() {
   int ha = prefs.getInt("useHa", -1);
   bool usedFeed = prefs.getBool("fFeed", false) || ha > 0 || (ha < 0 && prefs.getBool("fMqtt", false));
   if (prefs.getInt("fdLearn", 0) == -1) feedLearn = -1;
+  bool oldKey = prefs.isKey("key");
   prefs.end();
+  if (oldKey) { prefs.begin("runboard", false); prefs.remove("key"); prefs.end(); }   // the Local API key: the service was removed in 2.6.0
   clockSize = clockNearestSize(clockFont, clockSize);
   if (old) upgradeTo25(oldSchedOn, oldPeriods, usedFeed);
 }
 void saveSettings() {
   prefs.begin("runboard", false);
-  prefs.putString("key", apiKey);
   prefs.putInt("holdmin", holdMin);
   prefs.putInt("bright", brightness);
   prefs.putInt("rgain", redGain);
@@ -500,6 +492,7 @@ unsigned long holdStart = 0, holdMs = 0;
 
 bool noteOnTop();
 bool wmOn = false;           // the last message came from the Send a message page (drawn in its own font, not on tiles)
+uint8_t noteTextPal = 1;     // the colour of the letters on the tiles: P_TEXT, or the one chosen for a message sent as a Vestaboard
 void drawWebMsg();
 void drawNote() {
   if (!noteOnTop()) return;   // a scoreboard, timer or alarm has the screen
@@ -525,7 +518,7 @@ void drawNote() {
         int gx = x0 + (CW - 1 - 5) / 2, gy = y0 + (CH - 1 - 7) / 2;
         for (int col = 0; col < 5; col++)
           for (int row = 0; row < 7; row++)
-            if (g[col] >> row & 1) canvas.drawPixel(gx + col, gy + row, P_TEXT);
+            if (g[col] >> row & 1) canvas.drawPixel(gx + col, gy + row, noteTextPal);
       }
       if (seam[r][c]) canvas.drawFastHLine(x0, y0 + (CH - 1) / 2, CW - 1, P_OFF);
     }
@@ -994,6 +987,9 @@ uint8_t upCol() { return infoColours == 1 ? colUp : P_TEXT; }
 // Send a message (2.3.0): the choices last used, and the splash screen of the web pages
 int wmSetFont = 1, wmSetSize = 1, wmSetCol = 2;   // Arcade, Medium, amber
 int wmHoldN = 30, wmHoldUnit = 0;                 // "Display message for": a number and 0 minutes, 1 hours, 2 until I change it
+// Send as (2.6.0): 0 DMD, 1 Vestaboard. For Vestaboard: its transition and text colour as last chosen.
+// (Virtual flip flaps is flipEffect and the minutes are holdMin, which Home Assistant's messages use too.)
+int wmSetAs = 0, vbSetStrat = 0, vbSetCol = 0;
 bool splashOn = true; int splashSecs = 3;
 // Live info settings
 String wxLat, wxLon, wxPlace;
@@ -1030,6 +1026,7 @@ void loadFeatures() {
   wmSetFont = constrain(prefs.getInt("wmFont", 1), 0, 3); wmSetSize = constrain(prefs.getInt("wmSize", 1), 0, 2);
   wmSetCol = constrain(prefs.getInt("wmCol", 2), 0, 3);
   wmHoldN = constrain(prefs.getInt("wmHoldN", 30), 1, 999); wmHoldUnit = constrain(prefs.getInt("wmHoldU", 0), 0, 2);
+  wmSetAs = constrain(prefs.getInt("wmAs", 0), 0, 1); vbSetStrat = constrain(prefs.getInt("vbStrat", 0), 0, 5); vbSetCol = constrain(prefs.getInt("vbCol", 0), 0, 2);
   splashOn = prefs.getBool("splOn", true); splashSecs = constrain(prefs.getInt("splSecs", 3), 1, 10);
   infoMono     = prefs.getBool("imono", false);
   infoColours  = prefs.getInt("icol", infoMono ? 2 : 0);
@@ -1082,6 +1079,7 @@ void saveFeatures() {
   prefs.putInt("ievery", infoEveryMin); prefs.putInt("isecs", infoSecs);
   prefs.putInt("wmFont", wmSetFont); prefs.putInt("wmSize", wmSetSize); prefs.putInt("wmCol", wmSetCol);
   prefs.putInt("wmHoldN", wmHoldN); prefs.putInt("wmHoldU", wmHoldUnit);
+  prefs.putInt("wmAs", wmSetAs); prefs.putInt("vbStrat", vbSetStrat); prefs.putInt("vbCol", vbSetCol);
   prefs.putBool("splOn", splashOn); prefs.putInt("splSecs", splashSecs);
   prefs.putInt("colUp", colUp);
   prefs.putString("wxLat", wxLat); prefs.putString("wxLon", wxLon); prefs.putString("wxPlace", wxPlace);
@@ -1332,7 +1330,7 @@ void toggleNote() { if (noteMode) exitNote(); else { enterNote(); armHold(); } }
 // A new message: switch to the Note, run the transition, restart the hold timer
 void showMessage(const uint8_t msg[ROWS][COLS], const String& strategy, int stepMs, int stepSize) {
   bool wasNote = noteMode && !wmOn;
-  wmOn = false;
+  wmOn = false; noteTextPal = P_TEXT;
   memcpy(board, msg, sizeof(board));
   stopAnimation(); testActive = false;
   noteMode = true;
@@ -1497,11 +1495,38 @@ void showWebMessage(const String& text, int font, int size, int col, uint32_t ho
   drawNote();
   mqttStateChanged();
 }
+// ---- sent as a Vestaboard (2.6.0) ----
+// The same message on the 3 x 15 tiles: with or without flap flips, arriving in one of the
+// Vestaboard's own six transitions, in green, red or amber, for a number of minutes.
+const int VB_STRATS = 6, VB_COLS = 3;
+const char* const VB_STRAT_KEY[VB_STRATS]  = {"column", "reverse-column", "edges-to-center", "row", "diagonal", "random"};
+const char* const VB_STRAT_NAME[VB_STRATS] = {"Column", "Reverse column", "Edges to centre", "Row", "Diagonal", "Random"};
+const char* const VB_COL_KEY[VB_COLS]      = {"green", "red", "amber"};
+const char* const VB_COL_NAME[VB_COLS]     = {"Green", "Red", "Amber"};
+const char* const VB_COL_HEX[VB_COLS]      = {"#00cc00", "#ff0000", "#ffcc00"};
+const uint8_t VB_COL_PAL[VB_COLS]          = {P_GREEN, P_RED, P_YELLOW};
+int textToBoard(const String& text, uint8_t out[ROWS][COLS]);
+bool vbFits(const String& text) { uint8_t b[ROWS][COLS]; return textToBoard(text, b) <= ROWS; }
+void showVestaMessage(const String& text, bool flap, int strat, int col, uint32_t holdS) {
+  uint8_t msg[ROWS][COLS]; textToBoard(text, msg);
+  strat = constrain(strat, 0, VB_STRATS - 1); col = constrain(col, 0, VB_COLS - 1);
+  if (flap) {
+    bool was = flipEffect; flipEffect = true;
+    showMessage(msg, "", 0, 1);                         // every tile flaps through the drum to its letter...
+    flipEffect = was;
+    if (setupStrategy(VB_STRAT_KEY[strat]))             // ...starting in the order of the transition
+      for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) flipDelay[r][c] = (int8_t)(groupOf[r][c] * 14 / max(1, nGroups - 1));
+  } else showMessage(msg, VB_STRAT_KEY[strat], 60, 1);  // no flaps: the letters appear group by group
+  noteTextPal = VB_COL_PAL[col];
+  holdArmed = holdS > 0; holdStart = millis(); holdMs = (unsigned long)holdS * 1000UL;
+  drawNote();
+}
 // --- messages waiting to be shown (kept through a restart) ---
 std::vector<WSched> wmWaiting; unsigned long wmSchedCheck = 0; uint32_t wmSeq = 0;
 void saveWaiting() {
   JsonDocument d; JsonArray a = d.to<JsonArray>();
-  for (auto& m : wmWaiting) { JsonObject o = a.add<JsonObject>(); o["id"] = m.id; o["at"] = m.at; o["hold"] = m.holdS; o["t"] = m.text; o["f"] = m.font; o["z"] = m.size; o["c"] = m.col; }
+  for (auto& m : wmWaiting) { JsonObject o = a.add<JsonObject>(); o["id"] = m.id; o["at"] = m.at; o["hold"] = m.holdS; o["t"] = m.text; o["f"] = m.font; o["z"] = m.size; o["c"] = m.col;
+    if (m.as) { o["as"] = 1; o["fl"] = m.flap; o["st"] = m.strat; o["vc"] = m.vcol; } }
   String out; serializeJson(d, out);
   prefs.begin("runboard", false); prefs.putString("wmSched", out); prefs.end();
 }
@@ -1514,18 +1539,20 @@ void loadWaiting() {
     if ((int)wmWaiting.size() >= WM_MAX_WAITING || !o["t"].is<const char*>()) continue;
     WSched m; m.id = o["id"] | 0u; m.at = o["at"] | 0u; m.holdS = o["hold"] | 0u; m.text = o["t"].as<const char*>();
     m.font = constrain((int)(o["f"] | 1), 0, WM_FONTS - 1); m.size = constrain((int)(o["z"] | 1), 0, WM_SIZES - 1); m.col = constrain((int)(o["c"] | 2), 0, WM_COLS - 1);
+    m.as = (o["as"] | 0) ? 1 : 0; m.flap = (o["fl"] | 0) ? 1 : 0; m.strat = constrain((int)(o["st"] | 0), 0, VB_STRATS - 1); m.vcol = constrain((int)(o["vc"] | 0), 0, VB_COLS - 1);
     wmWaiting.push_back(m);
   }
 }
 int waitingIndex(uint32_t id) { for (size_t i = 0; i < wmWaiting.size(); i++) if (wmWaiting[i].id == id) return i; return -1; }
 void cancelWaiting(uint32_t id) { int i = waitingIndex(id); if (i >= 0) { wmWaiting.erase(wmWaiting.begin() + i); saveWaiting(); } }
 // false when five are already waiting. replaceId = the waiting message this one takes the place of.
-bool addWaiting(const String& text, int font, int size, int col, uint32_t holdS, uint32_t at, uint32_t replaceId = 0) {
+bool addWaiting(const String& text, int font, int size, int col, uint32_t holdS, uint32_t at, uint32_t replaceId = 0, const WSched* vesta = nullptr) {
   int i = replaceId ? waitingIndex(replaceId) : -1;
   if (i < 0 && (int)wmWaiting.size() >= WM_MAX_WAITING) return false;
   if (i >= 0) wmWaiting.erase(wmWaiting.begin() + i);
   WSched m; m.id = (uint32_t)time(nullptr) * 8u + (wmSeq++ & 7u); m.at = at; m.holdS = holdS; m.text = text.substring(0, WM_MAX_TEXT);
   m.font = font; m.size = size; m.col = col;
+  if (vesta) { m.as = 1; m.flap = vesta->flap; m.strat = vesta->strat; m.vcol = vesta->vcol; }
   size_t pos = 0; while (pos < wmWaiting.size() && wmWaiting[pos].at <= at) pos++;       // kept in the order they will be shown
   wmWaiting.insert(wmWaiting.begin() + pos, m);
   saveWaiting();
@@ -1542,7 +1569,8 @@ void serviceWaiting() {            // show the messages whose time has come (the
   wmWaiting.erase(wmWaiting.begin(), wmWaiting.begin() + due + 1);
   saveWaiting();
   logEvent("Scheduled message shown");
-  showWebMessage(m.text, m.font, m.size, m.col, m.holdS);
+  if (m.as) showVestaMessage(m.text, m.flap, m.strat, m.vcol, m.holdS);
+  else showWebMessage(m.text, m.font, m.size, m.col, m.holdS);
 }
 
 void serviceDisplay() {
@@ -1571,89 +1599,18 @@ void serviceDisplay() {
   }
 }
 
-// ---------------- Local API (port 7000) ----------------
-void apiSend(int code, const String& json) { api.send(code, "application/json", json); }
-bool apiAuthorised() {
-  if (apiKey.length() == 0 || api.header("X-Vestaboard-Local-Api-Key") == apiKey) return true;
-  apiSend(401, "{\"error\":\"unauthorized\"}");
-  return false;
-}
-String boardJson() {
-  String s = "[";
-  for (int r = 0; r < ROWS; r++) {
-    s += r ? ",[" : "[";
-    for (int c = 0; c < COLS; c++) { if (c) s += ","; s += String(board[r][c]); }
-    s += "]";
-  }
-  return s + "]";
-}
-// Exactly 3 rows of 15 whole numbers 0..71, like valid() in vesta_emu.py
-bool validBoard(JsonVariantConst v, uint8_t out[ROWS][COLS]) {
-  if (!v.is<JsonArrayConst>()) return false;
-  JsonArrayConst rows = v.as<JsonArrayConst>();
-  if (rows.size() != (size_t)ROWS) return false;
-  int r = 0;
-  for (JsonVariantConst row : rows) {
-    if (!row.is<JsonArrayConst>()) return false;
-    JsonArrayConst cells = row.as<JsonArrayConst>();
-    if (cells.size() != (size_t)COLS) return false;
-    int c = 0;
-    for (JsonVariantConst x : cells) {
-      if (!x.is<int>() || x.is<bool>()) return false;
-      int k = x.as<int>();
-      if (k < 0 || k > 71) return false;
-      out[r][c++] = (uint8_t)k;
-    }
-    r++;
-  }
-  return true;
-}
-
-void apiGetMessage() { if (apiAuthorised()) apiSend(200, boardJson()); }
-
-void apiPostMessage() {
-  JsonDocument doc;
-  String body = api.arg("plain");
-  if (body.length()) {
-    DeserializationError e = deserializeJson(doc, body);
-    if (e) { apiSend(400, "{\"error\":\"bad json\"}"); return; }
-  }
-  if (!apiAuthorised()) return;
-  JsonVariantConst root = doc.as<JsonVariantConst>(), chars = root;
-  String strategy = ""; int stepMs = 0, stepSize = 1;
-  if (root.is<JsonObjectConst>()) {
-    chars = root["characters"];
-    if (root["strategy"].is<const char*>()) strategy = root["strategy"].as<const char*>();
-    stepMs = root["step_interval_ms"] | 0;
-    stepSize = root["step_size"] | 1;
-  }
-  uint8_t msg[ROWS][COLS];
-  if (!validBoard(chars, msg)) { apiSend(400, "{\"error\":\"expected 3x15 array of codes 0-71\"}"); return; }
-  showMessage(msg, strategy, stepMs, stepSize);
-  apiSend(201, "{\"message\":\"ok\"}");
-}
-
-void apiEnablement() {
-  // A real Vestaboard hands out its key here. This board never does: the key is chosen on
-  // the Display page and typed into Mintyserver by hand.
-  apiSend(200, "{\"message\":\"Local API enabled\"}");
-}
-
-void apiMode() {   // {"mode":"note"|"dmd"|"toggle"}  (no key needed, as in vesta_emu.py)
-  JsonDocument doc;
-  if (deserializeJson(doc, api.arg("plain"))) { apiSend(400, "{\"error\":\"bad json\"}"); return; }
-  String mode = doc["mode"].is<const char*>() ? String(doc["mode"].as<const char*>()) : String("");
-  if (mode == "note") enterNote();
-  else if (mode == "dmd") exitNote();
-  else if (mode == "toggle") toggleNote();
-  apiSend(200, noteMode ? "{\"note_mode\":true}" : "{\"note_mode\":false}");
-}
-
-// Text -> 3 x 15 codes (word wrap, '|' or newline = new line, centred). Used by the extras only.
-void textToBoard(const String& text, uint8_t out[ROWS][COLS]) {
+// ---------------- text on the 3 x 15 tiles ----------------
+// Text -> 3 x 15 codes (word wrap, '|' or newline = new line, centred). A word longer than a
+// row is broken. Returns how many rows the text needs (more than ROWS = it does not all fit).
+int textToBoard(const String& text, uint8_t out[ROWS][COLS]) {
   memset(out, 0, ROWS * COLS);
   std::vector<String> lines; String line = "", word = "";
   auto flushWord = [&]() {
+    if (!word.length()) return;
+    while (word.length() > (size_t)COLS) {
+      if (line.length()) { lines.push_back(line); line = ""; }
+      lines.push_back(word.substring(0, COLS)); word = word.substring(COLS);
+    }
     if (!word.length()) return;
     if (line.length() && line.length() + 1 + word.length() > (size_t)COLS) { lines.push_back(line); line = ""; }
     if (line.length()) line += ' ';
@@ -1671,24 +1628,8 @@ void textToBoard(const String& text, uint8_t out[ROWS][COLS]) {
     String& L = lines[r]; int len = min((int)L.length(), COLS), left = (COLS - len) / 2;
     for (int c = 0; c < len; c++) out[top + r][left + c] = charToCode(L[c]);
   }
+  return (int)lines.size();
 }
-
-void apiPostText() {
-  if (!apiAuthorised()) return;
-  uint8_t msg[ROWS][COLS]; textToBoard(api.arg("plain"), msg);
-  showMessage(msg, "", 0, 1);
-  apiSend(201, boardJson());
-}
-void apiPostAnimation() {
-  if (!apiAuthorised()) return;
-  JsonDocument doc; deserializeJson(doc, api.arg("plain"));
-  int idx = -1;
-  if (doc["index"].is<int>()) idx = doc["index"].as<int>();
-  if (doc["name"].is<const char*>()) idx = findAnimByName(String(doc["name"].as<const char*>()));
-  if (idx < 1 || !startAnimation(idx)) { apiSend(404, "{\"error\":\"animation not found\"}"); return; }
-  apiSend(201, String("{\"ok\":true,\"index\":") + idx + "}");
-}
-void apiNotFound() { apiSend(404, "{\"error\":\"not found\"}"); }
 
 // ---------------- web page helpers ----------------
 bool adminOk();
@@ -2832,7 +2773,6 @@ String diagReport() {
        ", brightness " + String(brightnessPct()) + "%, colour " + COLOUR_NAMES[constrain(colourMode, 0, 2)] + " (red " + String(redGain) + "% green " + String(greenGain) + "%)" +
        (invertData ? ", inverted" : "") + (swapPanels ? ", panels swapped" : "") + "\n";
   r += "Brightness: " + scheduleStatus() + "\n";
-  r += "Local API key: " + String(apiKey.length() ? "set" : "NOT SET (accepts any key)") + "\n";
   r += "Home Assistant: " + mqttStatus() + "\n";
   r += "Data feed: " + feedStatus() + "\n";
   auto feat = [&](const char* n, bool on, const String& e) { r += String(n) + ": " + (on ? (e.length() ? e : String("waiting for first fetch")) : String("off")) + "\n"; };
@@ -2862,7 +2802,6 @@ std::vector<String> diagProblems() {
   auto bad = [&](bool on, const String& e, const char* n) { if (on && e.length() && !e.startsWith("ok")) p.push_back(String(n) + ": " + e); };
   bad(featWeather, errWx, "Weather"); bad(featNews, errNews, "News"); bad(featFootball, errFoot, "Football"); bad(featTrains, errTrain, "Trains");
   if (updErr.length()) p.push_back("Updates: " + updErr);
-  if (!apiKey.length()) p.push_back("No Local API key is set, so anyone on your Wi-Fi can send messages. Set one on the Display page.");
   if (adminPass == ADMIN_PASS) p.push_back("The web pages still use the starting password. Change it on the Wi-Fi page.");
   return p;
 }
@@ -3334,6 +3273,7 @@ void handleSystem() {
 
 // ---------------- Display ----------------
 extern const char* const IC_CLOCK;
+extern const char* const IC_MOON;
 String navRow(const char* icon, const String& name, const String& st, const String& href, const char* cls);
 String timeSelect(const char* name, int cur) {       // every half hour of the day
   String h = String("<select name=") + name + ">";
@@ -3353,19 +3293,12 @@ void handleDisplayPage() {
   { int cur = brightnessPct();
     if (cur <= 0) h += "<option value=0 selected>Off</option>";
     for (int v = 1; v <= 100; v++) if (v % 10 == 0 || v == cur) h += "<option value=" + String(v) + (v == cur ? " selected>" : ">") + String(v) + "%</option>"; }
-  h += "</select></div><label class=drow><b>Dark period</b><input type=checkbox name=dark_on value=1 id=dk" + String(darkOn ? " checked" : "") + "></label>"
-       "<div class=dnote id=dk0>Screen stays on all the time</div>"
-       "<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>" + timeSelect("dark_from", darkFrom) + "<span>and</span>" + timeSelect("dark_to", darkTo) + "</div></div>"
-       "<script>(function(){var c=document.getElementById('dk');function f(){document.getElementById('dk0').hidden=c.checked;"
-       "document.getElementById('dk1').hidden=!c.checked}c.onchange=f;f()})()</script>";
+  h += "</select></div>";
+  h += navRow(IC_MOON, "Dark period", darkOn ? fmtHHMM(darkFrom) + " to " + fmtHHMM(darkTo) : String("Off"), "/display/dark", "");     // 2.6.0: its own page
   h += navRow(IC_CLOCK, "Clock", clockSummary(), "/display/clock", "");
   h += "<fieldset><legend>What plays</legend>" + num("animevery", animEveryMin, "A random animation every", 0, 1440) + " minutes <small>(0 = off)</small><br>" +
        num("animspeed", animSpeedPct, "Speed %", 10, 1000) +
        "<p><small>The animations come from the card: see the <a href=/files>Files</a> page.</small></p></fieldset>";
-  h += "<fieldset><legend>Messages (Vestaboard Note, port 7000)</legend>" + num("holdmin", holdMin, "Show a message for minutes", 0, 1440) + " <small>(0 = stays until the next one)</small><br>" +
-       chk("flip", flipEffect, "Flap flips") + " " + num("flipms", flipMs, "ms per flap", 20, 1000) + num("flipsteps", flipSteps, "most flaps", 1, 70) + "<br>" +
-       secretField("key", apiKey.length() > 0, "Local API key") +
-       "<br><small>Put the same key in Mintyserver's board list. Blank = any key accepted.</small></fieldset>";
   h += "<fieldset><legend>Panel (HUB08 red/green): saving a change to the timing restarts the board</legend>" +
        chk("invert", invertData, "Invert data (tick if the background lights up)") + "<br>" + chk("swap", swapPanels, "Swap left and right panels") + "<br>"
        "<label>Clock speed <select name=clkmhz>" + mhzOpt(8) + mhzOpt(10) + mhzOpt(16) + mhzOpt(20) + "</select></label> <small>(lower is steadier)</small><br>" +
@@ -3376,19 +3309,10 @@ void handleDisplayPage() {
 }
 void handleDisplaySave() {
   if (!adminOk()) return;
-  readSecret("key", apiKey);
-  holdMin      = constrain((int)server.arg("holdmin").toInt(), 0, 1440);
   if (server.hasArg("bright")) brightness = pctToBrightness((int)server.arg("bright").toInt());
-  // (the colours and the clock are no longer on this page, so nothing of them is saved from it)
-  darkOn       = server.hasArg("dark_on");
-  { int a = parseHHMM(server.arg("dark_from")), b = parseHHMM(server.arg("dark_to"));
-    if (a >= 0 && a < 1440 && a % 30 == 0) darkFrom = a;
-    if (b >= 0 && b < 1440 && b % 30 == 0) darkTo = b; }
+  // (the colours, the clock, the dark period and the Vestaboard choices are not on this page, so nothing of them is saved from it)
   animEveryMin = constrain((int)server.arg("animevery").toInt(), 0, 1440);
   animSpeedPct = constrain((int)server.arg("animspeed").toInt(), 10, 1000);
-  flipEffect   = server.hasArg("flip");
-  flipMs       = constrain((int)server.arg("flipms").toInt(), 20, 1000);
-  flipSteps    = constrain((int)server.arg("flipsteps").toInt(), 1, 70);
   invertData   = server.hasArg("invert");
   swapPanels   = server.hasArg("swap");
   int  newMHz   = server.arg("clkmhz").toInt();
@@ -3403,7 +3327,6 @@ void handleDisplaySave() {
     restartPending = true; restartAt = millis() + 1000;
     return;
   }
-  if (noteMode && !wmOn) armHold();   // new hold time applies from now
   applyBrightness(true);
   if (!player.active && !testActive) showCurrent();
   mqttStateChanged();
@@ -3427,6 +3350,7 @@ void handleDisplaySave() {
 const char* const IC_GRID   = "<rect x=3 y=3 width=7 height=7 rx=1 /><rect x=14 y=3 width=7 height=7 rx=1 /><rect x=3 y=14 width=7 height=7 rx=1 /><rect x=14 y=14 width=7 height=7 rx=1 />";
 const char* const IC_SERVER = "<rect x=3 y=4 width=18 height=7 rx=2 /><rect x=3 y=13 width=18 height=7 rx=2 /><path d='M7 7.5h.01M7 16.5h.01'/>";
 const char* const IC_HOME   = "<path d='M3 11l9-8 9 8'/><path d='M5 10v10h14V10'/><path d='M10 20v-6h4v6'/>";
+const char* const IC_MOON   = "<path d='M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z'/>";
 const char* const IC_CLOCK  = "<circle cx=12 cy=12 r=9 /><path d='M12 7v5l3 2'/>";
 const char* const IC_LINK   = "<path d='M5 12a7 7 0 0 1 14 0'/><path d='M8.5 15a3.5 3.5 0 0 1 7 0'/><path d='M12 18h.01'/><path d='M2 9a10 10 0 0 1 20 0'/>";
 const char* const IC_SUN    = "<circle cx=12 cy=12 r=4 /><path d='M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5'/>";
@@ -3892,6 +3816,29 @@ void handlePreviewBmp() {       // the panel as it is now, at full brightness wh
 }
 String selOpts(const char* name, const char* const* keys, const char* const* names, int n, int cur);
 // ---- Clock (2.5.0): Display > Clock. One screen, the picture follows the choices, Save at the bottom ----
+// ---- Dark period (2.6.0: its own page, reached from its row on the Display tab) ----
+void handleDarkPage() {
+  if (!adminOk()) return;
+  String h = pageHead("Dark period", "/display", true, "", true);
+  h += "<a class=back href=/display>&lsaquo; Display</a><div class=title>Dark period</div>"
+       "<form method=post action=/display/dark class='f cform'>"
+       "<label class=drow><b>Dark period</b><input type=checkbox name=dark_on value=1 id=dk" + String(darkOn ? " checked" : "") + "></label>"
+       "<div class=dnote id=dk0>Screen stays on all the time</div>"
+       "<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>" + timeSelect("dark_from", darkFrom) + "<span>and</span>" + timeSelect("dark_to", darkTo) + "</div></div>"
+       "<div class=actbar><button class=send>Save</button></div></form>"
+       "<script>(function(){var c=document.getElementById('dk');function f(){document.getElementById('dk0').hidden=c.checked;"
+       "document.getElementById('dk1').hidden=!c.checked}c.onchange=f;f()})()</script>";
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleDarkSave() {
+  if (!adminOk()) return;
+  darkOn = server.hasArg("dark_on");
+  { int a = parseHHMM(server.arg("dark_from")), b = parseHHMM(server.arg("dark_to"));
+    if (a >= 0 && a < 1440 && a % 30 == 0) darkFrom = a;
+    if (b >= 0 && b < 1440 && b % 30 == 0) darkTo = b; }
+  saveSettings(); applyBrightness(true); mqttStateChanged();
+  redirectTo("/display");
+}
 void handleClockPage() {
   if (!adminOk()) return;
   int size = clockNearestSize(clockFont, clockSize);
@@ -3997,15 +3944,25 @@ String selNumber(const char* name, int cur) {     // the numbers offered for min
   for (int n : v) h += String("<option") + (n == cur ? " selected>" : ">") + String(n) + "</option>";
   return h + "</select>";
 }
+String selMinutes(const char* name, int cur) {    // the same numbers, as minutes only
+  std::vector<int> v = {1, 2, 3, 4, 5, 10, 15, 20, 30, 45};
+  if (std::find(v.begin(), v.end(), cur) == v.end()) { v.push_back(cur); std::sort(v.begin(), v.end()); }
+  String h = String("<select name=") + name + ">";
+  for (int n : v) h += String("<option value=") + String(n) + (n == cur ? " selected>" : ">") + String(n) + (n == 1 ? " minute" : " minutes") + "</option>";
+  return h + "</select>";
+}
 void handleMessagePage() {
   if (!adminOk()) return;
   int font = wmSetFont, size = wmSetSize, col = wmSetCol, holdN = wmHoldN, holdU = wmHoldUnit, inN = 15, inU = 0;
+  bool vesta = wmSetAs == 1, flap = flipEffect; int strat = vbSetStrat, vcol = vbSetCol, vmin = holdMin > 0 ? holdMin : 10;
   String text, editId;
   int e = server.hasArg("edit") ? waitingIndex(strtoul(server.arg("edit").c_str(), nullptr, 10)) : -1;
   if (e >= 0) {
     const WSched& m = wmWaiting[e];
     editId = String(m.id); text = m.text; font = m.font; size = m.size; col = m.col;
-    if (m.holdS == 0) { holdN = 30; holdU = 2; } else if (m.holdS % 3600 == 0) { holdN = m.holdS / 3600; holdU = 1; } else { holdN = max(1, (int)(m.holdS / 60)); holdU = 0; }
+    vesta = m.as == 1;
+    if (vesta) { flap = m.flap; strat = m.strat; vcol = m.vcol; vmin = max(1, (int)(m.holdS / 60)); }
+    else if (m.holdS == 0) { holdN = 30; holdU = 2; } else if (m.holdS % 3600 == 0) { holdN = m.holdS / 3600; holdU = 1; } else { holdN = max(1, (int)(m.holdS / 60)); holdU = 0; }
     long left = max(60L, (long)m.at - (long)time(nullptr));
     if (left >= 5400) { inN = max(1L, (left + 1800) / 3600); inU = 1; } else inN = max(1L, (left + 30) / 60);
   }
@@ -4016,12 +3973,22 @@ void handleMessagePage() {
   String h = oneHead("Send a message to your " PRODUCT_NAME, "/", "/", "Home", msg);
   h += "<form method=post action=/message class='f mform' id=mf><input type=hidden name=edit value='" + editId + "'>"
        "<textarea name=text id=mt rows=2 maxlength=255 required>" + esc(text) + "</textarea>"
-       "<div class=two><label><span>Font</span>" + selOpts("font", WM_FONT_KEY, WM_FONT_NAME, WM_FONTS, font) + "</label><label><span>Text size</span>" +
+       "<div class=rad><span>Send as</span><label><input type=radio name=as value=dmd" + (vesta ? "" : " checked") + "> DMD</label>"
+       "<label><input type=radio name=as value=vesta" + (vesta ? " checked" : "") + "> Vestaboard</label></div>"
+       "<div id=dmd><div class=two><label><span>Font</span>" + selOpts("font", WM_FONT_KEY, WM_FONT_NAME, WM_FONTS, font) + "</label><label><span>Text size</span>" +
        selOpts("size", WM_SIZE_KEY, WM_SIZE_NAME, WM_SIZES, size) + "</label></div><div class=two><label><span>Colour</span><div class=csel>"
        "<input type=hidden name=colour id=mc value=" + WM_COL_KEY[col] + "><button type=button class=cbtn id=cb aria-haspopup=listbox><i style='background:" + WM_COL_HEX[col] +
        "'></i><span>" + WM_COL_NAME[col] + "</span><b></b></button><div class=cmenu id=cm hidden>";
   for (int i = 0; i < WM_COLS; i++) h += String("<button type=button data-v=") + WM_COL_KEY[i] + " data-c='" + WM_COL_HEX[i] + "'><i style='background:" + WM_COL_HEX[i] + "'></i>" + WM_COL_NAME[i] + "</button>";
-  h += "</div></div></label><label><span>Display message for</span><span class=pair>" + selNumber("hold_n", holdN) + selOpts("hold_unit", HU_KEY, HU_NAME, 3, holdU) + "</span></label></div>"
+  h += "</div></div></label><label><span>Display message for</span><span class=pair>" + selNumber("hold_n", holdN) + selOpts("hold_unit", HU_KEY, HU_NAME, 3, holdU) + "</span></label></div></div>"
+       "<div id=vb hidden><label class=drow><b>Virtual flip flaps</b><input type=checkbox name=flap value=1" + (flap ? " checked" : "") + "></label>"
+       "<div class=two><label><span>Transition</span>" + selOpts("strategy", VB_STRAT_KEY, VB_STRAT_NAME, VB_STRATS, strat) + "</label>"
+       "<label><span>Show a message for</span>" + selMinutes("vmin", vmin) + "</label></div>"
+       "<label><span>Text colour</span><div class=csel><input type=hidden name=vcolour value=" + VB_COL_KEY[vcol] + ">"
+       "<button type=button class=cbtn id=vcb aria-haspopup=listbox><i style='background:" + VB_COL_HEX[vcol] + "'></i><span>" + VB_COL_NAME[vcol] + "</span><b></b></button>"
+       "<div class=cmenu id=vcm hidden>";
+  for (int i = 0; i < VB_COLS; i++) h += String("<button type=button data-v=") + VB_COL_KEY[i] + " data-c='" + VB_COL_HEX[i] + "'><i style='background:" + VB_COL_HEX[i] + "'></i>" + VB_COL_NAME[i] + "</button>";
+  h += "</div></div></label></div>"
        "<div class=mled id=ml style='aspect-ratio:128/32'><img id=mp alt=Preview></div>"
        "<div class=actbar><a class=slim href=/message/scheduled>Scheduled messages &middot; " + String((int)wmWaiting.size()) + " of " + String(WM_MAX_WAITING) + " waiting &rsaquo;</a>"
        "<button type=button class=send id=sb>" + label + "</button></div>"
@@ -4031,19 +3998,30 @@ void handleMessagePage() {
   // The page's own script: the picture follows the choices, the colour list opens and closes, and
   // holding the button for half a second turns Send into Schedule (the button keeps its size).
   h += F("<script>(function(){var f=document.getElementById('mf'),b=document.getElementById('sb'),sheet=document.getElementById('st'),"
-         "shade=document.getElementById('sh'),img=document.getElementById('mp'),box=document.getElementById('ml'),t,held=false,d,pw=128,ph=32,edit=");
+         "shade=document.getElementById('sh'),img=document.getElementById('mp'),box=document.getElementById('ml'),t,held=false,d,pw=128,ph=32,ta=f.elements.text,good=ta.value,edit=");
   h += e >= 0 ? "true" : "false";
   h += String(",label='") + label + "';";
   h += F("function q(n){return encodeURIComponent(f.elements[n].value)}"
-         "function draw(){img.src='/message/preview.bmp?t='+q('text')+'&f='+q('font')+'&z='+q('size')+'&c='+q('colour')}"
-         "img.onload=function(){var long=img.naturalWidth/img.naturalHeight>pw/ph+0.01;box.className=long?'mled sc':'mled';"
+         "function vesta(){return f.elements.as.value=='vesta'}"
+         "function vfit(s){var L=[];s.replace(/\\|/g,'\\n').split('\\n').forEach(function(p){var cur='';"
+         "p.split(/\\s+/).filter(Boolean).forEach(function(w){while(w.length>15){if(cur){L.push(cur);cur=''}L.push(w.slice(0,15));w=w.slice(15)}"
+         "if(cur&&cur.length+1+w.length>15){L.push(cur);cur=''}cur=cur?cur+' '+w:w});L.push(cur)});"
+         "while(L.length&&!L[L.length-1])L.pop();return L.length<=3}"
+         "function draw(){img.src=vesta()?'/message/preview.bmp?as=vesta&t='+q('text')+'&c='+q('vcolour'):"
+         "'/message/preview.bmp?t='+q('text')+'&f='+q('font')+'&z='+q('size')+'&c='+q('colour')}"
+         "img.onload=function(){var long=!vesta()&&img.naturalWidth/img.naturalHeight>pw/ph+0.01;box.className=long?'mled sc':'mled';"
          "if(long){box.style.setProperty('--w',box.clientWidth+'px');box.style.setProperty('--d',((pw+img.naturalWidth)/60)+'s')}};"
          "function later(){clearTimeout(d);d=setTimeout(draw,400)}"
-         "f.elements.text.oninput=later;f.elements.font.onchange=draw;f.elements.size.onchange=draw;"
-         "var cb=document.getElementById('cb'),cm=document.getElementById('cm');"
+         "function mode(){var v=vesta();document.getElementById('dmd').hidden=v;document.getElementById('vb').hidden=!v;"
+         "if(v){while(ta.value&&!vfit(ta.value))ta.value=ta.value.slice(0,-1);good=ta.value}draw()}"
+         "ta.oninput=function(){if(vesta()){if(vfit(ta.value))good=ta.value;else ta.value=good}later()};"
+         "f.elements.font.onchange=draw;f.elements.size.onchange=draw;"
+         "Array.prototype.forEach.call(f.elements.as,function(r){r.onchange=mode});"
+         "function csel(b,m,n){var cb=document.getElementById(b),cm=document.getElementById(m);"
          "cb.onclick=function(){cm.hidden=!cm.hidden};"
-         "Array.prototype.forEach.call(cm.children,function(o){o.onclick=function(){f.elements.colour.value=o.dataset.v;"
-         "cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}});"
+         "Array.prototype.forEach.call(cm.children,function(o){o.onclick=function(){f.elements[n].value=o.dataset.v;"
+         "cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}})}"
+         "csel('cb','cm','colour');csel('vcb','vcm','vcolour');"
          "function open(){if(!f.reportValidity())return;sheet.hidden=false;shade.hidden=false}"
          "function now(){if(!f.reportValidity())return;f.elements.when.value='now';f.submit()}"
          "b.onpointerdown=function(){held=false;clearTimeout(t);t=setTimeout(function(){held=true;b.textContent='Schedule'},500)};"
@@ -4052,22 +4030,37 @@ void handleMessagePage() {
          "b.oncontextmenu=function(){return false};"
          "b.onkeydown=function(e){if(e.key=='Enter'||e.key==' '){e.preventDefault();if(edit)open();else now()}};"
          "shade.onclick=function(){sheet.hidden=true;shade.hidden=true};"
-         "draw()})()</script>");
+         "mode()})()</script>");
   server.send(200, "text/html", h + pageFoot());
 }
 void handleMessageSend() {
   if (!adminOk()) return;
   String text = server.arg("text"); text.trim(); text = text.substring(0, WM_MAX_TEXT);
   if (!wmPrepare(text, false).length()) { redirectTo("/message"); return; }
+  uint32_t editId = strtoul(server.arg("edit").c_str(), nullptr, 10);
+  bool later = server.arg("when") == "in";
+  if (later && !timeValid()) { redirectTo("/message?clock=1"); return; }      // a time to send it at cannot be worked out yet
+  uint32_t at = (uint32_t)time(nullptr) + (uint32_t)constrain((int)server.arg("in_n").toInt(), 1, 999) * (server.arg("in_unit") == "hours" ? 3600UL : 60UL);
+  if (server.arg("as") == "vesta") {             // as a Vestaboard (2.6.0)
+    if (!vbFits(text)) { redirectTo("/message"); return; }
+    WSched v; v.flap = server.hasArg("flap"); v.strat = wmIndex(server.arg("strategy"), VB_STRAT_KEY, VB_STRATS, 0); v.vcol = wmIndex(server.arg("vcolour"), VB_COL_KEY, VB_COLS, 0);
+    int vmin = constrain((int)server.arg("vmin").toInt(), 1, 999);
+    wmSetAs = 1; flipEffect = v.flap; vbSetStrat = v.strat; vbSetCol = v.vcol; holdMin = vmin; saveSettings(); saveFeatures();
+    if (later) {
+      if (!addWaiting(text, wmSetFont, wmSetSize, wmSetCol, (uint32_t)vmin * 60UL, at, editId, &v)) { redirectTo("/message?full=1"); return; }
+      redirectTo("/message/scheduled"); return;
+    }
+    if (editId) cancelWaiting(editId);
+    logEvent("Message from the web page (as Vestaboard)");
+    showVestaMessage(text, v.flap, v.strat, v.vcol, (uint32_t)vmin * 60UL);
+    redirectHome(); return;
+  }
   int font = wmIndex(server.arg("font"), WM_FONT_KEY, WM_FONTS, 1), size = wmIndex(server.arg("size"), WM_SIZE_KEY, WM_SIZES, 1), col = wmIndex(server.arg("colour"), WM_COL_KEY, WM_COLS, 2);
   String unit = server.arg("hold_unit");
   int holdU = unit == "hours" ? 1 : unit == "forever" ? 2 : 0, n = constrain((int)server.arg("hold_n").toInt(), 1, 999);
   uint32_t holdS = holdU == 2 ? 0 : (uint32_t)n * (holdU == 1 ? 3600UL : 60UL);
-  wmSetFont = font; wmSetSize = size; wmSetCol = col; wmHoldN = n; wmHoldUnit = holdU; saveFeatures();
-  uint32_t editId = strtoul(server.arg("edit").c_str(), nullptr, 10);
-  if (server.arg("when") == "in") {
-    if (!timeValid()) { redirectTo("/message?clock=1"); return; }      // a time to send it at cannot be worked out yet
-    uint32_t at = (uint32_t)time(nullptr) + (uint32_t)constrain((int)server.arg("in_n").toInt(), 1, 999) * (server.arg("in_unit") == "hours" ? 3600UL : 60UL);
+  wmSetAs = 0; wmSetFont = font; wmSetSize = size; wmSetCol = col; wmHoldN = n; wmHoldUnit = holdU; saveFeatures();
+  if (later) {
     if (!addWaiting(text, font, size, col, holdS, at, editId)) { redirectTo("/message?full=1"); return; }
     redirectTo("/message/scheduled"); return;
   }
@@ -4078,6 +4071,19 @@ void handleMessageSend() {
 }
 void handleMessagePreview() {        // still: the panel itself. Scrolling: the whole line (crop=1: only its start)
   if (!adminOk()) return;
+  if (server.arg("as") == "vesta") {           // the 3 x 15 tiles as the panel will show them
+    uint8_t b[ROWS][COLS]; textToBoard(server.arg("t").substring(0, WM_MAX_TEXT), b);
+    int vcol = wmIndex(server.arg("c"), VB_COL_KEY, VB_COLS, 0), stride = (W + 7) / 8;
+    std::vector<uint8_t> bits(stride * H, 0);
+    for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
+      uint8_t code = b[r][c]; const uint8_t* g = GLYPH[code < 63 ? code : 0];
+      int gx = OX + c * CW + (CW - 1 - 5) / 2, gy = OY + r * CH + (CH - 1 - 7) / 2;
+      for (int col = 0; col < 5; col++) for (int row = 0; row < 7; row++)
+        if (g[col] >> row & 1) bits[(gy + row) * stride + (gx + col) / 8] |= 0x80 >> ((gx + col) & 7);
+    }
+    sendBmp1(bits.data(), W, stride, NOTE_PAL[VB_COL_PAL[vcol]][0], NOTE_PAL[VB_COL_PAL[vcol]][1]);
+    return;
+  }
   int font = wmIndex(server.arg("f"), WM_FONT_KEY, WM_FONTS, 1), size = wmIndex(server.arg("z"), WM_SIZE_KEY, WM_SIZES, 1), col = wmIndex(server.arg("c"), WM_COL_KEY, WM_COLS, 2);
   WLayout l = wmLayout(server.arg("t").substring(0, WM_MAX_TEXT), font, size);
   int w = l.scroll && !server.hasArg("crop") ? constrain(l.stripW, W, WM_STRIP_MAX) : W, stride = (w + 7) / 8;
@@ -4102,7 +4108,8 @@ void handleScheduledPage() {
   if (!adminOk()) return;
   String h = oneHead("Scheduled messages", "/", "/message", "Send a message");
   for (auto& m : wmWaiting) {
-    String q = "t=" + urlEncode(m.text) + "&f=" + WM_FONT_KEY[m.font] + "&z=" + WM_SIZE_KEY[m.size] + "&c=" + WM_COL_KEY[m.col] + "&crop=1";
+    String q = m.as ? "as=vesta&t=" + urlEncode(m.text) + "&c=" + VB_COL_KEY[m.vcol]
+                    : "t=" + urlEncode(m.text) + "&f=" + WM_FONT_KEY[m.font] + "&z=" + WM_SIZE_KEY[m.size] + "&c=" + WM_COL_KEY[m.col] + "&crop=1";
     h += "<div class=sched><div class=l><img style='aspect-ratio:128/32' src='/message/preview.bmp?" + q + "' alt=\"" + esc(m.text) + "\"><small>" + whenText(m.at) +
          " &middot; " + holdText(m.holdS) + "</small></div><a class='btn alt' href='/message?edit=" + String(m.id) + "'>Edit</a>"
          "<form method=post action=/message/cancel><input type=hidden name=id value=" + String(m.id) + "><button class=bad>Cancel</button></form></div>";
@@ -4301,64 +4308,59 @@ void handleNotFound() {
 }
 
 // ---------------- Updates ----------------
+// 2.6.0: the version, what is new in at most four short lines, one Revert button, and the button
+// that finishes the page at the bottom of the screen. Updates still install by themselves as before;
+// a .bin file can still be uploaded by hand at /update (not linked from any page).
+// What the page lists for a release: the feed gives one line per change.
+bool updSummary(const String& notes, std::vector<String>& lines) {
+  bool more = false; lines.clear();
+  String n = notes; n.replace("\r", "");
+  int start = 0;
+  while (start <= (int)n.length()) {
+    int e = n.indexOf('\n', start); if (e < 0) e = n.length();
+    String ln = n.substring(start, e); ln.trim();
+    if (ln.startsWith("- ") || ln.startsWith("* ")) { ln = ln.substring(2); ln.trim(); }
+    String low = ln; low.toLowerCase(); if (low.endsWith(".")) low = low.substring(0, low.length() - 1);
+    if (low == "and other changes") more = true; else if (ln.length()) lines.push_back(ln);
+    start = e + 1;
+  }
+  if (lines.size() == 1 && lines[0].length() > 60) {           // a feed from before 2.6.0: one long line
+    String one = lines[0]; lines.clear(); int s = 0;
+    while (s <= (int)one.length()) { int e = one.indexOf(';', s); if (e < 0) e = one.length(); String x = one.substring(s, e); x.trim(); if (x.length()) lines.push_back(x); s = e + 1; }
+  }
+  if (lines.size() > 4) { more = true; lines.resize(4); }
+  for (auto& ln : lines) if (ln.length() > 60) { ln = ln.substring(0, 57); int sp = ln.lastIndexOf(' '); if (sp > 20) ln = ln.substring(0, sp); ln += "..."; }
+  return more;
+}
 void handleUpdatesPage() {
   if (!adminOk()) return;
-  String h = pageHead("Updates", "/updates");
-  h += "<p>This board runs version <b>" FW_VERSION "</b>.</p>";
-  if (updErr.length()) h += "<p class=bad-t>" + esc(updErr) + "</p>";
-  if (updLatest.length() && !updErr.length()) {
-    if (updAvail) {
-      h += "<p class=ok>Version <b>" + esc(updLatest) + "</b> is available" + (updDate.length() ? " (released " + esc(updDate) + ")" : String("")) + ".</p><pre>" + esc(updNotes) + "</pre>";
-      long inDays = autoInstallInDays();
-      if (inDays >= 9999) h += "<p>This release won't install by itself (it is new or on hold).</p>";
-      else if (autoUpdate) h += "<p>It installs by itself " + (inDays > 0 ? "after " + esc(updAutoAfter) : String("tonight")) + " (between 3 and 5 am) unless you install it now.</p>";
-      else h += "<p>Automatic updates are off.</p>";
-      h += "<form method=post action=/updates><button name=a value=install>Install version " + esc(updLatest) + " now</button></form>";
-    }
-    else h += "<p class=ok>You have the latest version (" + esc(updLatest) + ").</p>";
+  String h = pageHead("Updates", "/updates", true, "", true, false);
+  h += "<div class=urow>This board runs version <b>" FW_VERSION "</b></div>";
+  if (updErr.length()) h += "<div class='urow bad-t'>" + esc(updErr) + "</div>";
+  bool avail = updLatest.length() && !updErr.length() && updAvail;
+  if (avail) {
+    std::vector<String> lines; bool more = updSummary(updNotes, lines);
+    h += "<div class=urow>Version <b>" + esc(updLatest) + "</b> is available";
+    if (lines.size()) { h += "<ul class=ulist>"; for (auto& ln : lines) h += "<li>" + esc(ln) + "</li>"; h += "</ul>"; }
+    if (more) h += "<div class=umore>and other changes</div>";
+    h += "</div>";
+  } else if (updLatest.length() && !updErr.length()) h += "<div class=urow>You have the latest version</div>";
+  if (canSwitchBack()) {
+    String prev = fwPrev.length() ? "version " + esc(fwPrev) : String("the previous version");
+    h += "<div class=urow><form method=post action=/updates onsubmit=\"return confirm('Revert to " + prev + " and restart?')\">"
+         "<button class=wide name=a value=rollback>Revert to " + prev + "</button></form></div>";
   }
-  h += "<form method=post action=/updates><button class=alt name=a value=check>Check for updates</button></form>";
-  h += "<fieldset><legend>Go back to an earlier version</legend>";
-  if (otaPending) h += "<p>This version is new and on trial: if it restarts in its first minute, the board goes back to the previous version by itself.</p>";
-  else if (canSwitchBack()) h += "<form method=post action=/updates onsubmit=\"return confirm('Switch back to the previous version and restart?')\"><button class=alt name=a value=rollback>Switch back to " +
-                                 (fwPrev.length() ? "v" + esc(fwPrev) : String("the previous version")) + "</button> <small>(instant, no download)</small></form>";
-  else h += "<p><small>There is no other version stored on the board.</small></p>";
-  if (previousReleases.size()) {
-    h += "<form method=post action=/updates>Or download <select name=ver>";
-    for (auto& r : previousReleases) h += "<option>" + esc(r.version) + "</option>";
-    h += "</select> <button class=alt name=a value=older>Install</button></form>";
-  }
-  if (skipVer.length()) h += "<form method=post action=/updates><p><small>Version " + esc(skipVer) + " won't install by itself because you went back from it. <button class=alt name=a value=unskip>Allow it again</button></small></p></form>";
-  h += "</fieldset>";
-  h += "<fieldset><legend>Where updates come from</legend><form method=post action=/updates>" + txt("url", updateUrl, 50, "Update address") + "<br>" +
-       chk("auto", autoUpdate, "Install updates automatically (30 days after a release comes out, or sooner once it has been confirmed as good)") +
-       " <small>(between 3 and 5 am, never during a timer or held message)</small><br>" +
-       chk("verify", updateVerify, "Check the website's security certificate (recommended)") +
-       "<br><button class=alt name=a value=save>Save</button></form></fieldset>"
-       "<fieldset><legend>Install a file by hand</legend><p>Have a <b>.bin</b> update file for " PRODUCT_NAME "? <a href=/update>Upload it here</a>. "
-       "<small>That page asks for the user name and password in the browser's own box.</small></p></fieldset>";
+  h += "<form method=post action=/updates class=actbar><button class=send name=a value=" + (avail ? "install>Install version " + esc(updLatest) : String("check>Check for updates")) + "</button></form>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleUpdatesDo() {
   if (!adminOk()) return;
   String a = server.arg("a");
-  if (a == "save") {
-    updateUrl = server.arg("url"); updateUrl.trim(); updateVerify = server.hasArg("verify");
-    autoUpdate = server.hasArg("auto");
-    saveFeatures(); updLatest = ""; updAvail = false;
-  }
-  else if (a == "check") checkForUpdate();
-  else if (a == "unskip") setSkipVer("");
+  if (a == "check") checkForUpdate();
   else if (a == "rollback") {
     if (switchBack()) {
-      sendMsg("Switching back", "<p>Switching back and restarting...</p>", 20, "/updates");
+      sendMsg("Reverting", "<p>Going back to the previous version and restarting...</p>", 20, "/updates");
       restartPending = true; restartAt = millis() + 1000; return;
-    }
-  } else if (a == "older") {
-    for (auto& r : previousReleases) if (r.version == server.arg("ver")) {
-      sendInstalling(r.version);
-      pendingBin = r.bin; pendingMd5 = r.md5; pendingSha = r.sha; if (updAvail) setSkipVer(updLatest);
-      installPending = true; installAt = millis() + 500; return;
     }
   }
   else if (a == "install" && updAvail) {
@@ -4474,17 +4476,6 @@ void setup() {
   MDNS.begin(hostName.c_str());
   MDNS.addService("http", "tcp", 80);
 
-  const char* hdrs[] = {"X-Vestaboard-Local-Api-Key"};
-  api.collectHeaders(hdrs, 1);
-  api.on("/local-api/message", HTTP_GET, apiGetMessage);
-  api.on("/local-api/message", HTTP_POST, apiPostMessage);
-  api.on("/local-api/enablement", HTTP_POST, apiEnablement);
-  api.on("/emu/mode", HTTP_POST, apiMode);
-  api.on("/local-api/text", HTTP_POST, apiPostText);
-  api.on("/local-api/animation", HTTP_POST, apiPostAnimation);
-  api.onNotFound(apiNotFound);
-  api.begin();
-
   loadSessions();
   const char* webHdrs[] = {"Cookie"};
   server.collectHeaders(webHdrs, 1);
@@ -4501,6 +4492,8 @@ void setup() {
   server.on("/", HTTP_GET, handleHome);
   server.on("/display", HTTP_GET, handleDisplayPage);
   server.on("/display", HTTP_POST, handleDisplaySave);
+  server.on("/display/dark", HTTP_GET, handleDarkPage);
+  server.on("/display/dark", HTTP_POST, handleDarkSave);
   server.on("/display/clock", HTTP_GET, handleClockPage);
   server.on("/display/clock", HTTP_POST, handleClockSave);
   server.on("/display/clock/preview.bmp", HTTP_GET, handleClockPreview);
@@ -4564,7 +4557,6 @@ void setup() {
 void loop() {
   if (restartPending && (long)(millis() - restartAt) >= 0) ESP.restart();
   server.handleClient();
-  api.handleClient();
   serviceAnimation();
   serviceStartup();
   serviceDisplay();

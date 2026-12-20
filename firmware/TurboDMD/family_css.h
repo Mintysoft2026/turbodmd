@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: b6680b99d9cffa5ca10880bdb028a0c9e45f84db3f7b092905f96e0a1e6f521d
+// SHA-256 of family.css: e2b181a3f271d2b623fa236288ac5802d06bbd1ec41f18ebea6f7ad1976d0238
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -133,4 +133,10 @@ const char FAMILY_CSS[] PROGMEM =
   ".cform .mled img{width:100%;height:auto}\n"
   ".cap{font-size:13px;color:var(--dim);margin:6px 0 0}\n"
   ".rad{display:flex;gap:26px}.f .rad label{display:flex;align-items:center;gap:8px;margin:2px 0;white-space:nowrap}.f .rad input{flex:0 0 22px;width:22px;height:22px}\n"
-  ".cform .csel i{flex:0 0 34px;width:34px}\n";
+  ".cform .csel i{flex:0 0 34px;width:34px}\n"
+  ".urow{border-top:1px solid var(--line);padding:14px 0;font-size:17px}.back+.urow,main>.urow:first-child,#splash+.urow{border-top:0}\n"
+  ".urow form{margin:0}\n"
+  ".ulist{margin:10px 0 4px;padding-left:22px;line-height:1.7}\n"
+  ".umore{color:var(--dim);font-size:15px;margin-left:22px}\n"
+  "button.wide{display:block;width:100%;min-height:48px;margin:0;border-radius:12px;background:none;border:2px solid var(--dim);color:var(--text);font-weight:700;font-size:17px}\n"
+  ".mform .rad{align-items:center;gap:18px;margin:6px 0 2px}.mform .rad>span{font-size:13px;color:var(--dim)}.mform label.drow{border-top:0;min-height:48px}\n";
