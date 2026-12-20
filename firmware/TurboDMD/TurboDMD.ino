@@ -122,7 +122,8 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.2.0 = the Features page became the Feeds pages (a stacked menu, every page fits one phone screen),
 //         readings switched by group and one by one, every switched-on feed shown each time,
 //         request limits for the built-in feeds, Timers removed.
-#define FW_VERSION "2.3.0"
+// 2.4.0 = Sign out is on the Diagnostics page only (it was at the foot of every page).
+#define FW_VERSION "2.4.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -2950,10 +2951,8 @@ String pageHead(const char* title, const char* active = "", bool menu = true, co
   h += "</header><main><h1>" + String(title) + "</h1>";
   return h;
 }
-String pageFoot(bool signOut = true) {
-  String h = "<footer>" PRODUCT_NAME " v" FW_VERSION " &middot; " + boardId();
-  if (signOut) h += F("<form method=post action=/logout><button class=alt>Sign out</button></form>");
-  return h + "</footer></main></body></html>";
+String pageFoot(bool signOut = true) {          // 2.4.0: Sign out is on the Diagnostics page only
+  return "<footer>" PRODUCT_NAME " v" FW_VERSION " &middot; " + boardId() + "</footer></main></body></html>";
 }
 // A short page with a message, for "saved", "restarting" and mistakes
 void sendMsg(const char* title, const String& body, int refreshSecs = 0, const char* url = "/") {
@@ -4229,6 +4228,7 @@ void handleDiagPage() {
        "<script>function sendRep(){var t=rep.value;if(t.length>1700){var i=t.indexOf('Recent events');var ev=i>0?t.substring(i):'';"
        "t=(i>0?t.substring(0,i):t).substring(0,1100)+'\\n'+ev.substring(Math.max(0,ev.length-550))+'\\n(shortened: Download report has the full text)';}"
        "location.href='mailto:" SUPPORT_EMAIL "?subject='+encodeURIComponent('" PRODUCT_NAME " " + boardId() + " v" FW_VERSION "')+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- report ----\\n'+t)}</script>";
+  h += F("<fieldset><form method=post action=/logout><button class=alt>Sign out</button></form></fieldset>");
   server.send(200, "text/html", h + pageFoot());
 }
 void handleDiagDo() {
