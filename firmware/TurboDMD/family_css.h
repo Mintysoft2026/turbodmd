@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: d1c1cd7e8a9136e2ec5433ba7e55171969d641f94682e6272224c4aa41e3fa16
+// SHA-256 of family.css: b6680b99d9cffa5ca10880bdb028a0c9e45f84db3f7b092905f96e0a1e6f521d
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -92,11 +92,11 @@ const char FAMILY_CSS[] PROGMEM =
   ".hpv{display:block;width:95vw;max-width:none;margin:6px 0 10px calc(50% - 47.5vw);image-rendering:pixelated;background:#000;border:1px solid var(--line);border-radius:6px}\n"
   "button.rowbtn{width:100%;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;margin:0;font:inherit;text-align:left;cursor:pointer}\n"
   ".mform textarea{width:100%;font-size:16px;margin:0}\n"
-  ".f .pair{display:flex!important;gap:6px}.f .pair select:first-child{flex:0 0 62px;width:62px;padding-left:6px;padding-right:2px}.f .pair select:last-child{flex:1;min-width:0;width:auto;padding-left:6px;padding-right:2px}\n"
+  ".f .pair{display:flex!important;gap:6px}.f .pair select:first-child{flex:0 0 62px;width:62px;padding-left:6px;padding-right:20px;background-position:right 5px center}.f .pair select:last-child{flex:1;min-width:0;width:auto;padding-left:6px;padding-right:20px;background-position:right 5px center}\n"
   ".csel{position:relative}\n"
   ".csel .cbtn{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:0;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);font-weight:400;font-size:16px}\n"
   ".csel i{flex:0 0 22px;width:22px;height:22px;border-radius:5px;border:1px solid #555;display:block}\n"
-  ".csel .cbtn b{margin-left:auto;color:var(--dim)}\n"
+  ".csel .cbtn b{margin-left:auto;flex:0 0 12px;width:12px;height:8px;background:var(--dd) no-repeat center/12px 8px}\n"
   ".cmenu{position:absolute;left:0;right:0;top:48px;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}\n"
   ".cmenu button{display:flex;align-items:center;gap:8px;width:100%;min-height:42px;margin:0;padding:0 10px;border-radius:0;background:none;color:var(--text);font-weight:400;font-size:16px}\n"
   ".mled{margin-top:8px;background:#000;border:1px solid var(--line);border-radius:6px;overflow:hidden;position:relative}\n"
@@ -119,4 +119,18 @@ const char FAMILY_CSS[] PROGMEM =
   ".gauge .gsq i{display:block;height:14px;border-radius:3px;background:var(--card);border:1px solid var(--line)}\n"
   ".gauge .gsq i.f{background:#1f8a3b;border-color:#1f8a3b}.gauge .gsq i.full{background:#b3261e;border-color:#b3261e}\n"
   ".fullmsg{margin:0 0 6px;padding:6px 10px;border-radius:8px;background:#421a1a;color:#ffb4ab;font-size:13px;font-weight:600}\n"
-  ".srow.wrap .tx b{white-space:normal}\n";
+  ".srow.wrap .tx b{white-space:normal}\n"
+  ":root{--dd:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1h10L6 7z' fill='%23eceef2'/%3E%3C/svg%3E\")}\n"
+  "select{-webkit-appearance:none;appearance:none;background-image:var(--dd);background-repeat:no-repeat;background-position:right 10px center;background-size:12px 8px;padding-right:30px}\n"
+  ".drow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;margin:0;border-top:1px solid var(--line)}\n"
+  ".drow b{font-size:17px}.drow select{min-width:110px;min-height:44px}\n"
+  ".drow input[type=checkbox]{width:28px;height:28px}\n"
+  ".dnote{font-size:15px;color:var(--dim);margin:0 0 10px}\n"
+  ".dtimes{display:flex;align-items:center;gap:10px;margin:0 0 12px;color:var(--dim)}.dtimes select{flex:1;min-width:0;min-height:44px}\n"
+  ".dform{padding-bottom:84px}.dform>.srow{border-top:1px solid var(--line)}\n"
+  ".dsave{position:fixed;left:0;right:0;bottom:0;padding:10px 14px 14px;background:var(--bg);border-top:1px solid var(--line)}\n"
+  ".f label.drow{display:flex;margin:0}.cform .drow{border-bottom:1px solid var(--line)}.cform .mled{width:95vw;margin:8px 0 6px calc(50% - 47.5vw)}\n"
+  ".cform .mled img{width:100%;height:auto}\n"
+  ".cap{font-size:13px;color:var(--dim);margin:6px 0 0}\n"
+  ".rad{display:flex;gap:26px}.f .rad label{display:flex;align-items:center;gap:8px;margin:2px 0;white-space:nowrap}.f .rad input{flex:0 0 22px;width:22px;height:22px}\n"
+  ".cform .csel i{flex:0 0 34px;width:34px}\n";

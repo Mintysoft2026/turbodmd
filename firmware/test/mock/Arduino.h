@@ -128,11 +128,12 @@ struct MDNST { void begin(const char*) {} void addService(const char*, const cha
 extern MDNST MDNS;
 inline std::map<std::string, std::string>& prefStrOverride() { static std::map<std::string, std::string> m; return m; }   // test hook: stored strings
 inline std::map<std::string, int>& prefIntOverride() { static std::map<std::string, int> m; return m; }   // test hook: stored numbers and switches (as an older version left them)
+inline std::map<std::string, int>& prefPutInt() { static std::map<std::string, int> m; return m; }   // test hook: numbers and switches the firmware saved
 inline std::map<std::string, std::string>& prefPut() { static std::map<std::string, std::string> m; return m; }   // test hook: strings the firmware saved
 struct Preferences {
   void begin(const char*, bool) {} void end() {}
   String getString(const char* k, const char* d) { auto& m = prefStrOverride(); auto it = m.find(k); return it != m.end() ? String(it->second.c_str()) : String(d); } int getInt(const char* k, int d) { auto& m = prefIntOverride(); auto it = m.find(k); return it != m.end() ? it->second : d; } bool getBool(const char* k, bool d) { return getInt(k, d ? 1 : 0) != 0; }
-  void putString(const char* k, const String& v) { prefPut()[k] = v.s; } void putInt(const char*, int) {} void putBool(const char*, bool) {}
+  void putString(const char* k, const String& v) { prefPut()[k] = v.s; } void putInt(const char* k, int v) { prefPutInt()[k] = v; } void putBool(const char* k, bool v) { prefPutInt()[k] = v ? 1 : 0; }
   size_t getBytesLength(const char*) { return 0; } size_t getBytes(const char*, void*, size_t) { return 0; } size_t putBytes(const char*, const void*, size_t n) { return n; } bool remove(const char*) { return true; }
 };
 // ---- networking mocks for v1.2 ----

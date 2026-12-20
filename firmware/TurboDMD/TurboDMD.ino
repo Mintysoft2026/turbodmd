@@ -119,11 +119,15 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.3.0 = splash screen, Settings tab, new Home (panel picture, two rows), Send a message in four fonts,
 //         three sizes and four colours with scrolling and up to five scheduled messages, the clock in
 //         Run 18 with no date, and the 24 squares that show how many readings are chosen.
+// 2.5.0 = Display tab: one brightness and a dark period (two times between which the screen is off)
+//         instead of the schedule, no Colours panel; a Clock page (show it or not, 12h or 24h, six
+//         colours, Run, Bold, Arcade, Silkscreen or Terminal at the sizes they draw cleanly at); every
+//         drop-down shows a down arrow; a reading the board has not met arrives switched off.
 // 2.2.0 = the Features page became the Feeds pages (a stacked menu, every page fits one phone screen),
 //         readings switched by group and one by one, every switched-on feed shown each time,
 //         request limits for the built-in feeds, Timers removed.
 // 2.4.0 = Sign out is on the Diagnostics page only (it was at the foot of every page).
-#define FW_VERSION "2.4.0"
+#define FW_VERSION "2.5.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -189,6 +193,16 @@ bool swapPanels;      // if the left and right halves come out swapped
 int  animEveryMin;    // random animation every N minutes while the clock shows (0 = off)
 int  animSpeedPct;    // 100 = durations as stored on the card
 bool clock24;
+// 2.5.0: the Clock page and the dark period
+bool clockOn = true;      // Show clock
+int  clockFont = 0;       // 0 Run, 1 Bold, 2 Arcade, 3 Silkscreen, 4 Terminal
+int  clockSize = 18;      // lights high: Run and Bold 15 or 18; Arcade and Silkscreen 8, 16 or 24; Terminal 16 or 32
+int  clockCol = 0;        // 0 Red, 1 Green, 2 Amber, 3 Fire, 4 Traffic lights, 5 Meadow
+bool darkOn = false;      // the screen is off from darkFrom to darkTo (minutes after midnight)
+int  darkFrom = 0, darkTo = 480;
+int  feedLearn = 0;       // -1 = a board upgraded to 2.5.0: the readings it already shows are learnt, not switched off
+// The brightness schedule 2.4.0 offered when nothing had been set (Paul's example). Only read now, to turn it into a dark period.
+const char* const SCHED_EXAMPLE = "480-840=100@0;840-1020=50@0;1020-1320=100@0;1320-1440=30@0;0-480=0@0;";
 bool flipEffect;      // flap flips for messages sent without a "strategy"
 int  flipMs;          // time per flap step
 int  flipSteps;       // most flaps a character goes through
@@ -207,11 +221,13 @@ bool noteFollow = true; // message letters in the clock colour instead of the sp
 const char* tzPosix() { for (int i = 0; i < TZ_N; i++) if (tzName == TZ_ZONES[i].name) return TZ_ZONES[i].posix; return TZ_ZONES[0].posix; }
 void applyTimezone() { configTzTime(tzPosix(), "pool.ntp.org", "time.google.com"); }
 
+int clockNearestSize(int font, int size);
+void upgradeTo25(bool oldSchedOn, const String& oldPeriods, bool usedFeed);
 void loadSettings() {
   prefs.begin("runboard", true);
   apiKey       = prefs.getString("key", "");
   holdMin      = prefs.getInt("holdmin", 10);
-  brightness   = prefs.getInt("bright", 128);
+  brightness   = prefs.getInt("bright", 204);      // 80 %
   redGain      = prefs.getInt("rgain", 100);
   greenGain    = prefs.getInt("ggain", 0);
   colourMode   = prefs.getInt("cmode", 0);
@@ -226,7 +242,22 @@ void loadSettings() {
   clkMHz       = prefs.getInt("clkmhz", 8);
   clkPhase     = prefs.getBool("clkphase", true);
   latBlank     = prefs.getInt("latblank", 4);
+  clockOn      = prefs.getBool("clkOn", true);
+  clockFont    = constrain(prefs.getInt("clkFont", 0), 0, 4);
+  clockSize    = prefs.getInt("clkSize", 18);
+  clockCol     = constrain(prefs.getInt("clkCol", 0), 0, 5);
+  darkOn       = prefs.getBool("darkOn", false);
+  darkFrom     = constrain(prefs.getInt("darkFrom", 0), 0, 1439);
+  darkTo       = constrain(prefs.getInt("darkTo", 480), 0, 1439);
+  // Settings saved by 2.4.0 or older carry no "setv": they are brought up to 2.5.0 once.
+  bool old = prefs.getInt("setv", 0) < 25;
+  bool oldSchedOn = prefs.getBool("schedOn", false); String oldPeriods = prefs.getString("sched", SCHED_EXAMPLE);
+  int ha = prefs.getInt("useHa", -1);
+  bool usedFeed = prefs.getBool("fFeed", false) || ha > 0 || (ha < 0 && prefs.getBool("fMqtt", false));
+  if (prefs.getInt("fdLearn", 0) == -1) feedLearn = -1;
   prefs.end();
+  clockSize = clockNearestSize(clockFont, clockSize);
+  if (old) upgradeTo25(oldSchedOn, oldPeriods, usedFeed);
 }
 void saveSettings() {
   prefs.begin("runboard", false);
@@ -247,6 +278,9 @@ void saveSettings() {
   prefs.putInt("clkmhz", clkMHz);
   prefs.putBool("clkphase", clkPhase);
   prefs.putInt("latblank", latBlank);
+  prefs.putBool("clkOn", clockOn); prefs.putInt("clkFont", clockFont); prefs.putInt("clkSize", clockSize); prefs.putInt("clkCol", clockCol);
+  prefs.putBool("darkOn", darkOn); prefs.putInt("darkFrom", darkFrom); prefs.putInt("darkTo", darkTo);
+  prefs.putInt("setv", 25); prefs.putInt("fdLearn", feedLearn);
   prefs.end();
 }
 
@@ -602,6 +636,89 @@ void run18Draw(const char* s, int x, int y, uint8_t shade, bool hideColon) {
     x += w + 2;
   }
 }
+// ---- the Clock page's choices (2.5.0) ----
+// Font: Run and Bold are ready-drawn at 15 and 18 lights. Arcade, Silkscreen and Terminal are the message
+// fonts, offered only at the sizes that land on the lights (their own size, doubled or trebled), so
+// nothing is ever smoothed. A time too wide for the panel at the size picked is drawn one size down.
+const int CLOCK_FONT_N = 5, CLOCK_COL_N = 6;
+const char* const CLOCK_FONT_KEY[CLOCK_FONT_N]  = {"run", "bold", "arcade", "silkscreen", "terminal"};
+const char* const CLOCK_FONT_NAME[CLOCK_FONT_N] = {"Run", "Bold", "Arcade", "Silkscreen", "Terminal"};
+const uint8_t CLOCK_SIZES[CLOCK_FONT_N][3]      = {{15, 18, 0}, {15, 18, 0}, {8, 16, 24}, {8, 16, 24}, {16, 32, 0}};
+const char* const CLOCK_COL_KEY[CLOCK_COL_N]    = {"red", "green", "amber", "fire", "traffic", "meadow"};
+const char* const CLOCK_COL_NAME[CLOCK_COL_N]   = {"Red", "Green", "Amber", "Fire", "Traffic lights", "Meadow"};
+const char* const CLOCK_COL_CSS[CLOCK_COL_N]    = {"#ff0000", "#00cc00", "#ffcc00", "linear-gradient(0deg,#c00000,#ff6600,#ffcc00)",   // as the web page shows them
+                                                   "linear-gradient(90deg,#ff0000,#ffcc00,#00cc00)", "linear-gradient(0deg,#00cc00,#b4e600)"};
+int clockNearestSize(int font, int size) {
+  font = constrain(font, 0, CLOCK_FONT_N - 1);
+  int best = CLOCK_SIZES[font][0];
+  for (int i = 0; i < 3; i++) { int v = CLOCK_SIZES[font][i]; if (v && abs(v - size) < abs(best - size)) best = v; }
+  return best;
+}
+// One light of the clock, counted from the left and the top of the digits (w wide, h high) -> its colour
+void clockRG(int col, int i, int j, int w, int h, uint8_t& r, uint8_t& g) {
+  int up = h > 1 ? (h - 1 - j) * 255 / (h - 1) : 255, across = w > 1 ? i * 510 / (w - 1) : 0;    // 0..255 bottom to top, 0..510 left to right
+  switch (col) {
+    case 1:  r = 0; g = 255; break;                                                            // green
+    case 2:  r = 255; g = 255; break;                                                          // amber: red and green together
+    case 3:  r = 200 + up * 55 / 255; g = up; break;                                           // fire: red at the bottom, amber at the top
+    case 4:  r = across <= 255 ? 255 : 510 - across; g = across <= 255 ? across : 255; break;  // traffic lights: red, amber, green
+    case 5:  r = up * 180 / 255; g = 255; break;                                               // meadow: green at the bottom, yellow-green at the top
+    default: r = 255; g = 0;                                                                   // red
+  }
+}
+struct WFace; WFace wmFace(int font, int size); int wmTextW(const WFace& f, const String& s); int wmCharW(const WFace& f, char c);
+void wmDrawLine(const WFace& f, const String& s, int x, int y, int clipW);
+typedef void (*WmPlotFn)(int x, int y); extern WmPlotFn wmPlot;
+uint8_t clockMask[32][16];                    // the time, one bit a light, drawn from the top left
+void clockPlot(int x, int y) { if (x >= 0 && x < 128 && y >= 0 && y < 32) clockMask[y][x >> 3] |= 0x80 >> (x & 7); }
+void clockMaskText(const char* s, int font, int size, bool hideColon) {
+  memset(clockMask, 0, sizeof(clockMask));
+  if (font <= 1) {
+    const CFont& f = CLOCK_FONTS[font * 2 + (size == 15 ? 1 : 0)];
+    int x = 0;
+    for (; *s; s++) {
+      int i = run18Index(*s); if (i < 0) continue;
+      int w = pgm_read_byte(&f.w[i]);
+      if (!(i == 10 && hideColon))
+        for (int r = 0; r < f.h; r++) {
+          uint32_t bits = pgm_read_dword(&f.rows[i * f.h + r]);
+          for (int c = 0; c < w; c++) if (bits >> (31 - c) & 1) clockPlot(x + c, r);
+        }
+      x += w + 2;
+    }
+    return;
+  }
+  int scale = font == 4 ? size / 16 : size / 8;
+  WFace f = {font == 2 ? &F_ARCADE : font == 3 ? &F_SILK : &F_TERM16, (uint8_t)constrain(scale, 1, 3), 1};
+  String t = s;
+  while (f.scale > 1 && wmTextW(f, t) > 128) f.scale--;                    // 12:00PM in a wide font: one size down
+  if (hideColon && wmCharW(f, ':') == wmCharW(f, ' ')) t.replace(":", " ");
+  WmPlotFn was = wmPlot; wmPlot = clockPlot;
+  wmDrawLine(f, t, 0, 0, 128);
+  wmPlot = was;
+}
+// The clock as the panel shows it: the time in the middle, in its colour, on black.
+// out = 4096 bytes (red level << 4 | green level) for the web page's picture, or nullptr to light the panel.
+void clockPaint(uint8_t* out, const char* text, int font, int size, int col, bool hideColon) {
+  size = clockNearestSize(font, size);
+  clockMaskText(text, font, size, false);
+  int x0 = 128, x1 = -1, y0 = 32, y1 = -1;                                 // where the digits are (measured with the colon lit, so a blink moves nothing)
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) if (clockMask[y][x >> 3] & (0x80 >> (x & 7))) { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y); }
+  if (hideColon) clockMaskText(text, font, size, true);
+  int w = x1 - x0 + 1, h = y1 - y0 + 1, ox = (128 - w) / 2, oy = (32 - h) / 2;
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) {
+    int i = x - ox, j = y - oy; uint8_t r = 0, g = 0;
+    if (x1 >= 0 && i >= 0 && i < w && j >= 0 && j < h && (clockMask[y0 + j][(x0 + i) >> 3] & (0x80 >> ((x0 + i) & 7)))) clockRG(col, i, j, w, h, r, g);
+    if (out) out[y * 128 + x] = (r & 0xF0) | (g >> 4); else putPixel(x, y, r, g);
+  }
+  if (!out) dma->flipDMABuffer();
+}
+String clockText(bool h24) {              // 21:36, or 9:36PM
+  time_t now = time(nullptr); struct tm t; localtime_r(&now, &t);
+  char hm[10]; snprintf(hm, sizeof(hm), h24 ? "%02d:%02d" : "%d:%02d", h24 ? t.tm_hour : ((t.tm_hour + 11) % 12 + 1), t.tm_min);
+  if (!h24) strcat(hm, t.tm_hour < 12 ? "AM" : "PM");
+  return String(hm);
+}
 void drawClock() {
   canvas.fillScreen(0);
   if (!timeValid()) {
@@ -610,12 +727,8 @@ void drawClock() {
     canvas.print(WiFi.isConnected() ? "GETTING TIME..." : "WIFI...");
     present(false); return;
   }
-  time_t now = time(nullptr); struct tm t; localtime_r(&now, &t);
-  int hr = clock24 ? t.tm_hour : ((t.tm_hour + 11) % 12 + 1);
-  char hm[10]; snprintf(hm, sizeof(hm), clock24 ? "%02d:%02d" : "%d:%02d", hr, t.tm_min);
-  if (!clock24) strcat(hm, t.tm_hour < 12 ? "AM" : "PM");
-  run18Draw(hm, (W - run18Width(hm)) / 2, (H - 18) / 2, 15, t.tm_sec % 2);   // the colon blinks, keeping its place
-  present(false);
+  if (!clockOn) { present(false); return; }                     // Show clock unticked: the panel is dark between everything else
+  clockPaint(nullptr, clockText(clock24).c_str(), clockFont, clockSize, clockCol, time(nullptr) % 2);   // the colon blinks, keeping its place
 }
 
 // ---------------- animations from microSD ----------------
@@ -868,6 +981,8 @@ void infoText(const String& s, int x, int y, uint8_t colour, int align = 0, int 
 bool featTimer, featWeather, featNews, featFootball, featTrains, featCountdown, featMqtt;
 bool featFeed;            // data feed pieces over MQTT (shared-contract.md section 3)
 bool useHa = false;       // "Do you want to use your TurboDMD with Home Assistant?"
+String feedSeen = "\n";         // 2.5.0: every reading the board has met ("\nm:lexus.battery\n"); one it has not met arrives switched off
+unsigned long feedLearnEnd = 0; bool feedLearnSet = false;   // an upgraded board learns the readings it already shows for ten minutes
 String feedGroupsOff = "\n", feedItemsOff = "\n";   // readings switched off on the Feeds pages: "\nm:lexus\n", "\nm:lexus.odometer\n"
 String feedPrefix;        // the topic the pieces are read from: <feedPrefix>/<item id>
 #define FEED_DEFAULT_PREFIX "mintyserver/feed/turbodmd"
@@ -910,6 +1025,7 @@ void loadFeatures() {
   alwaysClock = prefs.getBool("aClock", true); clockLarge = prefs.getBool("cLarge", false);
   { int h = prefs.getInt("useHa", -1); useHa = h < 0 ? (featMqtt && !featFeed) : h > 0; }
   feedGroupsOff = prefs.getString("fdGOff", "\n"); feedItemsOff = prefs.getString("fdIOff", "\n");
+  feedSeen = prefs.getString("fdSeen", "\n"); if (!feedSeen.startsWith("\n")) feedSeen = "\n";
   if (!feedGroupsOff.startsWith("\n")) feedGroupsOff = "\n"; if (!feedItemsOff.startsWith("\n")) feedItemsOff = "\n";
   wmSetFont = constrain(prefs.getInt("wmFont", 1), 0, 3); wmSetSize = constrain(prefs.getInt("wmSize", 1), 0, 2);
   wmSetCol = constrain(prefs.getInt("wmCol", 2), 0, 3);
@@ -961,6 +1077,7 @@ void saveFeatures() {
   prefs.putBool("fFeed", featFeed); prefs.putString("feedPfx", feedPrefix);
   prefs.putBool("aClock", alwaysClock); prefs.putBool("cLarge", clockLarge);
   prefs.putInt("useHa", useHa ? 1 : 0); prefs.putString("fdGOff", feedGroupsOff); prefs.putString("fdIOff", feedItemsOff);
+  prefs.putString("fdSeen", feedSeen); prefs.putInt("fdLearn", feedLearn);
   prefs.putBool("imono", infoColours == 2); prefs.putInt("icol", infoColours); prefs.putBool("nfollow", noteFollow);
   prefs.putInt("ievery", infoEveryMin); prefs.putInt("isecs", infoSecs);
   prefs.putInt("wmFont", wmSetFont); prefs.putInt("wmSize", wmSetSize); prefs.putInt("wmCol", wmSetCol);
@@ -995,7 +1112,7 @@ bool timerAlarmOn();
 bool overlayActive() { return timerOnScreen(); }
 bool noteOnTop() { return !timerAlarmOn() && (!overlayActive() || popupActive()); }
 void mqttStateChanged();
-void wakeScreen(); bool screenDark(); String scheduleStatus(); String scheduleRows(); void applyBrightness(bool force = false);
+void wakeScreen(); bool screenDark(); String scheduleStatus(); void applyBrightness(bool force = false);
 
 // ---------------- timers ----------------
 struct Timer { bool running = false, paused = false; unsigned long endAt = 0, left = 0; String label; } timer;
@@ -1786,7 +1903,7 @@ bool feedListHas(const String& list, const String& key) { return list.indexOf(("
 void feedListFlip(String& list, const String& key) {
   String k = "\n" + key + "\n";
   if (list.indexOf(k.c_str()) >= 0) list.replace(k.c_str(), "\n");
-  else if (list.length() + key.length() < 1500) list += key + "\n";
+  else if (list.length() + key.length() < 3000) list += key + "\n";
 }
 bool feedSourceOn(char src) { return src == 'h' ? useHa : featFeed; }
 // Switched on by the owner: its source, its group and the reading itself
@@ -1845,9 +1962,23 @@ void feedUpdate(const String& id, const uint8_t* payload, unsigned len, char src
     }
     feedPieces.erase(feedPieces.begin() + drop);
   }
-  if (!known && feedIsOn(p)) {                               // all 24 squares taken: the new reading starts switched off
+  // 2.5.0: a reading the board has not met before arrives switched off, so the 24 squares only ever fill
+  // with readings the owner picked. One it has met keeps the state it was left in. A board upgraded from
+  // an older version first learns the readings it already shows: for ten minutes from the first one they
+  // are met without being switched off (unless all 24 squares are taken).
+  if (!known && !feedListHas(feedSeen, feedItemKey(p))) {
+    String key = feedItemKey(p);
+    while (feedSeen.length() + key.length() > 3000) { int cutAt = feedSeen.indexOf('\n', 1); if (cutAt < 0) break; feedSeen = feedSeen.substring(cutAt); }   // the oldest make way
+    feedSeen += key + "\n";
+    bool learning = false;
+    if (feedLearn == -1) {
+      if (!feedLearnSet) { feedLearnSet = true; feedLearnEnd = millis() + 600000UL; }
+      learning = (long)(millis() - feedLearnEnd) < 0;
+      if (!learning) feedLearn = 0;
+    }
     int on = 0; for (auto& q : feedPieces) if (feedIsOn(q)) on++;
-    if (on >= FEED_SHOWN_MAX) { feedListFlip(feedItemsOff, feedItemKey(p)); saveFeatures(); }
+    if ((!learning || on >= FEED_SHOWN_MAX) && !feedListHas(feedItemsOff, key)) feedListFlip(feedItemsOff, key);
+    saveFeatures();
   }
   feedRemove(id, src);
   size_t at = 0;
@@ -2075,16 +2206,15 @@ void mqttStateChanged() { mqttDirty = true; }
 const char* COLOUR_NAMES[3] = {"One colour", "Fire", "Red to amber to green"};
 const int FEAT_N = 9;
 const char* FEAT_NAMES[FEAT_N] = {"weather", "news", "football", "trains", "countdown", "timers", "animations", "schedule", "feed"};
-extern bool schedOn; void saveSchedule();
 int savedAnimEvery = 5;
 bool* featPtr(int i) {
   switch (i) { case 0: return &featWeather; case 1: return &featNews; case 2: return &featFootball; case 3: return &featTrains;
                case 4: return &featCountdown; case 5: return &featTimer; case 8: return &featFeed; }
   return nullptr;
 }
-bool featGet(int i) { if (i == 7) return schedOn; bool* p = featPtr(i); return p ? *p : animEveryMin > 0; }
+bool featGet(int i) { if (i == 7) return darkOn; bool* p = featPtr(i); return p ? *p : animEveryMin > 0; }
 void featSet(int i, bool on) {
-  if (i == 7) { schedOn = on; saveSchedule(); applyBrightness(true); return; }
+  if (i == 7) { darkOn = on; saveSettings(); applyBrightness(true); return; }      // Home Assistant's "schedule" switch is the dark period
   bool* p = featPtr(i);
   if (p) *p = on;
   else if (on && animEveryMin == 0) animEveryMin = savedAnimEvery;
@@ -2137,7 +2267,7 @@ void mqttDiscovery() {
   haConfig("sensor", "last_message", "\"name\":\"Last message\",\"stat_t\":\"~/state\",\"val_tpl\":\"{{ value_json.message }}\",\"icon\":\"mdi:message\"");
   for (int i = 0; i < FEAT_N; i++) {
     if (i == 5) continue;                                  // timers
-    String f = FEAT_NAMES[i]; String nice = i == 7 ? String("Brightness schedule") : i == 8 ? String("Data feed") : f; nice.setCharAt(0, toupper(nice[0]));
+    String f = FEAT_NAMES[i]; String nice = i == 7 ? String("Dark period") : i == 8 ? String("Data feed") : f; nice.setCharAt(0, toupper(nice[0]));
     haConfig("switch", "f_" + f, "\"name\":\"" + nice + "\",\"cmd_t\":\"~/feature/" + f + "/set\",\"stat_t\":\"~/state\",\"val_tpl\":\"{{ value_json.f_" + f + " }}\",\"ent_cat\":\"config\"");
   }
 }
@@ -2701,7 +2831,7 @@ String diagReport() {
   r += "Panel: " + String(clkMHz) + " MHz, clock phase " + (clkPhase ? "ticked" : "unticked") + ", latch blanking " + String(latBlank) +
        ", brightness " + String(brightnessPct()) + "%, colour " + COLOUR_NAMES[constrain(colourMode, 0, 2)] + " (red " + String(redGain) + "% green " + String(greenGain) + "%)" +
        (invertData ? ", inverted" : "") + (swapPanels ? ", panels swapped" : "") + "\n";
-  r += "Brightness schedule: " + scheduleStatus() + "\n";
+  r += "Brightness: " + scheduleStatus() + "\n";
   r += "Local API key: " + String(apiKey.length() ? "set" : "NOT SET (accepts any key)") + "\n";
   r += "Home Assistant: " + mqttStatus() + "\n";
   r += "Data feed: " + feedStatus() + "\n";
@@ -2736,18 +2866,18 @@ std::vector<String> diagProblems() {
   if (adminPass == ADMIN_PASS) p.push_back("The web pages still use the starting password. Change it on the Wi-Fi page.");
   return p;
 }
-// ---------------- brightness schedule ----------------
-// Up to SCHED_N periods "from-to = percent of the Brightness setting", on chosen days.
-// 0 % blanks the panels (like the Run-DMD's dark time). Outside every period: 100 %.
-// Messages, Home Assistant commands, timers and tests wake a blank or very dim screen.
+// ---------------- brightness and the dark period (2.5.0) ----------------
+// One brightness for whenever the screen is on, and an optional dark period: two times of day
+// between which the panels are off. Messages, Home Assistant commands, timers and tests wake a
+// dark screen for a minute. (2.4.0 and before had up to six periods, each a percentage, on chosen
+// days. What is left of that here only reads those old settings, to turn them into a dark period.)
 struct SchedPeriod { int from = -1, to = -1, pct = 100, days = 0; };   // minutes since midnight; days 0 = every day, 1 = Mon-Fri, 2 = Sat-Sun
 const int SCHED_N = 6;
 SchedPeriod sched[SCHED_N];
-bool schedOn = false;
 const int WAKE_PCT = 40;                 // a woken screen is at least this bright
-const unsigned long WAKE_MS = 60000;     // how long a message keeps a blank screen awake
+const unsigned long WAKE_MS = 60000;     // how long a message keeps a dark screen awake
 unsigned long wakeUntil = 0; bool wakeSet = false;
-int appliedBrightness = -1; int schedPct = 100; int schedIdx = -1;
+int appliedBrightness = -1; int schedPct = 100;
 
 int parseHHMM(const String& s) {          // "8", "08:00", "8.30", "24:00" -> minutes, -1 if bad
   String t = s; t.trim(); if (!t.length()) return -1;
@@ -2758,13 +2888,7 @@ int parseHHMM(const String& s) {          // "8", "08:00", "8.30", "24:00" -> mi
   return h * 60 + m;
 }
 String fmtHHMM(int m) { if (m < 0) return ""; char b[8]; snprintf(b, sizeof(b), "%02d:%02d", m / 60, m % 60); return b; }
-String schedToString() {                  // "480-840=100@0;..."
-  String s;
-  for (int i = 0; i < SCHED_N; i++) if (sched[i].from >= 0 && sched[i].to >= 0)
-    s += String(sched[i].from) + "-" + String(sched[i].to) + "=" + String(sched[i].pct) + "@" + String(sched[i].days) + ";";
-  return s;
-}
-void schedFromString(const String& s) {
+void schedFromString(const String& s) {   // "480-840=100@0;..." as 2.4.0 stored it
   for (int i = 0; i < SCHED_N; i++) sched[i] = SchedPeriod();
   int i = 0, p = 0;
   while (i < SCHED_N && p < (int)s.length()) {
@@ -2777,44 +2901,37 @@ void schedFromString(const String& s) {
     i++;
   }
 }
-// Paul's example, offered when nothing has been set yet
-const char* SCHED_EXAMPLE = "480-840=100@0;840-1020=50@0;1020-1320=100@0;1320-1440=30@0;0-480=0@0;";
-void loadSchedule() {
-  prefs.begin("runboard", true);
-  schedOn = prefs.getBool("schedOn", false);
-  String s = prefs.getString("sched", SCHED_EXAMPLE);
-  prefs.end();
-  schedFromString(s);
-}
-void saveSchedule() {
-  prefs.begin("runboard", false);
-  prefs.putBool("schedOn", schedOn); prefs.putString("sched", schedToString());
-  prefs.end();
-}
-bool dayMatches(int days, int wday) { return days == 0 || (days == 1 && wday >= 1 && wday <= 5) || (days == 2 && (wday == 0 || wday == 6)); }
-// Percent for a given local time; sets idx to the period used (-1 = none)
-int schedulePercent(int minute, int wday, int& idx) {
-  idx = -1;
-  for (int i = 0; i < SCHED_N; i++) {
-    const SchedPeriod& p = sched[i];
-    if (p.from < 0 || p.to < 0 || p.from == p.to) continue;
-    bool in; int day = wday;
-    if (p.from < p.to) in = minute >= p.from && minute < p.to;
-    else { in = minute >= p.from || minute < p.to; if (minute < p.to) day = (wday + 6) % 7; }   // crosses midnight: belongs to the day it started
-    if (in && dayMatches(p.days, day)) { idx = i; return p.pct; }
-  }
-  return 100;
-}
 // The panel driver wants 0-255; people get 0-100 %. Going there and back never changes the number.
 int brightnessPct() { return (brightness * 100 + 127) / 255; }
 int pctToBrightness(int pct) { return (constrain(pct, 0, 100) * 255 + 50) / 100; }
+// Once, on a board that 2.4.0 or older set up: brightness 80 %, the longest time its schedule had the
+// panels off every day becomes the dark period, and the clock starts as Run 18 in red.
+void upgradeTo25(bool oldSchedOn, const String& oldPeriods, bool usedFeed) {
+  brightness = pctToBrightness(80);
+  darkOn = false; darkFrom = 0; darkTo = 480;
+  if (oldSchedOn) {
+    schedFromString(oldPeriods);
+    int best = 0;
+    for (int i = 0; i < SCHED_N; i++) {
+      const SchedPeriod& p = sched[i];
+      if (p.from < 0 || p.to < 0 || p.pct != 0 || p.days != 0) continue;
+      int a = ((p.from + 15) / 30 * 30) % 1440, b = ((p.to + 15) / 30 * 30) % 1440, len = (p.to - p.from + 1440) % 1440;
+      if (a != b && len > best) { best = len; darkOn = true; darkFrom = a; darkTo = b; }
+    }
+  }
+  clockOn = true; clockFont = 0; clockSize = 18; clockCol = 0;
+  if (usedFeed) feedLearn = -1;          // the readings it already shows stay as they are
+  saveSettings();
+}
+bool darkNow() {
+  if (!darkOn || darkFrom == darkTo || !timeValid()) return false;
+  time_t n = time(nullptr); struct tm t; localtime_r(&n, &t);
+  int m = t.tm_hour * 60 + t.tm_min;
+  return darkFrom < darkTo ? (m >= darkFrom && m < darkTo) : (m >= darkFrom || m < darkTo);   // may cross midnight
+}
 void wakeScreen() { wakeSet = true; wakeUntil = millis() + WAKE_MS; }
 int currentPercent() {
-  schedPct = 100; schedIdx = -1;
-  if (schedOn && timeValid()) {
-    time_t n = time(nullptr); struct tm t; localtime_r(&n, &t);
-    schedPct = schedulePercent(t.tm_hour * 60 + t.tm_min, t.tm_wday, schedIdx);
-  }
+  schedPct = darkNow() ? 0 : 100;
   if (displayPaused) return 0;
   int pct = schedPct;
   bool awake = (wakeSet && (long)(millis() - wakeUntil) < 0) || timerAlarmOn() || timerOnScreen() || testActive || apMode;
@@ -2833,37 +2950,12 @@ void serviceBrightness() {
   applyBrightness();
 }
 String scheduleStatus() {
-  if (!schedOn) return "off (always " + String(brightnessPct()) + "%)";
+  String s = String(brightnessPct()) + "%, ";
+  if (!darkOn) return s + "screen on all the time";
   int pct = currentPercent();
-  String s = "on, now " + String(pct) + "%";
-  if (schedIdx >= 0) s += " (" + fmtHHMM(sched[schedIdx].from) + "-" + fmtHHMM(sched[schedIdx].to) + ")";
-  if (pct != schedPct) s += ", woken up";
+  s += "screen off from " + fmtHHMM(darkFrom) + " to " + fmtHHMM(darkTo);
+  if (schedPct == 0) s += pct ? " (dark now, woken up)" : " (dark now)";
   return s;
-}
-String scheduleRows() {
-  String h = "<table><tr><th>From</th><th>To</th><th>Brightness</th><th>Days</th></tr>";
-  for (int i = 0; i < SCHED_N; i++) {
-    const SchedPeriod& p = sched[i]; String n = String(i);
-    h += "<tr><td><input type=time name=sf" + n + " value=\"" + fmtHHMM(p.from) + "\"></td>"
-         "<td><input type=time name=st" + n + " value=\"" + (p.to == 1440 ? String("00:00") : fmtHHMM(p.to)) + "\"></td>"
-         "<td><input type=number name=sp" + n + " min=0 max=100 value=" + String(p.from >= 0 ? p.pct : 100) + ">%</td>"
-         "<td><select name=sd" + n + "><option value=0" + (p.days == 0 ? " selected" : "") + ">every day</option>"
-         "<option value=1" + (p.days == 1 ? " selected" : "") + ">Mon-Fri</option><option value=2" + (p.days == 2 ? " selected" : "") + ">Sat-Sun</option></select></td></tr>";
-  }
-  return h + "</table>";
-}
-void readScheduleForm() {
-  schedOn = server.hasArg("schedOn");
-  for (int i = 0; i < SCHED_N; i++) {
-    String n = String(i);
-    int f = parseHHMM(server.arg(("sf" + n).c_str())), t = parseHHMM(server.arg(("st" + n).c_str()));
-    if (t == 0 && f > 0) t = 1440;                                  // "to 00:00" = midnight at the end of the day
-    if (f < 0 || t < 0) { sched[i] = SchedPeriod(); continue; }
-    sched[i].from = f; sched[i].to = t;
-    sched[i].pct = constrain((int)server.arg(("sp" + n).c_str()).toInt(), 0, 100);
-    sched[i].days = constrain((int)server.arg(("sd" + n).c_str()).toInt(), 0, 2);
-  }
-  saveSchedule();
 }
 
 // Colour test: four bands of 8 blocks, 16 px wide.
@@ -2936,7 +3028,7 @@ String splashHtml() {
          "sessionStorage.setItem('splash','1')}catch(e){}setTimeout(function(){s.remove()}," + String(constrain(splashSecs, 1, 10) * 1000) + ")})()</script>";
 }
 
-String pageHead(const char* title, const char* active = "", bool menu = true, const String& extraHead = "", bool one = false) {
+String pageHead(const char* title, const char* active = "", bool menu = true, const String& extraHead = "", bool one = false, bool heading = true) {
   String h = F("<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
                "<meta name=theme-color content='#08090c'><meta name=apple-mobile-web-app-capable content=yes>"
                "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=icon type=image/png sizes=192x192 href=/icon-192.png>"
@@ -2948,7 +3040,8 @@ String pageHead(const char* title, const char* active = "", bool menu = true, co
     for (auto& n : NAV) h += String("<a href=") + n.href + (strcmp(n.href, active) ? "" : " class=on") + ">" + n.name + "</a>";
     h += "</nav>";
   }
-  h += "</header><main><h1>" + String(title) + "</h1>";
+  h += "</header><main>";
+  if (heading) h += "<h1>" + String(title) + "</h1>";
   return h;
 }
 String pageFoot(bool signOut = true) {          // 2.4.0: Sign out is on the Diagnostics page only
@@ -3240,25 +3333,32 @@ void handleSystem() {
 }
 
 // ---------------- Display ----------------
+extern const char* const IC_CLOCK;
+String navRow(const char* icon, const String& name, const String& st, const String& href, const char* cls);
+String timeSelect(const char* name, int cur) {       // every half hour of the day
+  String h = String("<select name=") + name + ">";
+  for (int m = 0; m < 1440; m += 30) h += "<option" + String(m == cur / 30 * 30 ? " selected>" : ">") + fmtHHMM(m) + "</option>";
+  return h + "</select>";
+}
+String clockSummary() {
+  if (!clockOn) return "Off";
+  return String(CLOCK_FONT_NAME[clockFont]) + " " + String(clockNearestSize(clockFont, clockSize)) + " &middot; " + CLOCK_COL_NAME[clockCol] + " &middot; " + (clock24 ? "24h" : "12h");
+}
 void handleDisplayPage() {
   if (!adminOk()) return;
-  String h = pageHead("Display", "/display");
-  h += "<form method=post action=/display>"
-       "<fieldset><legend>Brightness</legend>" + num("bright", brightnessPct(), "Brightness %", 0, 100) + " " + chk("schedOn", schedOn, "Use a schedule") +
-       " <small>(now: " + esc(scheduleStatus()) + ")</small>"
-       "<p><small>Time periods (up to 6, may cross midnight, for example 22:00 to 07:00). Each sets a % of the Brightness above; 0% switches the panels off. "
-       "The first matching period wins; outside them it is 100%. Leave From empty to remove a row.</small></p>"
-       "<div class=scroll>" + scheduleRows() + "</div>"
-       "<p><small>A message or Home Assistant lights a dark panel for a minute; tests stay visible.</small></p></fieldset>";
-  h += "<fieldset><legend>Colours</legend><label>Mode <select name=cmode>" + cmodeOpt(0, "One colour") + cmodeOpt(1, "Fire") + cmodeOpt(2, "Red to amber to green") + "</select></label><br>" +
-       num("rgain", redGain, "One colour: red %", 0, 100) + num("ggain", greenGain, "green %", 0, 100) +
-       " <select aria-label='Quick pick' onchange=\"if(this.value){var v=this.value.split(',');this.form.rgain.value=v[0];this.form.ggain.value=v[1]}\"><option value=''>Quick pick...</option>"
-       "<option value='100,0'>Red</option><option value='100,25'>Red-orange</option><option value='100,50'>Orange</option>"
-       "<option value='100,100'>Amber</option><option value='60,100'>Yellow-green</option><option value='0,100'>Green</option></select>"
-       "<p>" +
-       chk("nfollow", noteFollow, "Message letters in the clock colour (untick for the Vestaboard amber)") +
-       "</p><p><small>These panels have red and green lights only. The colour of the feeds is under <a href=/feeds/setup>Feeds setup</a>.</small></p></fieldset>";
-  h += "<fieldset><legend>Clock</legend>" + chk("clock24", clock24, "24-hour clock") + "</fieldset>";
+  String h = pageHead("Display", "/display", true, "", false, false);
+  h += F("<img id=pv class=hpv style='aspect-ratio:128/32' src=/preview.bmp alt='What the panel shows'>"
+         "<script>setInterval(function(){var i=document.getElementById('pv');if(i&&!document.hidden)i.src='/preview.bmp?'+Date.now()},1000)</script>"
+         "<form method=post action=/display class=dform><div class=drow><b>Brightness</b><select name=bright>");
+  { int cur = brightnessPct();
+    if (cur <= 0) h += "<option value=0 selected>Off</option>";
+    for (int v = 1; v <= 100; v++) if (v % 10 == 0 || v == cur) h += "<option value=" + String(v) + (v == cur ? " selected>" : ">") + String(v) + "%</option>"; }
+  h += "</select></div><label class=drow><b>Dark period</b><input type=checkbox name=dark_on value=1 id=dk" + String(darkOn ? " checked" : "") + "></label>"
+       "<div class=dnote id=dk0>Screen stays on all the time</div>"
+       "<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>" + timeSelect("dark_from", darkFrom) + "<span>and</span>" + timeSelect("dark_to", darkTo) + "</div></div>"
+       "<script>(function(){var c=document.getElementById('dk');function f(){document.getElementById('dk0').hidden=c.checked;"
+       "document.getElementById('dk1').hidden=!c.checked}c.onchange=f;f()})()</script>";
+  h += navRow(IC_CLOCK, "Clock", clockSummary(), "/display/clock", "");
   h += "<fieldset><legend>What plays</legend>" + num("animevery", animEveryMin, "A random animation every", 0, 1440) + " minutes <small>(0 = off)</small><br>" +
        num("animspeed", animSpeedPct, "Speed %", 10, 1000) +
        "<p><small>The animations come from the card: see the <a href=/files>Files</a> page.</small></p></fieldset>";
@@ -3271,7 +3371,7 @@ void handleDisplayPage() {
        "<label>Clock speed <select name=clkmhz>" + mhzOpt(8) + mhzOpt(10) + mhzOpt(16) + mhzOpt(20) + "</select></label> <small>(lower is steadier)</small><br>" +
        chk("clkphase", clkPhase, "Clock phase: data on the falling edge (normal)") + "<br>"
        "<label>Latch blanking <select name=latblank>" + blankOpts() + "</select></label> <small>(higher = fewer stray dots, slightly dimmer)</small></fieldset>"
-       "<button class=big>Save</button></form>";
+       "<div class=dsave><button class=send>Save</button></div></form>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleDisplaySave() {
@@ -3279,13 +3379,13 @@ void handleDisplaySave() {
   readSecret("key", apiKey);
   holdMin      = constrain((int)server.arg("holdmin").toInt(), 0, 1440);
   if (server.hasArg("bright")) brightness = pctToBrightness((int)server.arg("bright").toInt());
-  redGain      = constrain((int)server.arg("rgain").toInt(), 0, 100);
-  greenGain    = constrain((int)server.arg("ggain").toInt(), 0, 100);
-  colourMode   = constrain((int)server.arg("cmode").toInt(), 0, 2);
+  // (the colours and the clock are no longer on this page, so nothing of them is saved from it)
+  darkOn       = server.hasArg("dark_on");
+  { int a = parseHHMM(server.arg("dark_from")), b = parseHHMM(server.arg("dark_to"));
+    if (a >= 0 && a < 1440 && a % 30 == 0) darkFrom = a;
+    if (b >= 0 && b < 1440 && b % 30 == 0) darkTo = b; }
   animEveryMin = constrain((int)server.arg("animevery").toInt(), 0, 1440);
   animSpeedPct = constrain((int)server.arg("animspeed").toInt(), 10, 1000);
-  clock24      = server.hasArg("clock24");
-  if (server.hasArg("cmode")) { noteFollow = server.hasArg("nfollow"); saveFeatures(); }
   flipEffect   = server.hasArg("flip");
   flipMs       = constrain((int)server.arg("flipms").toInt(), 20, 1000);
   flipSteps    = constrain((int)server.arg("flipsteps").toInt(), 1, 70);
@@ -3297,8 +3397,7 @@ void handleDisplaySave() {
   int  newBlank = server.hasArg("latblank") ? constrain((int)server.arg("latblank").toInt(), 1, 8) : latBlank;
   bool timingChanged = newMHz != clkMHz || newPhase != clkPhase || newBlank != latBlank;
   clkMHz = newMHz; clkPhase = newPhase; latBlank = newBlank;
-  saveSettings();
-  readScheduleForm();    // before the restart below: 1.2.4 lost schedule changes saved together with a timing change
+  saveSettings();        // before the restart below: 1.2.4 lost changes saved together with a timing change
   if (timingChanged) {   // the panel driver only takes these at start-up
     sendMsg("Restarting", "<p>Saved. Restarting with the new panel timing. This page goes back in 15 seconds.</p>", 15, "/display");
     restartPending = true; restartAt = millis() + 1000;
@@ -3336,7 +3435,8 @@ const char* const IC_BALL   = "<circle cx=12 cy=12 r=9 /><path d='M12 7.5l4 3-1.
 const char* const IC_TRAIN  = "<rect x=5 y=3 width=14 height=14 rx=3 /><path d='M5 11h14M8 21l2-4M16 21l-2-4M9 14h.01M15 14h.01'/>";
 const char* const IC_CAL    = "<rect x=3 y=5 width=18 height=16 rx=2 /><path d='M3 10h18M8 3v4M16 3v4'/>";
 const char* const IC_DOT    = "<circle cx=12 cy=12 r=3 />";
-const char* const IC_COG    = "<circle cx=12 cy=12 r=3 /><path d='M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1'/>";
+// a toothed cog wheel (2.5.0; the first one, a ring with spokes, read as a sun)
+const char* const IC_COG    = "<path d='M9.9 4.9L10 2.2L14 2.2L14.1 4.9L15.5 5.5L17.6 3.7L20.3 6.4L18.5 8.5L19.1 9.9L21.8 10L21.8 14L19.1 14.1L18.5 15.5L20.3 17.6L17.6 20.3L15.5 18.5L14.1 19.1L14 21.8L10 21.8L9.9 19.1L8.5 18.5L6.4 20.3L3.7 17.6L5.5 15.5L4.9 14.1L2.2 14L2.2 10L4.9 9.9L5.5 8.5L3.7 6.4L6.4 3.7L8.5 5.5z'/><circle cx=12 cy=12 r=3 />";
 String svgIcon(const char* paths) {
   return String("<svg viewBox='0 0 24 24' width=22 height=22 fill=none stroke=currentColor stroke-width=2 stroke-linecap=round stroke-linejoin=round aria-hidden=true>") + paths + "</svg>";
 }
@@ -3451,9 +3551,8 @@ std::vector<String> feedGroups(char src) {
   return out;
 }
 String sourceStatus(char src) {
-  std::vector<String> g = feedGroups(src);
-  int on = 0; for (auto& k : g) if (!feedListHas(feedGroupsOff, k)) on++;
-  String t = g.size() ? String(on) + " of " + String((int)g.size()) + (g.size() == 1 ? " group on" : " groups on") : String("No readings yet");
+  int on = 0, all = 0; for (auto& p : feedPieces) if (p.src == src) { all++; if (feedIsOn(p)) on++; }
+  String t = all ? String(on) + " of " + String(all) + " on" : String("No readings yet");       // readings, not groups (2.5.0)
   if (src == 'm') {
     if (!mqtt.connected()) return "Not connected";
     if (feedServer == 0) return "Mintyserver offline &middot; " + t;
@@ -3776,23 +3875,86 @@ void sendBmp1(const uint8_t* bits, int w, int stride, uint8_t r, uint8_t g) {
   server.sendHeader("Cache-Control", "no-store");
   server.send_P(200, "image/bmp", (const char*)b.data(), b.size());
 }
-void handlePreviewBmp() {       // the panel as it is now, at full brightness whatever the panel's brightness is
-  if (!adminOk()) return;
+void sendLevelsBmp(const uint8_t* levels) {       // 128 x 32 bytes, each red level << 4 | green level
   const uint32_t size = 54 + 1024 + W * H;
   std::vector<uint8_t> b(size, 0);
   b[0] = 'B'; b[1] = 'M'; memcpy(&b[2], &size, 4); b[10] = 0x36; b[11] = 0x04; b[14] = 40;
   int32_t ww = W, hh = H; memcpy(&b[18], &ww, 4); memcpy(&b[22], &hh, 4);
   b[26] = 1; b[28] = 8;
   for (int i = 0; i < 256; i++) { b[54 + i * 4 + 1] = (uint8_t)((i & 15) * 17 * 4 / 5); b[54 + i * 4 + 2] = (uint8_t)((i >> 4) * 17); }
-  for (int y = 0; y < H; y++) memcpy(&b[54 + 1024 + (H - 1 - y) * W], shadow + y * W, W);
+  for (int y = 0; y < H; y++) memcpy(&b[54 + 1024 + (H - 1 - y) * W], levels + y * W, W);
   server.sendHeader("Cache-Control", "no-store");
   server.send_P(200, "image/bmp", (const char*)b.data(), b.size());
 }
+void handlePreviewBmp() {       // the panel as it is now, at full brightness whatever the panel's brightness is
+  if (!adminOk()) return;
+  sendLevelsBmp(shadow);
+}
+String selOpts(const char* name, const char* const* keys, const char* const* names, int n, int cur);
+// ---- Clock (2.5.0): Display > Clock. One screen, the picture follows the choices, Save at the bottom ----
+void handleClockPage() {
+  if (!adminOk()) return;
+  int size = clockNearestSize(clockFont, clockSize);
+  String h = oneHead("Clock", "/display", "/display", "Display");
+  h += "<form method=post action=/display/clock class='f cform' id=cf>"
+       "<label class=drow><b>Show clock</b><input type=checkbox name=clock_on value=1 id=co" + String(clockOn ? " checked" : "") + "></label><div id=cbody>"
+       "<div class=mled style='aspect-ratio:128/32'><img id=cp alt='The clock as it is set up'></div>"
+       "<div class=cap>Time format</div><div class=rad><label><input type=radio name=h24 value=0" + String(clock24 ? "" : " checked") + "> 12h clock</label>"
+       "<label><input type=radio name=h24 value=1" + String(clock24 ? " checked" : "") + "> 24h clock</label></div>"
+       "<label><span>Clock digits colour</span><div class=csel><input type=hidden name=colour value=" + CLOCK_COL_KEY[clockCol] + ">"
+       "<button type=button class=cbtn id=cb aria-haspopup=listbox><i style='background:" + CLOCK_COL_CSS[clockCol] + "'></i><span>" + CLOCK_COL_NAME[clockCol] + "</span><b></b></button><div class=cmenu id=cm hidden>";
+  for (int i = 0; i < CLOCK_COL_N; i++) h += String("<button type=button data-v=") + CLOCK_COL_KEY[i] + " data-c='" + CLOCK_COL_CSS[i] + "'><i style='background:" + CLOCK_COL_CSS[i] + "'></i>" + CLOCK_COL_NAME[i] + "</button>";
+  h += "</div></div></label><div class=two><label><span>Font</span>" + selOpts("font", CLOCK_FONT_KEY, CLOCK_FONT_NAME, CLOCK_FONT_N, clockFont) + "</label><label><span>Size</span><select name=size>";
+  for (int i = 0; i < 3; i++) { int v = CLOCK_SIZES[clockFont][i]; if (v) h += "<option" + String(v == size ? " selected>" : ">") + String(v) + "</option>"; }
+  h += "</select></label></div></div><div class=actbar><button class=send>Save</button></div></form>";
+  h += F("<script>(function(){var f=document.getElementById('cf'),img=document.getElementById('cp'),co=document.getElementById('co'),\nsizes={");
+  for (int k = 0; k < CLOCK_FONT_N; k++) {
+    h += String(k ? "," : "") + CLOCK_FONT_KEY[k] + ":[";
+    for (int i = 0; i < 3; i++) if (CLOCK_SIZES[k][i]) h += String(i ? "," : "") + String(CLOCK_SIZES[k][i]);
+    h += "]";
+  }
+  h += F("},fs=f.elements.font,zs=f.elements.size,cb=document.getElementById('cb'),cm=document.getElementById('cm');"
+         "function q(n){return encodeURIComponent(f.elements[n].value)}"
+         "function draw(){img.src='/display/clock/preview.bmp?h='+q('h24')+'&c='+q('colour')+'&f='+q('font')+'&z='+q('size')+'&t='+Date.now()}"
+         "function show(){document.getElementById('cbody').hidden=!co.checked}"
+         "function fill(){var want=+zs.value,l=sizes[fs.value]||[18],best=l[0];zs.innerHTML='';"
+         "l.forEach(function(v){var o=document.createElement('option');o.value=v;o.textContent=v;zs.appendChild(o);"
+         "if(Math.abs(v-want)<Math.abs(best-want))best=v});zs.value=best}"
+         "co.onchange=show;fs.onchange=function(){fill();draw()};zs.onchange=draw;"
+         "Array.prototype.forEach.call(f.elements.h24,function(r){r.onchange=draw});"
+         "cb.onclick=function(){cm.hidden=!cm.hidden};"
+         "Array.prototype.forEach.call(cm.children,function(o){o.onclick=function(){f.elements.colour.value=o.dataset.v;"
+         "cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}});"
+         "setInterval(function(){if(!document.hidden&&co.checked)draw()},10000);show();draw()})()</script>");
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleClockSave() {
+  if (!adminOk()) return;
+  clockOn = server.hasArg("clock_on");
+  if (server.hasArg("h24")) {                       // the rest is on the page only while the box is ticked
+    clock24 = server.arg("h24") == "1";
+    clockCol = wmIndex(server.arg("colour"), CLOCK_COL_KEY, CLOCK_COL_N, clockCol);
+    int font = wmIndex(server.arg("font"), CLOCK_FONT_KEY, CLOCK_FONT_N, -1);
+    if (font >= 0) { clockFont = font; clockSize = clockNearestSize(font, server.hasArg("size") ? (int)server.arg("size").toInt() : clockSize); }
+  }
+  saveSettings();
+  if (!player.active && !testActive) showCurrent();
+  mqttStateChanged();
+  redirectTo("/display");
+}
+void handleClockPreview() {       // the clock with the choices on the page, before they are saved
+  if (!adminOk()) return;
+  int font = wmIndex(server.arg("f"), CLOCK_FONT_KEY, CLOCK_FONT_N, 0), col = wmIndex(server.arg("c"), CLOCK_COL_KEY, CLOCK_COL_N, 0);
+  int size = clockNearestSize(font, server.hasArg("z") && server.arg("z").toInt() > 0 ? (int)server.arg("z").toInt() : 18);
+  std::vector<uint8_t> levels(W * H, 0);
+  clockPaint(levels.data(), clockText(server.arg("h") != "0").c_str(), font, size, col, false);
+  sendLevelsBmp(levels.data());
+}
 // ---- Home ----
 String whatSummary() {
-  String t = animEveryMin > 0 ? "Animations, Clock" : "Clock";
-  if (featWeather) t += ", Weather";
-  return t;
+  String t = animEveryMin > 0 ? (clockOn ? "Animations, Clock" : "Animations") : clockOn ? "Clock" : "";
+  if (featWeather) t += t.length() ? ", Weather" : "Weather";
+  return t.length() ? t : String("Nothing");
 }
 void handleHome() {
   if (!adminOk()) return;
@@ -3811,13 +3973,14 @@ void handleHome() {
 void handleWhatPage() {
   if (!adminOk()) return;
   String h = oneHead("What to display", "/", "/", "Home") + "<div class=stack>" +
-             switchRow("Animations", "/what", "anim", animEveryMin > 0) + switchRow("Weather", "/what", "weather", featWeather) + "</div>";
+             switchRow("Animations", "/what", "anim", animEveryMin > 0) + switchRow("Clock", "/what", "clock", clockOn) + switchRow("Weather", "/what", "weather", featWeather) + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleWhatToggle() {
   if (!adminOk()) return;
   String k = server.arg("k");
   if (k == "anim") featSet(6, animEveryMin == 0);
+  else if (k == "clock") { clockOn = !clockOn; saveSettings(); if (!player.active && !testActive) showCurrent(); }
   else if (k == "weather") { featSet(0, !featWeather); feedsChanged(); }
   redirectTo("/what");
 }
@@ -3856,7 +4019,7 @@ void handleMessagePage() {
        "<div class=two><label><span>Font</span>" + selOpts("font", WM_FONT_KEY, WM_FONT_NAME, WM_FONTS, font) + "</label><label><span>Text size</span>" +
        selOpts("size", WM_SIZE_KEY, WM_SIZE_NAME, WM_SIZES, size) + "</label></div><div class=two><label><span>Colour</span><div class=csel>"
        "<input type=hidden name=colour id=mc value=" + WM_COL_KEY[col] + "><button type=button class=cbtn id=cb aria-haspopup=listbox><i style='background:" + WM_COL_HEX[col] +
-       "'></i><span>" + WM_COL_NAME[col] + "</span><b>&#x2304;</b></button><div class=cmenu id=cm hidden>";
+       "'></i><span>" + WM_COL_NAME[col] + "</span><b></b></button><div class=cmenu id=cm hidden>";
   for (int i = 0; i < WM_COLS; i++) h += String("<button type=button data-v=") + WM_COL_KEY[i] + " data-c='" + WM_COL_HEX[i] + "'><i style='background:" + WM_COL_HEX[i] + "'></i>" + WM_COL_NAME[i] + "</button>";
   h += "</div></div></label><label><span>Display message for</span><span class=pair>" + selNumber("hold_n", holdN) + selOpts("hold_unit", HU_KEY, HU_NAME, 3, holdU) + "</span></label></div>"
        "<div class=mled id=ml style='aspect-ratio:128/32'><img id=mp alt=Preview></div>"
@@ -4269,7 +4432,6 @@ void setup() {
   loadFeatures();
   loadWaiting();
   checkOtaState();
-  loadSchedule();
   savedAnimEvery = animEveryMin > 0 ? animEveryMin : 5;
   memset(board, 0, sizeof(board)); memset(shown, 0, sizeof(shown)); memset(seam, 0, sizeof(seam));
 
@@ -4339,6 +4501,9 @@ void setup() {
   server.on("/", HTTP_GET, handleHome);
   server.on("/display", HTTP_GET, handleDisplayPage);
   server.on("/display", HTTP_POST, handleDisplaySave);
+  server.on("/display/clock", HTTP_GET, handleClockPage);
+  server.on("/display/clock", HTTP_POST, handleClockSave);
+  server.on("/display/clock/preview.bmp", HTTP_GET, handleClockPreview);
   server.on("/preview.bmp", HTTP_GET, handlePreviewBmp);
   server.on("/what", HTTP_GET, handleWhatPage);
   server.on("/what", HTTP_POST, handleWhatToggle);
