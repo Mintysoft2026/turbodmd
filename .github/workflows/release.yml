@@ -173,12 +173,18 @@ jobs:
           if grep -qxF "$v" release-notes/hold.txt 2>/dev/null; then auto=""
           elif grep -qxF "$v" release-notes/confirmed.txt 2>/dev/null; then auto=$date
           else auto=$(date -u -d "$date + 30 days" +%F); fi
+          # urgent: boards on 2.7.0 or later install it within the hour (release-notes/urgent.txt). Never a version on hold.
+          urgent=false
+          if [ -n "$auto" ] && grep -qxF "$v" release-notes/urgent.txt 2>/dev/null; then urgent=true; fi
+          # the daily check-in address (release-notes/checkin-url.txt, one https line); absent = boards send nothing
+          checkin=$(grep -m1 -E '^https://[^[:space:]]+$' release-notes/checkin-url.txt 2>/dev/null || true)
           md5=$(md5sum $site/firmware/$PRODUCT-ota.bin | cut -d' ' -f1)
           sha=$(sha256sum $site/firmware/$PRODUCT-ota.bin | cut -d' ' -f1)
           jq -n --arg v "$v" --arg d "$date" --arg n "$notes" --arg md5 "$md5" --arg sha "$sha" --arg auto "$auto" --arg product "$PRODUCT" \
                 --arg bin "$base/firmware/$PRODUCT-ota.bin" \
                 --arg url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" \
-                '{product:$product, version:$v, date:$d, notes:$n, bin:$bin, md5:$md5, sha256:$sha, auto_install_after:(if $auto=="" then null else $auto end), release_url:$url}' > $site/latest.json
+                --argjson urgent "$urgent" --arg c "$checkin" \
+                '{product:$product, version:$v, date:$d, notes:$n, bin:$bin, md5:$md5, sha256:$sha, auto_install_after:(if $auto=="" then null else $auto end), urgent:$urgent, release_url:$url} + (if $c=="" then {} else {checkin:$c} end)' > $site/latest.json
           # Older versions, newest first, for "Roll back" on the settings page (all kept on Pages).
           echo '[]' > prev.json
           for t in $(gh release list --limit 20 --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName'); do

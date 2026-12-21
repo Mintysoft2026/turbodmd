@@ -156,12 +156,14 @@ struct WiFiClientSecure { void setInsecure() {} void setCACert(const char*) {} }
 inline std::map<std::string, std::pair<int, std::string>> g_web;   // url -> (code, body)
 inline std::map<std::string, std::string> g_lastHeaders;
 #define HTTPC_STRICT_FOLLOW_REDIRECTS 1
+inline std::string g_lastPostUrl, g_lastPostBody;   // test hook: the last POST (the daily check-in)
 inline bool g_httpNoSize = false;   // test hook: the server did not say how big the file is
 struct HTTPClient {
   std::string url; Stream st;
   void setTimeout(int) {} void useHTTP10(bool) {} void setFollowRedirects(int) {} void setUserAgent(const char*) {}
   bool begin(WiFiClient&, const String& u) { url = u.s; return true; } bool begin(WiFiClientSecure&, const String& u) { url = u.s; return true; }
   void addHeader(const char* n, const String& v) { g_lastHeaders[n] = v.s; }
+  int POST(const String& body) { g_lastPostUrl = url; g_lastPostBody = body.s; auto it = g_web.find(url); return it == g_web.end() ? -1 : it->second.first; }
   int GET() { auto it = g_web.find(url); if (it == g_web.end()) return -1; st.data = it->second.second; st.pos = 0; return it->second.first; }
   Stream& getStream() { return st; } int getSize() { return g_httpNoSize ? -1 : (int)st.data.size(); } void end() {}
   bool connected() { return st.pos < st.data.size(); }

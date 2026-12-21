@@ -36,6 +36,10 @@ Each [release](https://github.com/Mintysoft2026/turbodmd/releases) has:
    and updates the installer page and `latest.json`. Every board then sees the update.
 5. A release installs by itself (overnight) **30 days after it comes out, or as soon as its number is added to
    `release-notes/confirmed.txt`**, whichever comes first, unless the owner turned automatic updates off.
+   From 2.7.0 a board looks for updates every hour. A number listed in `release-notes/urgent.txt` installs on every
+   board within the hour, at any time of day, once (never while it is also in `hold.txt`). Boards also send their board
+   ID, product and version once a day to the address in `release-notes/checkin-url.txt` (the service itself is in the
+   turbodmd-colour repository, `service/checkin/`).
 6. A number listed in `release-notes/hold.txt` never installs by itself, whatever else is set. People can still install it
    by hand, and **Switch back** goes to the previous version. Until the first TurboDMD has been built and tried, every
    release goes in `hold.txt`.

@@ -1,0 +1,2 @@
+# The address boards send their daily check-in to (board ID, product, version). One line starting https://
+# Empty or missing: boards send nothing. See service/checkin/README.md.
