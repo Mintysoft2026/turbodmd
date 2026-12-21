@@ -120,7 +120,12 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 //         readings switched by group and one by one, every switched-on feed shown each time,
 //         request limits for the built-in feeds, Timers removed.
 // 2.4.0 = Sign out is on the Diagnostics page only (it was at the foot of every page).
-#define FW_VERSION "2.6.0"
+// 2.7.0 = the Display order page (up to six steps of clock, animations and feeds, each for a set time,
+//         round and round) replaces "What plays" and the Feed display schedule; Show what's playing
+//         (Spotify, from the data feed); Display panel hardware is a page under Settings; the MQTT
+//         topics start turbodmd/ (the old runboard/ ones are still listened to); updates are looked
+//         for hourly, an "urgent" one installs at once, and the board checks in once a day.
+#define FW_VERSION "2.7.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -145,6 +150,13 @@ struct FeedPiece {
   int bar;                  // 0..100 = how full the bar is, -1 = no bar
   double ts, staleAfter;    // time of the reading (Unix seconds) and its limit; 0 = not given
   char src;                 // 'm' sent by Mintyserver, 'h' sent by Home Assistant
+};
+// What is playing on Spotify, as one source last told it (2.7.0)
+struct Spot {
+  bool have = false, playing = false, paused = false;
+  String track, artist;
+  double pos = -1, len = 0;   // seconds into the track when told, and its length; -1 = not known
+  double ts = 0, stale = 0, pts = 0; unsigned long pat = 0;
 };
 struct TzZone { const char* name; const char* label; const char* posix; };
 const TzZone TZ_ZONES[] = {
@@ -183,7 +195,42 @@ int  colourMode;      // 0 = one colour (redGain/greenGain), 1 = fire (dim red -
 bool invertData;      // some HUB08 panels light on a LOW data line
 bool swapPanels;      // if the left and right halves come out swapped
 int  animEveryMin;    // random animation every N minutes while the clock shows (0 = off)
-int  animSpeedPct;    // 100 = durations as stored on the card
+int  animSpeedPct;    // always 100 since 2.7.0 (the Speed setting went): durations as stored on the card
+// ---- Display order (2.7.0): what the panel shows when nothing else owns it. Up to six steps, each one
+// thing for a set time, round and round, never the same thing twice running (the last and the first
+// count as neighbours). Stored as text, one letter and the seconds for each step: "c45,a45,b45".
+//   c clock   a animations   b built-in feeds   m Mintyserver feeds   h Home Assistant feeds
+// animEveryMin is now only the Animations switch of "What to display": above 0 = on.
+const int ORD_MAX = 6, ORD_SECS_N = 7, ORD_DEFAULT_SECS = 45;
+const int ORD_SECS[ORD_SECS_N] = {20, 30, 45, 60, 120, 180, 300};
+const char* const ORD_KINDS = "cabmh";
+const char* const ORD_NAMES[5] = {"Clock", "Animations", "Built-in feeds", "Mintyserver feeds", "Home Assistant feeds"};
+char ordKind[ORD_MAX]; int ordSecs[ORD_MAX]; int ordN = 0;
+int ordKindIndex(char k) { const char* p = k ? strchr(ORD_KINDS, k) : nullptr; return p ? (int)(p - ORD_KINDS) : -1; }
+String ordSecsName(int v) { return v < 60 ? String(v) + " seconds" : v == 60 ? String("1 minute") : String(v / 60) + " minutes"; }
+// The list as it may be stored: known things, offered times, six at most, no neighbours the same.
+void ordParse(const String& text) {
+  ordN = 0;
+  int at = 0;
+  while (at < (int)text.length() && ordN < ORD_MAX) {
+    int end = text.indexOf(',', at); if (end < 0) end = text.length();
+    String st = text.substring(at, end); st.trim(); at = end + 1;
+    if (!st.length() || ordKindIndex(st[0]) < 0) continue;
+    if (ordN && ordKind[ordN - 1] == st[0]) continue;
+    int want = st.substring(1).toInt(), best = ORD_SECS[0];
+    for (int i = 0; i < ORD_SECS_N; i++) if (abs(ORD_SECS[i] - want) < abs(best - want)) best = ORD_SECS[i];
+    ordKind[ordN] = st[0]; ordSecs[ordN] = best; ordN++;
+  }
+  while (ordN > 1 && ordKind[ordN - 1] == ordKind[0]) ordN--;
+  if (!ordN) { ordKind[0] = 'c'; ordSecs[0] = ORD_DEFAULT_SECS; ordN = 1; }
+}
+String ordText() { String t; for (int i = 0; i < ordN; i++) { if (i) t += ","; t += ordKind[i]; t += String(ordSecs[i]); } return t; }
+String ordSummary() { String t; for (int i = 0; i < ordN; i++) { if (i) t += " &middot; "; t += ORD_NAMES[ordKindIndex(ordKind[i])]; } return t; }
+void orderChanged();
+// ---- Show what's playing (2.7.0) ----
+int playFor = 0;          // the Home drop-down: 0 until the music stops, 1 30 minutes, 2 1 hour, 3 2 hours, 4 until I stop it
+// ---- urgent updates (2.7.0) ----
+String urgentDone;        // the version an "urgent" mark was last obeyed for: it is forced once only
 bool clock24;
 // 2.5.0: the Clock page and the dark period
 bool clockOn = true;      // Show clock
@@ -215,6 +262,7 @@ void applyTimezone() { configTzTime(tzPosix(), "pool.ntp.org", "time.google.com"
 
 int clockNearestSize(int font, int size);
 void upgradeTo25(bool oldSchedOn, const String& oldPeriods, bool usedFeed);
+void saveSettings();
 void loadSettings() {
   prefs.begin("runboard", true);
   holdMin      = prefs.getInt("holdmin", 10);
@@ -225,7 +273,9 @@ void loadSettings() {
   invertData   = prefs.getBool("invert", false);
   swapPanels   = prefs.getBool("swap", false);
   animEveryMin = prefs.getInt("animevery", 5);
-  animSpeedPct = prefs.getInt("animspeed", 100);
+  animSpeedPct = 100;                              // 2.7.0: animations always play at the speed stored on the card
+  playFor      = constrain(prefs.getInt("playFor", 0), 0, 4);
+  urgentDone   = prefs.getString("urgDone", "");
   clock24      = prefs.getBool("clock24", true);
   flipEffect   = prefs.getBool("flip2", false);   // off by default: plain messages just appear, as in the spec
   flipMs       = prefs.getInt("flipms", 60);
@@ -241,7 +291,17 @@ void loadSettings() {
   darkFrom     = constrain(prefs.getInt("darkFrom", 0), 0, 1439);
   darkTo       = constrain(prefs.getInt("darkTo", 480), 0, 1439);
   // Settings saved by 2.4.0 or older carry no "setv": they are brought up to 2.5.0 once.
-  bool old = prefs.getInt("setv", 0) < 25;
+  int setv = prefs.getInt("setv", 0);
+  bool old = setv < 25;
+  ordParse(prefs.getString("order", ""));
+  if (setv < 27) {   // 2.7.0: the Display order starts as Clock, Animations, then each feed in use, 45 seconds each
+    String o = "c45,a45";
+    if (prefs.getBool("fWx", false) || prefs.getBool("fNews", false) || prefs.getBool("fFoot", false) || prefs.getBool("fTrain", false) || prefs.getBool("fCount", false)) o += ",b45";
+    bool feedOn = prefs.getBool("fFeed", false), mq = prefs.getBool("fMqtt", false); int h = prefs.getInt("useHa", -1);
+    if (feedOn) o += ",m45";
+    if (h < 0 ? (mq && !feedOn) : h > 0) o += ",h45";
+    ordParse(o);
+  }
   bool oldSchedOn = prefs.getBool("schedOn", false); String oldPeriods = prefs.getString("sched", SCHED_EXAMPLE);
   int ha = prefs.getInt("useHa", -1);
   bool usedFeed = prefs.getBool("fFeed", false) || ha > 0 || (ha < 0 && prefs.getBool("fMqtt", false));
@@ -251,6 +311,7 @@ void loadSettings() {
   if (oldKey) { prefs.begin("runboard", false); prefs.remove("key"); prefs.end(); }   // the Local API key: the service was removed in 2.6.0
   clockSize = clockNearestSize(clockFont, clockSize);
   if (old) upgradeTo25(oldSchedOn, oldPeriods, usedFeed);
+  else if (setv < 27) saveSettings();
 }
 void saveSettings() {
   prefs.begin("runboard", false);
@@ -272,7 +333,8 @@ void saveSettings() {
   prefs.putInt("latblank", latBlank);
   prefs.putBool("clkOn", clockOn); prefs.putInt("clkFont", clockFont); prefs.putInt("clkSize", clockSize); prefs.putInt("clkCol", clockCol);
   prefs.putBool("darkOn", darkOn); prefs.putInt("darkFrom", darkFrom); prefs.putInt("darkTo", darkTo);
-  prefs.putInt("setv", 25); prefs.putInt("fdLearn", feedLearn);
+  prefs.putString("order", ordText()); prefs.putInt("playFor", playFor);
+  prefs.putInt("setv", 27); prefs.putInt("fdLearn", feedLearn);
   prefs.end();
 }
 
@@ -979,8 +1041,6 @@ unsigned long feedLearnEnd = 0; bool feedLearnSet = false;   // an upgraded boar
 String feedGroupsOff = "\n", feedItemsOff = "\n";   // readings switched off on the Feeds pages: "\nm:lexus\n", "\nm:lexus.odometer\n"
 String feedPrefix;        // the topic the pieces are read from: <feedPrefix>/<item id>
 #define FEED_DEFAULT_PREFIX "mintyserver/feed/turbodmd"
-int  infoEveryMin;        // show the next live-info screen every N minutes on the clock (0 = only on request)
-int  infoSecs;            // seconds each info screen stays up
 uint8_t colUp;            // timer digits colour (NOTE_PAL index), used with Mixed colours
 extern int infoColours;
 uint8_t upCol() { return infoColours == 1 ? colUp : P_TEXT; }
@@ -1031,8 +1091,6 @@ void loadFeatures() {
   infoMono     = prefs.getBool("imono", false);
   infoColours  = prefs.getInt("icol", infoMono ? 2 : 0);
   noteFollow   = prefs.getBool("nfollow", true);
-  infoEveryMin = prefs.getInt("ievery", 2);
-  infoSecs     = prefs.getInt("isecs", 10);
   colUp        = prefs.getInt("colUp", P_TEXT);
   wxLat        = prefs.getString("wxLat", "51.51");
   wxLon        = prefs.getString("wxLon", "-0.13");
@@ -1076,7 +1134,6 @@ void saveFeatures() {
   prefs.putInt("useHa", useHa ? 1 : 0); prefs.putString("fdGOff", feedGroupsOff); prefs.putString("fdIOff", feedItemsOff);
   prefs.putString("fdSeen", feedSeen); prefs.putInt("fdLearn", feedLearn);
   prefs.putBool("imono", infoColours == 2); prefs.putInt("icol", infoColours); prefs.putBool("nfollow", noteFollow);
-  prefs.putInt("ievery", infoEveryMin); prefs.putInt("isecs", infoSecs);
   prefs.putInt("wmFont", wmSetFont); prefs.putInt("wmSize", wmSetSize); prefs.putInt("wmCol", wmSetCol);
   prefs.putInt("wmHoldN", wmHoldN); prefs.putInt("wmHoldU", wmHoldUnit);
   prefs.putInt("wmAs", wmSetAs); prefs.putInt("vbStrat", vbSetStrat); prefs.putInt("vbCol", vbSetCol);
@@ -1300,10 +1357,12 @@ template <class F> void parseRss(F readByte, std::vector<String>& out, size_t ma
   }
 }
 
+void drawPlaying(); extern int playMode;
 void showCurrent() {
   if (timerAlarmOn()) drawAlarm();
   else if (overlayActive() && !popupActive()) drawTimer();
   else if (noteMode) drawNote();
+  else if (playMode) drawPlaying();
   else if (infoShowing()) drawInfo();
   else { lastClockDraw = millis(); drawClock(); }
 }
@@ -1573,6 +1632,8 @@ void serviceWaiting() {            // show the messages whose time has come (the
   else showWebMessage(m.text, m.font, m.size, m.col, m.holdS);
 }
 
+bool servicePlaying(); void serviceOrder(); bool serviceInfo(); void drawPlaying();
+extern int playMode;
 void serviceDisplay() {
   if (testActive) { if ((long)(millis() - testUntil) < 0) return; testActive = false; showCurrent(); }
   serviceTimer();
@@ -1590,13 +1651,9 @@ void serviceDisplay() {
     return;
   }
   if (noteMode) { if (wmOn) serviceWebMsg(); else { serviceReveal(); serviceFlips(); } return; }
+  if (servicePlaying()) return;       // "Show what's playing" keeps the panel until it is over
   if (serviceInfo()) return;
-  if (millis() - lastClockDraw >= 500) { lastClockDraw = millis(); drawClock(); }
-  if (animEveryMin > 0 && sdOk && enabledAnims.size() && !screenDark() &&
-      millis() - lastRandomAnim >= (unsigned long)animEveryMin * 60000UL) {
-    lastRandomAnim = millis();
-    startAnimation(enabledAnims[esp_random() % enabledAnims.size()]);
-  }
+  serviceOrder();                     // the Display order
 }
 
 // ---------------- text on the 3 x 15 tiles ----------------
@@ -1764,6 +1821,10 @@ int infoPage = -1;              // page on screen, -1 = none
 int infoNext = 0;               // next page in the rotation
 int infoQueue = 0;              // pages still to show after a "show now" request
 unsigned long infoStart = 0, lastInfoEnd = 0, lastInfoDraw = 0;
+unsigned long infoPageMs = 10000;  // how long one screen of a feed stays up: ten seconds when asked for, a share of the step in the Display order
+unsigned long infoBegan = 0;       // when this page came up (the news restarts infoStart for every headline)
+bool infoOrdered = false;          // the page on screen belongs to a step of the Display order
+char feedOnly = 0;                 // 'm' or 'h' while a step shows the readings of one source only, 0 = both
 int newsIdx = 0, newsShown = 0;
 
 // ---------------- data feed (shared-contract.md v0.3, section 3) ----------------
@@ -1787,6 +1848,8 @@ const unsigned FEED_MAX_BYTES = 300;
 const char* FEED_STATUS_TOPIC = "mintyserver/status";
 // (struct FeedPiece is near the top of the file, with the other types the Arduino builder must see first)
 std::vector<FeedPiece> feedPieces;       // kept in display order
+Spot spot[2];                            // what's playing: [0] from Mintyserver, [1] from Home Assistant
+void spotTake(const String& id, JsonDocument& d, char src); void spotForget(char src);
 int feedServer = -1;                     // -1 never said, 1 online, 0 offline
 unsigned feedIgnored = 0;
 String feedActive;                       // the prefix subscribed to now ("" = none)
@@ -1824,11 +1887,11 @@ bool feedStale(const FeedPiece& p) {
   if (p.ts <= 0 || p.staleAfter <= 0 || !timeValid()) return false;
   return (double)time(nullptr) - p.ts > p.staleAfter;
 }
-void feedClear() { feedPieces.clear(); feedServer = -1; }
+void feedClear() { feedPieces.clear(); feedServer = -1; spotForget('m'); spotForget('h'); }
 void feedRemove(const String& id, char src = 'm') {
   for (size_t i = 0; i < feedPieces.size(); i++) if (feedPieces[i].id == id && feedPieces[i].src == src) { feedPieces.erase(feedPieces.begin() + i); return; }
 }
-void feedClearSrc(char src) { for (size_t i = feedPieces.size(); i-- > 0;) if (feedPieces[i].src == src) feedPieces.erase(feedPieces.begin() + i); }
+void feedClearSrc(char src) { spotForget(src); for (size_t i = feedPieces.size(); i-- > 0;) if (feedPieces[i].src == src) feedPieces.erase(feedPieces.begin() + i); }
 // Readings are switched on and off together by the first part of their name: lexus.battery -> "m:lexus"
 String feedItemKey(const FeedPiece& p) { return String(p.src) + ":" + p.id; }
 String feedGroupKey(const FeedPiece& p) {
@@ -1865,12 +1928,16 @@ bool feedRoomFor(char kind, const String& key) {
 }
 // The n-th reading the panel shows (only the ones switched on), or nullptr
 const FeedPiece* feedShownAt(int n) { if (n >= FEED_SHOWN_MAX) return nullptr; for (auto& p : feedPieces) if (feedIsOn(p) && n-- == 0) return &p; return nullptr; }
+// The same for the panel, where a step of the Display order may show one source only (feedOnly)
+int feedDrawCount() { int n = 0, all = 0; for (auto& p : feedPieces) if (feedIsOn(p)) { if (all++ >= FEED_SHOWN_MAX) break; if (!feedOnly || p.src == feedOnly) n++; } return n; }
+const FeedPiece* feedDrawAt(int n) { int all = 0; for (auto& p : feedPieces) if (feedIsOn(p)) { if (all++ >= FEED_SHOWN_MAX) break; if ((!feedOnly || p.src == feedOnly) && n-- == 0) return &p; } return nullptr; }
 void feedUpdate(const String& id, const uint8_t* payload, unsigned len, char src = 'm') {
   bool blank = true; for (unsigned i = 0; i < len; i++) if (payload[i] > ' ') { blank = false; break; }
-  if (blank) { feedRemove(id, src); return; }
+  if (blank) { if (id == "spotify.playing") spotForget(src); feedRemove(id, src); return; }
   if (len > FEED_MAX_BYTES) { feedIgnored++; return; }
   JsonDocument d;
   if (deserializeJson(d, payload, len) || !d.is<JsonObject>()) { feedIgnored++; return; }
+  if (id.startsWith("spotify.")) spotTake(id, d, src);      // Show what's playing uses these whether or not they are switched on as readings
   bool known = false; for (auto& q : feedPieces) if (q.id == id && q.src == src) known = true;
   FeedPiece p;
   p.id = id; p.src = src;
@@ -1942,7 +2009,7 @@ bool feedMessage(const String& topic, const uint8_t* payload, unsigned len) {
   return true;
 }
 const int FEED_ROWS = 3, FEED_PITCH = 11, FEED_COLS = 21;
-int feedPages() { return max(1, (feedShownCount() + FEED_ROWS - 1) / FEED_ROWS); }
+int feedPages() { return max(1, (feedDrawCount() + FEED_ROWS - 1) / FEED_ROWS); }
 // Canvas values on this page: 1 name, 2 reading with no level, 3 ok, 4 warn, 5 alert;
 // +8 = stale (dimmer), +16 = the unfilled part of a bar.
 void feedColour(uint8_t v, uint8_t& r, uint8_t& g) {
@@ -1962,14 +2029,14 @@ void feedColour(uint8_t v, uint8_t& r, uint8_t& g) {
 void drawFeed() {
   canvas.fillScreen(0);
   int pages = feedPages();
-  int page = min(pages - 1, (int)((millis() - infoStart) / ((unsigned long)infoSecs * 1000UL)));
-  int first = page * FEED_ROWS, n = min(FEED_ROWS, feedShownCount() - first);
+  int page = min(pages - 1, (int)((millis() - infoStart) / max(1UL, infoPageMs)));
+  int first = page * FEED_ROWS, n = min(FEED_ROWS, feedDrawCount() - first);
   if (n > 0) {
-    int lastH = feedShownAt(first + n - 1)->bar >= 0 ? 10 : 7;
+    int lastH = feedDrawAt(first + n - 1)->bar >= 0 ? 10 : 7;
     int top = max(0, (H - (FEED_PITCH * (n - 1) + lastH)) / 2);
     canvas.setTextSize(1);
     for (int i = 0; i < n; i++) {
-      const FeedPiece& p = *feedShownAt(first + i);
+      const FeedPiece& p = *feedDrawAt(first + i);
       int y = top + i * FEED_PITCH;
       uint8_t dimmer = feedStale(p) ? 8 : 0;
       uint8_t col = (p.level ? 2 + p.level : 2) | dimmer;
@@ -2010,7 +2077,7 @@ bool infoAvailable(int p) {
     case IP_FOOT:      return featFootball && footy.ok;
     case IP_TRAINS:    return featTrains && trainsOk;
     case IP_COUNTDOWN: return featCountdown && countdownDays() >= 0;
-    case IP_FEED:      return feedShownCount() > 0;
+    case IP_FEED:      return feedDrawCount() > 0;
   }
   return false;
 }
@@ -2096,10 +2163,11 @@ void drawInfo() {
   cornerOff();
 }
 bool startNextInfo() {        // picks the next available page; false if none
+  infoOrdered = false; feedOnly = 0; infoPageMs = 10000;
   for (int i = 0; i < IP_N; i++) {
     int p = (infoNext + i) % IP_N;
     if (infoAvailable(p)) {
-      infoPage = p; infoNext = (p + 1) % IP_N; infoStart = millis(); newsShown = 0;
+      infoPage = p; infoNext = (p + 1) % IP_N; infoStart = infoBegan = millis(); newsShown = 0;
       drawInfo(); return true;
     }
   }
@@ -2112,35 +2180,192 @@ void showInfoNow() {          // web page / Home Assistant: run through every av
   stopAnimation(); infoQueue = n - 1; infoNext = 0;
   startNextInfo();
 }
-void endInfo() { infoPage = -1; lastInfoEnd = millis(); infoQueue = 0; }
-// Called from serviceDisplay while the clock would be showing. true = an info page is on screen.
+void endInfo() { infoPage = -1; lastInfoEnd = millis(); infoQueue = 0; infoOrdered = false; feedOnly = 0; }
+// Called from serviceDisplay. true = a feed page is on screen.
 bool serviceInfo() {
-  if (infoPage >= 0) {
-    if (!infoAvailable(infoPage)) { endInfo(); return false; }
-    bool done = infoPage == IP_NEWS ? (newsShown >= (infoQueue ? 1 : 2) || millis() - infoStart > 60000UL && newsShown > 0)
-                : infoPage == IP_FEED ? millis() - infoStart >= (unsigned long)infoSecs * 1000UL * feedPages()   // every page of pieces gets its turn
-                                    : millis() - infoStart >= (unsigned long)infoSecs * 1000UL;
-    if (done) {
-      if (infoQueue > 0) { infoQueue--; if (startNextInfo()) return true; }
-      endInfo(); return false;
-    }
-    if (infoPage == IP_NEWS ? millis() - lastInfoDraw >= 30 : millis() - lastInfoDraw >= 1000) drawInfo();
+  if (infoPage < 0) return false;
+  if (!infoAvailable(infoPage)) { endInfo(); return false; }
+  bool done = infoPage == IP_FEED ? millis() - infoStart >= infoPageMs * feedPages()                  // every page of readings gets its turn
+              : infoOrdered ? millis() - infoBegan >= infoPageMs
+              : infoPage == IP_NEWS ? (newsShown >= (infoQueue ? 1 : 2) || millis() - infoStart > 60000UL && newsShown > 0)
+                                    : millis() - infoStart >= infoPageMs;
+  if (done) {
+    if (!infoOrdered && infoQueue > 0) { infoQueue--; if (startNextInfo()) return true; }
+    endInfo(); return false;
+  }
+  if (infoPage == IP_NEWS ? millis() - lastInfoDraw >= 30 : millis() - lastInfoDraw >= 1000) drawInfo();
+  return true;
+}
+
+// ---------------- the Display order (2.7.0) ----------------
+// The steps the owner listed, one after another, round and round. Inside an Animations step
+// animations follow each other until the step's time is up, and the one playing then is allowed to
+// finish. A feeds step shares its time equally between its screens. A step with nothing to show
+// (switched off, no card, no readings) is passed over. A message, a test or "Show what's playing"
+// interrupts; the order carries on afterwards.
+int ordIdx = -1; char ordNow = 0; unsigned long ordStart = 0, ordMs = 0, ordTried = 0;
+int ordPages[IP_N]; int ordPageN = 0, ordPageI = 0; unsigned long ordPageMs = 0; char ordSrc = 0;
+void orderChanged() { ordIdx = -1; ordNow = 0; ordPageN = ordPageI = 0; ordTried = 0; if (infoOrdered) endInfo(); }
+bool ordStartAnim() {
+  if (animEveryMin <= 0 || !sdOk || !enabledAnims.size() || screenDark()) return false;
+  return startAnimation(enabledAnims[esp_random() % enabledAnims.size()]);
+}
+bool ordStartPage() {         // the next screen of a feeds step; false when there are no more
+  while (ordPageI < ordPageN) {
+    int p = ordPages[ordPageI++];
+    feedOnly = ordSrc;
+    if (!infoAvailable(p)) { feedOnly = 0; continue; }
+    infoPage = p; infoStart = infoBegan = millis(); newsShown = 0; infoQueue = 0; infoOrdered = true;
+    infoPageMs = p == IP_FEED ? max(1000UL, ordMs / (unsigned long)feedPages()) : ordPageMs;
+    drawInfo();
     return true;
   }
-  if (infoEveryMin > 0 && millis() - lastInfoEnd >= (unsigned long)infoEveryMin * 60000UL) {
-    lastInfoEnd = millis();
-    int n = 0; for (int p = 0; p < IP_N; p++) if (infoAvailable(p)) n++;      // every switched-on feed, one after another
-    if (!n) return false;
-    infoQueue = n - 1; infoNext = 0;
-    return startNextInfo();
-  }
   return false;
+}
+bool ordBegin(int i) {
+  char k = ordKind[i];
+  ordMs = (unsigned long)ordSecs[i] * 1000UL; ordStart = millis(); ordPageN = ordPageI = 0; ordSrc = 0;
+  if (k == 'c') { if (!clockOn) return false; lastClockDraw = millis(); drawClock(); }
+  else if (k == 'a') { if (!ordStartAnim()) return false; }
+  else if (k == 'b') {
+    for (int p = 0; p < IP_FEED; p++) if (infoAvailable(p)) ordPages[ordPageN++] = p;
+    if (!ordPageN) return false;
+    ordPageMs = max(1000UL, ordMs / (unsigned long)ordPageN);
+    if (!ordStartPage()) return false;
+  } else {
+    if (!feedSourceOn(k)) return false;
+    ordSrc = k; ordPages[0] = IP_FEED; ordPageN = 1;
+    if (!ordStartPage()) return false;
+  }
+  ordNow = k;
+  return true;
+}
+void serviceOrder() {
+  unsigned long now = millis();
+  if (ordNow == 'c' && clockOn && now - ordStart < ordMs) { if (now - lastClockDraw >= 500) { lastClockDraw = now; drawClock(); } return; }
+  if (ordNow == 'a' && now - ordStart < ordMs && ordStartAnim()) return;          // time left: another animation
+  if ((ordNow == 'b' || ordNow == 'm' || ordNow == 'h') && ordStartPage()) return;
+  if (!ordNow && ordTried && now - ordTried < 500) {                              // nothing could show a moment ago: the clock, or a dark panel
+    if (now - lastClockDraw >= 500) { lastClockDraw = now; drawClock(); }
+    return;
+  }
+  ordNow = 0;
+  for (int i = 0; i < ordN; i++) { ordIdx = (ordIdx + 1) % ordN; if (ordBegin(ordIdx)) { ordTried = 0; return; } }
+  ordTried = now ? now : 1;
+  if (now - lastClockDraw >= 500) { lastClockDraw = now; drawClock(); }
+}
+
+// ---------------- Show what's playing (2.7.0) ----------------
+// The track playing on Spotify, from the five "spotify" pieces of the data feed (shared-contract.md
+// v0.9): spotify.track, .artist, .playing, .progress and .art. Mintyserver sends them; a Home Assistant
+// automation can send the same five. The board uses them whether or not they are switched on as
+// readings, and only listens. This board has no picture: spotify.art is not used.
+const char* const PLAY_NAMES[5] = {"Until the music stops", "30 minutes", "1 hour", "2 hours", "Until I stop it"};
+const unsigned long PLAY_QUIET_MS = 120000UL;   // "Until the music stops": this long with nothing playing
+int playMode = 0;             // 0 off, 1 until the music stops, 2 for a set time, 3 until the owner stops it
+unsigned long playUntil = 0, playQuietAt = 0, lastPlayDraw = 0, playT0 = 0; bool playQuiet = false, playScroll = false;
+int spotSrc() { if (featFeed && spot[0].have) return 0; if (useHa && spot[1].have) return 1; return -1; }   // Mintyserver first, then Home Assistant
+bool spotAvailable() { return spotSrc() >= 0; }
+bool spotStale(const Spot& s) { return s.stale > 0 && s.ts > 0 && timeValid() && (double)time(nullptr) - s.ts > s.stale; }
+bool spotPlaying() { int i = spotSrc(); return i >= 0 && spot[i].playing && !spotStale(spot[i]); }
+// Where the track has got to, in seconds: the board counts forward itself, never past the end. -1 = not known
+double spotPos(const Spot& s) {
+  if (s.pos < 0 || s.len <= 0) return -1;
+  double p = s.pos;
+  if (s.playing && !spotStale(s)) p += timeValid() && s.pts > 0 ? (double)time(nullptr) - s.pts : (millis() - s.pat) / 1000.0;
+  return p < 0 ? 0 : p > s.len ? s.len : p;
+}
+String spotClock(double secs) { int v = secs < 0 ? 0 : (int)secs; char b[12]; snprintf(b, sizeof(b), "%d:%02d", v / 60, v % 60); return b; }
+void spotTake(const String& id, JsonDocument& d, char src) {
+  Spot& s = spot[src == 'h' ? 1 : 0];
+  String n = id.substring(8); double v;
+  String text = feedClean(d["text"].is<const char*>() ? d["text"].as<const char*>() : "", 60);
+  if (text == "--") text = "";
+  if (n == "track") s.track = text;
+  else if (n == "artist") s.artist = text;
+  else if (n == "playing") {
+    s.have = true; s.playing = feedNumber(d["value"], v) && v == 1; s.paused = !s.playing && text == "PAUSED";
+    s.ts = feedNumber(d["ts"], v) ? v : 0; s.stale = feedNumber(d["stale_after_s"], v) && v > 0 ? v : 0;
+  } else if (n == "progress") {
+    s.pos = feedNumber(d["value"], v) ? v : -1; s.len = feedNumber(d["max"], v) ? v : 0; s.pts = feedNumber(d["ts"], v) ? v : 0; s.pat = millis();
+  }
+}
+void spotForget(char src) { spot[src == 'h' ? 1 : 0] = Spot(); }
+void playLine(const String& t, int y, uint8_t col) {         // one line of text; a long one moves along after two seconds
+  int w = (int)t.length() * 6;
+  canvas.setTextColor(col);
+  if (w <= W) { canvas.setCursor(0, y); canvas.print(t); return; }
+  playScroll = true;
+  long el = (long)(millis() - playT0) - 2000;
+  int span = w + 30, off = el <= 0 ? 0 : (int)((el * 30 / 1000) % span);
+  canvas.setCursor(-off, y); canvas.print(t);
+  if (span - off < W) { canvas.setCursor(span - off, y); canvas.print(t); }
+}
+void drawPlaying() {
+  lastPlayDraw = millis(); playScroll = false;
+  canvas.fillScreen(0); canvas.setTextSize(1); canvas.setTextWrap(false);
+  int i = spotSrc();
+  if (i < 0 || (!spot[i].track.length() && !spot[i].artist.length())) {
+    canvas.setTextColor(1); canvas.setCursor((W - 15 * 6) / 2, 12); canvas.print("NOTHING PLAYING");
+  } else {
+    const Spot& s = spot[i];
+    bool live = s.playing && !spotStale(s);
+    playLine(s.track, 1, 2);
+    playLine(s.artist, 11, 1);
+    double pos = spotPos(s);
+    if (pos >= 0) {                                             // the bar along the bottom, the song's length at its right
+      String len = spotClock(s.len);
+      int tw = (int)len.length() * 6 - 1, bw = W - tw - 4;
+      int full = (int)(pos * bw / s.len + 0.5);
+      uint8_t col = live ? 3 : (3 | 8);
+      canvas.fillRect(0, 26, bw, 3, col | 16);
+      if (full > 0) canvas.fillRect(0, 26, full, 3, col);
+      canvas.setTextColor(1); canvas.setCursor(W - tw, 24); canvas.print(len);
+    } else if (!live) {
+      canvas.setTextColor(1 | 8); canvas.setCursor(0, 24); canvas.print(s.paused ? "PAUSED" : "STOPPED");
+    }
+  }
+  uint8_t* buf = canvas.getBuffer();
+  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { uint8_t r, g; feedColour(buf[y * W + x], r, g); putPixel(x, y, r, g); }
+  dma->flipDMABuffer();
+}
+// how: 0 until the music stops, 1 30 minutes, 2 1 hour, 3 2 hours, 4 until I stop it
+bool showPlaying(int how) {
+  if (!spotAvailable()) return false;
+  how = constrain(how, 0, 4);
+  playMode = how == 0 ? 1 : how == 4 ? 3 : 2;
+  playUntil = millis() + (how == 1 ? 30UL : how == 2 ? 60UL : 120UL) * 60000UL;
+  playQuiet = false; playT0 = millis();
+  if (infoShowing()) endInfo();
+  stopAnimation(); wakeScreen();
+  if (!noteMode && !testActive) drawPlaying();
+  mqttStateChanged();
+  return true;
+}
+void stopPlaying() {
+  if (!playMode) return;
+  playMode = 0; lastClockDraw = 0;
+  if (!noteMode && !player.active && !testActive) showCurrent();
+  mqttStateChanged();
+}
+bool servicePlaying() {       // true while what's playing owns the panel
+  if (!playMode) return false;
+  bool over = !spotAvailable();
+  if (playMode == 2 && (long)(millis() - playUntil) >= 0) over = true;
+  if (playMode == 1) {
+    if (spotPlaying()) playQuiet = false;
+    else if (!playQuiet) { playQuiet = true; playQuietAt = millis(); }
+    else if (millis() - playQuietAt >= PLAY_QUIET_MS) over = true;               // a pause does not end it, two minutes of nothing does
+  }
+  if (over) { playMode = 0; lastClockDraw = 0; mqttStateChanged(); return false; }
+  if (millis() - lastPlayDraw >= (playScroll ? 50UL : 500UL)) drawPlaying();
+  return true;
 }
 
 // ---------------- Home Assistant (MQTT discovery) ----------------
 WiFiClient mqttNet;
 PubSubClient mqtt(mqttNet);
-String devId, mqBase;
+String devId, mqBase, mqOldBase;   // 2.7.0: topics start turbodmd/<id>; the old runboard/<id> ones are still listened to
 unsigned long mqttRetryAt = 0, mqttStateAt = 0; bool mqttDirty = true;
 bool mqttReconnect = false;   // set when the data feed is switched or its topic changes: subscribe again
 void mqttStateChanged() { mqttDirty = true; }
@@ -2176,7 +2401,7 @@ String stateJson() {
   JsonDocument d;
   d["brightness"] = brightness;
   d["colour"] = COLOUR_NAMES[constrain(colourMode, 0, 2)];
-  d["display"] = infoPage >= 0 ? "Feeds" : noteMode ? "Last message" : "Clock";
+  d["display"] = noteMode ? "Last message" : infoPage >= 0 ? "Feeds" : "Clock";
   d["showing"] = showingText();
   d["timer"] = timer.running ? fmtClock((timerLeftMs() + 999) / 1000) : String("off");
   d["message"] = boardText();
@@ -2185,7 +2410,7 @@ String stateJson() {
 }
 void haConfig(const char* comp, const String& obj, const String& extra) {
   String topic = String("homeassistant/") + comp + "/" + devId + "/" + obj + "/config";
-  String p = "{\"~\":\"" + mqBase + "\",\"uniq_id\":\"" + devId + "_" + obj + "\",\"obj_id\":\"runboard_" + obj + "\","
+  String p = "{\"~\":\"" + mqBase + "\",\"uniq_id\":\"" + devId + "_" + obj + "\",\"obj_id\":\"turbodmd_" + obj + "\","
              "\"avty_t\":\"~/status\",\"dev\":{\"ids\":[\"" + devId + "\"],\"name\":\"" PRODUCT_NAME "\",\"mf\":\"Mintysoft\","
              "\"mdl\":\"TurboDMD (ESP32, red/green)\",\"sw\":\"" FW_VERSION "\",\"cu\":\"http://" + WiFi.localIP().toString() + "/\"}," + extra + "}";
   mqtt.publish(topic.c_str(), p.c_str(), true);
@@ -2215,6 +2440,7 @@ void mqttDiscovery() {
 void handleCommand(const String& what, const String& value);
 void mqttCallback(char* topic, byte* payload, unsigned int len) {
   String t = topic;
+  if (t.startsWith(mqOldBase + "/")) t = mqBase + t.substring(mqOldBase.length());    // an automation written before 2.7.0
   if (!t.startsWith(mqBase + "/")) {                       // not the remote control: a data feed piece?
     if (feedMessage(t, payload, len)) { mqttStateChanged(); if (infoPage == IP_FEED) { if (infoAvailable(IP_FEED)) drawFeed(); } }
     return;
@@ -2258,10 +2484,13 @@ void serviceMqtt() {
     lastFail = 999; logEvent("Home Assistant: connected to " + mqHost);
     mqtt.subscribe((mqBase + "/+/set").c_str());
     mqtt.subscribe((mqBase + "/feature/+/set").c_str());
+    mqtt.subscribe((mqOldBase + "/+/set").c_str());
+    mqtt.subscribe((mqOldBase + "/feature/+/set").c_str());
+    for (const char* gone : {"/status", "/capabilities", "/state"}) mqtt.publish((mqOldBase + gone).c_str(), "", true);   // nothing is left behind under the old name
     feedClear();                                           // the broker sends every retained piece again
     feedActive = featFeed ? feedCleanPrefix(feedPrefix) : String("");
     if (feedActive.length()) { mqtt.subscribe((feedActive + "/+").c_str()); mqtt.subscribe(FEED_STATUS_TOPIC); }
-    if (useHa) mqtt.subscribe((mqBase + "/feed/+").c_str());
+    if (useHa) { mqtt.subscribe((mqBase + "/feed/+").c_str()); mqtt.subscribe((mqOldBase + "/feed/+").c_str()); }
     mqtt.publish((mqBase + "/capabilities").c_str(), capabilitiesJson().c_str(), true);
     mqttDiscovery();
     mqtt.publish(will.c_str(), "online", true);
@@ -2465,6 +2694,7 @@ struct Sha256 {
     return String(o);
   }
 };
+bool updUrgent = false; String updCheckin;
 bool parseManifest(JsonDocument& d) {
   updRefused = "";
   if (!d["version"].is<const char*>() || !d["bin"].is<const char*>()) return false;
@@ -2478,6 +2708,8 @@ bool parseManifest(JsonDocument& d) {
   updLatest = d["version"].as<const char*>(); updBin = d["bin"].as<const char*>();
   updNotes = d["notes"] | ""; updMd5 = d["md5"] | ""; updSha = d["sha256"] | ""; updDate = d["date"] | "";
   updAutoAfter = d["auto_install_after"] | "";   // missing or null = never install by itself (release on hold)
+  updUrgent = d["urgent"].is<bool>() && d["urgent"].as<bool>();     // 2.7.0: install it as soon as it is seen
+  updCheckin = d["checkin"] | "";                                   // where the daily check-in goes ("" = nowhere)
   previousReleases.clear();
   for (JsonVariant p : d["previous"].as<JsonArray>()) {
     OldRelease r; r.version = p["version"] | ""; r.bin = p["bin"] | ""; r.md5 = p["md5"] | ""; r.sha = p["sha256"] | "";
@@ -2573,9 +2805,39 @@ bool autoUpdateDue() {
   if (t.tm_hour < 3 || t.tm_hour >= 5) return false;                     // only between 3 and 5 am
   return !timer.running && !player.active && !testActive && !installPending;
 }
-void serviceUpdateCheck() {   // every 6 hours: note a waiting update, install it automatically once it is old enough
+// An "urgent" release (release-notes/urgent.txt) is installed as soon as it is seen: at any hour,
+// whatever the automatic-update choice, and even if this version was reverted from before. It is
+// forced once only: a Revert afterwards sticks. A version on hold is never marked urgent.
+bool urgentDue() {
+  if (!updAvail || !updUrgent || !updBin.length() || updLatest == urgentDone) return false;
+  return !installPending && !otaPending && !testActive;
+}
+// Once a day: this board's ID, product and version, sent to the address the update feed gives.
+// Nothing else is sent, and a failure changes nothing.
+String boardId();
+bool checkIn() {
+  if (!updCheckin.startsWith("https://") || !wifiUp()) return false;
+  HTTPClient http; WiFiClientSecure tls;
+  tls.setInsecure();
+  http.setTimeout(8000);
+  if (!http.begin(tls, updCheckin)) return false;
+  http.setUserAgent(PRODUCT_NAME "/" FW_VERSION);
+  http.addHeader("Content-Type", "application/json");
+  int code = http.POST("{\"id\":\"" + boardId() + "\",\"product\":\"" PRODUCT "\",\"version\":\"" FW_VERSION "\"}");
+  http.end();
+  return code >= 200 && code < 300;
+}
+unsigned long nextCheckin = 90000;
+void serviceUpdateCheck() {   // every hour: note a waiting update, install it once it is old enough, or at once if it is urgent
   if (!updateUrl.length() || !wifiUp() || liveBusyScreen()) return;
-  if ((long)(millis() - nextUpdCheck) >= 0) { nextUpdCheck = millis() + 6UL * 3600UL * 1000UL; checkForUpdate(); }
+  if ((long)(millis() - nextUpdCheck) >= 0) { nextUpdCheck = millis() + 3600UL * 1000UL; checkForUpdate(); }
+  if (updLatest.length() && (long)(millis() - nextCheckin) >= 0) { nextCheckin = millis() + 24UL * 3600UL * 1000UL; checkIn(); }
+  if (urgentDue()) {
+    urgentDone = updLatest; prefs.begin("runboard", false); prefs.putString("urgDone", urgentDone); prefs.end();
+    logEvent("Urgent update to v" + updLatest);
+    if (installUpdate()) { delay(500); ESP.restart(); }
+    return;
+  }
   static unsigned long lastTry = 0;
   if (autoUpdateDue() && (lastTry == 0 || millis() - lastTry > 3600000UL)) {
     lastTry = millis();
@@ -3280,6 +3542,7 @@ String timeSelect(const char* name, int cur) {       // every half hour of the d
   for (int m = 0; m < 1440; m += 30) h += "<option" + String(m == cur / 30 * 30 ? " selected>" : ">") + fmtHHMM(m) + "</option>";
   return h + "</select>";
 }
+extern const char* const IC_LIST; extern const char* const IC_BIN; extern const char* const IC_CHIP;
 String clockSummary() {
   if (!clockOn) return "Off";
   return String(CLOCK_FONT_NAME[clockFont]) + " " + String(clockNearestSize(clockFont, clockSize)) + " &middot; " + CLOCK_COL_NAME[clockCol] + " &middot; " + (clock24 ? "24h" : "12h");
@@ -3296,37 +3559,15 @@ void handleDisplayPage() {
   h += "</select></div>";
   h += navRow(IC_MOON, "Dark period", darkOn ? fmtHHMM(darkFrom) + " to " + fmtHHMM(darkTo) : String("Off"), "/display/dark", "");     // 2.6.0: its own page
   h += navRow(IC_CLOCK, "Clock", clockSummary(), "/display/clock", "");
-  h += "<fieldset><legend>What plays</legend>" + num("animevery", animEveryMin, "A random animation every", 0, 1440) + " minutes <small>(0 = off)</small><br>" +
-       num("animspeed", animSpeedPct, "Speed %", 10, 1000) +
-       "<p><small>The animations come from the card: see the <a href=/files>Files</a> page.</small></p></fieldset>";
-  h += "<fieldset><legend>Panel (HUB08 red/green): saving a change to the timing restarts the board</legend>" +
-       chk("invert", invertData, "Invert data (tick if the background lights up)") + "<br>" + chk("swap", swapPanels, "Swap left and right panels") + "<br>"
-       "<label>Clock speed <select name=clkmhz>" + mhzOpt(8) + mhzOpt(10) + mhzOpt(16) + mhzOpt(20) + "</select></label> <small>(lower is steadier)</small><br>" +
-       chk("clkphase", clkPhase, "Clock phase: data on the falling edge (normal)") + "<br>"
-       "<label>Latch blanking <select name=latblank>" + blankOpts() + "</select></label> <small>(higher = fewer stray dots, slightly dimmer)</small></fieldset>"
-       "<div class=dsave><button class=send>Save</button></div></form>";
+  h += navRow(IC_LIST, "Display order", ordSummary(), "/display/order", "");                // 2.7.0: what shows, for how long, and what next
+  h += "<div class=dsave><button class=send>Save</button></div></form>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleDisplaySave() {
   if (!adminOk()) return;
   if (server.hasArg("bright")) brightness = pctToBrightness((int)server.arg("bright").toInt());
-  // (the colours, the clock, the dark period and the Vestaboard choices are not on this page, so nothing of them is saved from it)
-  animEveryMin = constrain((int)server.arg("animevery").toInt(), 0, 1440);
-  animSpeedPct = constrain((int)server.arg("animspeed").toInt(), 10, 1000);
-  invertData   = server.hasArg("invert");
-  swapPanels   = server.hasArg("swap");
-  int  newMHz   = server.arg("clkmhz").toInt();
-  if (newMHz != 8 && newMHz != 10 && newMHz != 16 && newMHz != 20) newMHz = clkMHz;
-  bool newPhase = server.hasArg("clkphase");
-  int  newBlank = server.hasArg("latblank") ? constrain((int)server.arg("latblank").toInt(), 1, 8) : latBlank;
-  bool timingChanged = newMHz != clkMHz || newPhase != clkPhase || newBlank != latBlank;
-  clkMHz = newMHz; clkPhase = newPhase; latBlank = newBlank;
-  saveSettings();        // before the restart below: 1.2.4 lost changes saved together with a timing change
-  if (timingChanged) {   // the panel driver only takes these at start-up
-    sendMsg("Restarting", "<p>Saved. Restarting with the new panel timing. This page goes back in 15 seconds.</p>", 15, "/display");
-    restartPending = true; restartAt = millis() + 1000;
-    return;
-  }
+  // (the clock, the dark period, the Display order and the panel hardware have pages of their own)
+  saveSettings();
   applyBrightness(true);
   if (!player.active && !testActive) showCurrent();
   mqttStateChanged();
@@ -3343,7 +3584,6 @@ void handleDisplaySave() {
 //   /feeds/set?f=0..4         one feed's settings (Save at the bottom left, then back)
 //   /feeds/source?src=m|h     readings sent by Mintyserver / Home Assistant, by group
 //   /feeds/readings?src=&g=   the single readings of one group
-//   /feeds/schedule           how often and how long
 //   /feeds/setup              colour of the feeds, Always show clock, Clock size
 //   /feeds/connection         the broker (Home Assistant setup / Mintyserver connection)
 //   /mintyserver              private, linked from nowhere: switches the Mintyserver feed on
@@ -3358,6 +3598,9 @@ const char* const IC_NEWS   = "<rect x=3 y=4 width=18 height=16 rx=2 /><path d='
 const char* const IC_BALL   = "<circle cx=12 cy=12 r=9 /><path d='M12 7.5l4 3-1.5 4.5h-5L8 10.5z'/>";
 const char* const IC_TRAIN  = "<rect x=5 y=3 width=14 height=14 rx=3 /><path d='M5 11h14M8 21l2-4M16 21l-2-4M9 14h.01M15 14h.01'/>";
 const char* const IC_CAL    = "<rect x=3 y=5 width=18 height=16 rx=2 /><path d='M3 10h18M8 3v4M16 3v4'/>";
+const char* const IC_LIST   = "<path d='M9 6h11M9 12h11M9 18h11'/><circle cx=4.5 cy=6 r=1.2 /><circle cx=4.5 cy=12 r=1.2 /><circle cx=4.5 cy=18 r=1.2 />";
+const char* const IC_BIN    = "<path d='M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'/>";
+const char* const IC_CHIP   = "<rect x=6 y=6 width=12 height=12 rx=2 /><path d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'/>";
 const char* const IC_DOT    = "<circle cx=12 cy=12 r=3 />";
 // a toothed cog wheel (2.5.0; the first one, a ring with spokes, read as a sun)
 const char* const IC_COG    = "<path d='M9.9 4.9L10 2.2L14 2.2L14.1 4.9L15.5 5.5L17.6 3.7L20.3 6.4L18.5 8.5L19.1 9.9L21.8 10L21.8 14L19.1 14.1L18.5 15.5L20.3 17.6L17.6 20.3L15.5 18.5L14.1 19.1L14 21.8L10 21.8L9.9 19.1L8.5 18.5L6.4 20.3L3.7 17.6L5.5 15.5L4.9 14.1L2.2 14L2.2 10L4.9 9.9L5.5 8.5L3.7 6.4L6.4 3.7L8.5 5.5z'/><circle cx=12 cy=12 r=3 />";
@@ -3496,8 +3739,6 @@ void handleFeeds() {
   h += navRow(IC_GRID, PRODUCT_NAME " built-in feeds", String(on) + " of " + String(BI_N) + " switched on", "/feeds/builtin");
   if (featFeed) h += navRow(IC_SERVER, "Mintyserver feeds", sourceStatus('m'), "/feeds/source?src=m", sourceClass('m'));
   if (useHa) h += navRow(IC_HOME, "Home Assistant feeds", sourceStatus('h'), "/feeds/source?src=h");
-  h += navRow(IC_CLOCK, "Feed display schedule", (infoEveryMin > 0 ? "Every " + String(infoEveryMin) + (infoEveryMin == 1 ? " minute" : " minutes") : String("Only when asked")) +
-              " &middot; " + String(infoSecs) + " seconds each", "/feeds/schedule");
   h += navRow(IC_COG, "Feeds setup", String(infoColours == 1 ? "Mixed colours" : infoColours == 2 ? "Red only" : "Clock colour") + " &middot; " +
               (alwaysClock ? String(clockLarge ? "Large" : "Regular") + " clock always shown" : String("Clock not shown")), "/feeds/setup");
   int cs = connState();
@@ -3647,22 +3888,6 @@ void handleFeedsToggle() {
   else if (k == "mintyserver") { featFeed = !featFeed; mqttReconnect = true; }
   feedsChanged();
   redirectTo(back.c_str());
-}
-void handleFeedsSchedulePage() {
-  if (!adminOk()) return;
-  String h = feedsHead("Feed display schedule", "/feeds", "Feeds") + "<form method=post action=/feeds/schedule class=f>" +
-             fField("Show all the switched-on feeds every &hellip; minutes (0 = only when asked)", "ievery", String(infoEveryMin), "number", "min=0 max=1440 step=1 inputmode=numeric") +
-             fField("Show each feed for &hellip; seconds (a whole number from 3 to 600)", "isecs", String(infoSecs), "number", "min=3 max=600 step=1 inputmode=numeric") +
-             "<p><button class=alt name=a value=now formnovalidate>Show the feeds now</button></p>" + FEEDS_SAVE + "</form>";
-  server.send(200, "text/html", h + feedsFoot());
-}
-void handleFeedsScheduleSave() {
-  if (!adminOk()) return;
-  if (server.arg("a") == "now") { showInfoNow(); redirectTo("/feeds/schedule"); return; }
-  if (server.hasArg("ievery")) infoEveryMin = constrain((int)server.arg("ievery").toInt(), 0, 1440);
-  if (server.hasArg("isecs")) infoSecs = constrain((int)server.arg("isecs").toInt(), 3, 600);
-  feedsChanged();
-  redirectTo("/feeds");
 }
 String fSelect(const String& label, const char* name, const char* const* names, int n, int cur) {
   String h = "<label><span>" + label + "</span><select name=" + name + ">";
@@ -3898,6 +4123,108 @@ void handleClockPreview() {       // the clock with the choices on the page, bef
   sendLevelsBmp(levels.data());
 }
 // ---- Home ----
+// ---- Display order (2.7.0): /display/order ----
+// A list you add to: what shows, for how long, a bin to take a step out, "+ Add another", and at the
+// foot "then it starts again". A drop-down never offers what the step before or after shows. A feed
+// source that is not in use is not listed, and Built-in feeds is greyed out while none is switched on.
+void handleOrderPage() {
+  if (!adminOk()) return;
+  bool anyBuiltin = featWeather || featNews || featFootball || featTrains || featCountdown;
+  bool listed[5] = {true, true, true, featFeed, useHa}, usable[5] = {true, true, anyBuiltin, featFeed, useHa};
+  for (int i = 0; i < ordN; i++) listed[ordKindIndex(ordKind[i])] = true;          // a step already in the list stays visible
+  String h = pageHead("Display order", "/display", true, "", true);
+  h += "<a class=back href=/display>&lsaquo; Display</a><div class=title>Display order</div>"
+       "<form method=post action=/display/order class='f cform oform' id=of>";
+  for (int i = 0; i < ORD_MAX; i++) {
+    char kind = i < ordN ? ordKind[i] : 0; int secs = i < ordN ? ordSecs[i] : ORD_DEFAULT_SECS; String n = String(i + 1);
+    h += "<div class=ostp><span class=n>" + n + "</span><select class=k name=k" + n + " aria-label='Step " + n + " shows'><option value=''></option>";
+    for (int k = 0; k < 5; k++) if (listed[k]) { const char letter[2] = {ORD_KINDS[k], 0};
+      h += String("<option value=") + letter + (kind == ORD_KINDS[k] ? " selected" : "") + (usable[k] ? "" : " data-off=1") + ">" + ORD_NAMES[k] + "</option>"; }
+    h += "</select><select class=t name=t" + n + " aria-label='Step " + n + " time'>";
+    for (int t = 0; t < ORD_SECS_N; t++) h += "<option value=" + String(ORD_SECS[t]) + (ORD_SECS[t] == secs ? " selected>" : ">") + ordSecsName(ORD_SECS[t]) + "</option>";
+    h += "</select><button type=button class=bin title=Remove aria-label='Remove step " + n + "'>" + svgIcon(IC_BIN) + "</button></div>";
+  }
+  h += "<button type=button class=oadd id=oa>+ Add another</button><div class=oagain>&#8635; then it starts again</div>"
+       "<div class=actbar><button class=send>Save</button></div></form>"
+       "<script>(function(){var rows=[].slice.call(document.querySelectorAll('.ostp')),n=" + String(ordN) + ",add=document.getElementById('oa');"
+       "function K(i){return rows[i].querySelector('.k')}function T(i){return rows[i].querySelector('.t')}"
+       "function usable(o){return o.value&&o.dataset.off!='1'}"
+       "function free(){var a=K(n-1).value,b=K(0).value;return [].filter.call(K(0).options,function(o){return usable(o)&&o.value!=a&&o.value!=b})[0]}"
+       "function paint(){rows.forEach(function(r,i){r.hidden=i>=n;if(i>=n)K(i).value='';r.querySelector('.bin').style.visibility=n>1?'':'hidden'});"
+       "for(var i=0;i<n;i++){var k=K(i),p=n>1?K((i+n-1)%n).value:'',x=n>1?K((i+1)%n).value:'';"
+       "[].forEach.call(k.options,function(o){o.hidden=!o.value;o.disabled=o.value!=k.value&&(!usable(o)||o.value==p||o.value==x)})}"
+       "add.hidden=n>=" + String(ORD_MAX) + "||!free()}"
+       "function tidy(){for(var i=n-1;i>=0&&n>1;i--){if(K(i).value==K((i+n-1)%n).value)drop(i)}}"
+       "function drop(i){for(var j=i;j<n-1;j++){K(j).value=K(j+1).value;T(j).value=T(j+1).value}n--;K(n).value=''}"
+       "rows.forEach(function(r,i){r.querySelector('.bin').onclick=function(){if(n>1){drop(i);tidy();paint()}};K(i).onchange=paint});"
+       "add.onclick=function(){var o=free();if(!o||n>=" + String(ORD_MAX) + ")return;K(n).value=o.value;T(n).value='" + String(ORD_DEFAULT_SECS) + "';n++;paint()};paint()})()</script>";
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleOrderSave() {
+  if (!adminOk()) return;
+  String o;
+  for (int i = 1; i <= ORD_MAX; i++) {
+    String kn = "k" + String(i), tn = "t" + String(i);
+    String k = server.arg(kn.c_str());
+    if (k.length() != 1) continue;
+    if (o.length()) o += ",";
+    o += k + String(server.hasArg(tn.c_str()) ? (int)server.arg(tn.c_str()).toInt() : ORD_DEFAULT_SECS);
+  }
+  ordParse(o);
+  saveSettings(); orderChanged();
+  redirectTo("/display");
+}
+// ---- Display panel hardware (2.7.0): /settings/panel. These were the bottom panel of the Display tab. ----
+String panelSelect(const char* label, const char* name, const String& opts) {
+  return String("<label><span>") + label + "</span><select name=" + name + ">" + opts + "</select></label>";
+}
+String twoOpts(bool second, const char* a, const char* b) {
+  return String("<option value=0") + (second ? ">" : " selected>") + a + "</option><option value=1" + (second ? " selected>" : ">") + b + "</option>";
+}
+void handlePanelPage() {
+  if (!adminOk()) return;
+  String h = pageHead("Display panel hardware", "/settings", true, "", true);
+  h += "<a class=back href=/settings>&lsaquo; Settings</a><div class=title>Display panel hardware</div>"
+       "<p class=dnote>Only change these if you have fitted different panels.</p>"
+       "<form method=post action=/settings/panel class='f cform pform'>" +
+       panelSelect("Lit and unlit dots", "invert", twoOpts(invertData, "Normal", "Swapped over")) +
+       panelSelect("Left and right panels", "swap", twoOpts(swapPanels, "Normal", "Swapped over")) +
+       panelSelect("Signal speed", "clkmhz", mhzOpt(8) + mhzOpt(10) + mhzOpt(16) + mhzOpt(20)) +
+       panelSelect("Signal timing", "clkphase", twoOpts(!clkPhase, "Normal", "Early")) +
+       panelSelect("Stray dot guard", "latblank", blankOpts()) +
+       "<div class=actbar><button class=send>Save</button></div></form>";
+  server.send(200, "text/html", h + pageFoot());
+}
+void handlePanelSave() {
+  if (!adminOk()) return;
+  invertData = server.arg("invert") == "1";
+  swapPanels = server.arg("swap") == "1";
+  int  newMHz   = server.arg("clkmhz").toInt();
+  if (newMHz != 8 && newMHz != 10 && newMHz != 16 && newMHz != 20) newMHz = clkMHz;
+  bool newPhase = server.hasArg("clkphase") ? server.arg("clkphase") != "1" : clkPhase;
+  int  newBlank = server.hasArg("latblank") ? constrain((int)server.arg("latblank").toInt(), 1, 8) : latBlank;
+  bool timingChanged = newMHz != clkMHz || newPhase != clkPhase || newBlank != latBlank;
+  clkMHz = newMHz; clkPhase = newPhase; latBlank = newBlank;
+  saveSettings();        // before the restart below: 1.2.4 lost changes saved together with a timing change
+  if (timingChanged) {   // the panel driver only takes these at start-up
+    sendMsg("Restarting", "<p>Saved. Restarting with the new panel settings. This page goes back in 15 seconds.</p>", 15, "/settings/panel");
+    restartPending = true; restartAt = millis() + 1000;
+    return;
+  }
+  if (!player.active && !testActive) showCurrent();
+  redirectTo("/settings");
+}
+// ---- Show what's playing: the Home button and its Stop button ----
+void handlePlaying() {
+  if (!adminOk()) return;
+  if (server.arg("a") == "stop") stopPlaying();
+  else {
+    int how = constrain((int)server.arg("how").toInt(), 0, 4);
+    if (how != playFor) { playFor = how; saveSettings(); }
+    showPlaying(how);
+  }
+  redirectHome();
+}
 String whatSummary() {
   String t = animEveryMin > 0 ? (clockOn ? "Animations, Clock" : "Animations") : clockOn ? "Clock" : "";
   if (featWeather) t += t.length() ? ", Weather" : "Weather";
@@ -3914,6 +4241,12 @@ void handleHome() {
   h += wrapRow(IC_GRID, "What to display", whatSummary(), "/what");
   h += "</div>";
   if (noteMode) h += F("<form method=post action=/mode class=acts><input type=hidden name=m value=dmd><button>Remove message now</button></form>");   // a command, so a button
+  if (playMode) h += F("<form method=post action=/playing class=acts><input type=hidden name=a value=stop><button>Stop showing Spotify</button></form>");
+  else if (spotAvailable()) {      // 2.7.0: only when Mintyserver or Home Assistant sends what is playing
+    h += F("<form method=post action=/playing class=hplay><input type=hidden name=a value=show><select name=how aria-label='For how long'>");
+    for (int i = 0; i < 5; i++) h += "<option value=" + String(i) + (i == playFor ? " selected>" : ">") + PLAY_NAMES[i] + "</option>";
+    h += F("</select><button>Show what's playing</button></form>");
+  }
   server.send(200, "text/html", h + pageFoot());
 }
 // ---- What to display ----
@@ -4127,6 +4460,7 @@ void handleSettingsPage() {
   if (!adminOk()) return;
   String h = oneHead("Settings", "/settings") + "<div class=stack>" +
              wrapRow(IC_SUN, "Splash screen", splashOn ? String(splashSecs) + (splashSecs == 1 ? " second" : " seconds") : String("Off"), "/settings/splash") +
+             wrapRow(IC_CHIP, "Display panel hardware", "128 x 32 &middot; 2 panels", "/settings/panel") +
              wrapRow(IC_GRID, "Tests", "", "/settings/tests") + wrapRow(IC_BOLT, "System", displayPaused ? "Paused" : "", "/settings/system") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
@@ -4472,7 +4806,7 @@ void setup() {
   logEvent("Started v" FW_VERSION ", last restart: " + String(resetReasonText()));
   if (!WiFi.isConnected()) logEvent("Wi-Fi not connected after 20 s");
   { uint8_t mac[6]; WiFi.macAddress(mac); char id[20]; snprintf(id, sizeof(id), "runboard_%02x%02x%02x", mac[3], mac[4], mac[5]);
-    devId = id; mqBase = String("runboard/") + (id + 9); }
+    devId = id; mqBase = String("turbodmd/") + (id + 9); mqOldBase = String("runboard/") + (id + 9); }
   MDNS.begin(hostName.c_str());
   MDNS.addService("http", "tcp", 80);
 
@@ -4519,8 +4853,11 @@ void setup() {
   server.on("/feeds/source", HTTP_GET, handleFeedsSource);
   server.on("/feeds/readings", HTTP_GET, handleFeedsReadings);
   server.on("/feeds/toggle", HTTP_POST, handleFeedsToggle);
-  server.on("/feeds/schedule", HTTP_GET, handleFeedsSchedulePage);
-  server.on("/feeds/schedule", HTTP_POST, handleFeedsScheduleSave);
+  server.on("/display/order", HTTP_GET, handleOrderPage);
+  server.on("/display/order", HTTP_POST, handleOrderSave);
+  server.on("/settings/panel", HTTP_GET, handlePanelPage);
+  server.on("/settings/panel", HTTP_POST, handlePanelSave);
+  server.on("/playing", HTTP_POST, handlePlaying);
   server.on("/feeds/setup", HTTP_GET, handleFeedsSetupPage);
   server.on("/feeds/setup", HTTP_POST, handleFeedsSetupSave);
   server.on("/feeds/connection", HTTP_GET, handleFeedsConnectionPage);

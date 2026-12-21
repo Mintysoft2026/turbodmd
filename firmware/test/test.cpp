@@ -67,28 +67,28 @@ void v12tests() {
   { time_t n = time(nullptr) + 3 * 86400; struct tm t; localtime_r(&n, &t); char b[12]; strftime(b, sizeof(b), "%Y-%m-%d", &t); cdDate = b; }
   CHECK(countdownDays() == 3); cdDate = "2001-01-01"; CHECK(countdownDays() == -1); cdDate = "2099-12-25"; CHECK(countdownDays() > 0);
   // rotation: every page once via "show now", each on screen
-  infoSecs = 5;
+  ordParse("c45"); orderChanged();
   showInfoNow(); CHECK(infoPage == IP_WEATHER); tick(200); CHECK(litPixels() > 20);
-  tick(5100); CHECK(infoPage == IP_NEWS);
+  tick(10100); CHECK(infoPage == IP_NEWS);
   for (int i = 0; i < 200 && infoPage == IP_NEWS; i++) tick(1000);
-  CHECK(infoPage == IP_FOOT); tick(5100); CHECK(infoPage == IP_TRAINS); tick(200); CHECK(litPixels() > 20);
-  tick(5100); CHECK(infoPage == IP_COUNTDOWN); tick(5100); CHECK(infoPage == -1 && showingText() == "clock");
-  // automatic rotation on the clock
-  infoEveryMin = 1; lastInfoEnd = millis(); tick(61000); CHECK(infoPage >= 0);
-  infoEveryMin = 0; endInfo(); tick(1000);
+  CHECK(infoPage == IP_FOOT); tick(10100); CHECK(infoPage == IP_TRAINS); tick(200); CHECK(litPixels() > 20);
+  tick(10100); CHECK(infoPage == IP_COUNTDOWN); tick(10100); CHECK(infoPage == -1 && showingText() == "clock");
+  // the feeds come round by themselves as a step of the Display order (2.7.0)
+  ordParse("c20,b30"); orderChanged(); tick(21000); CHECK(infoPage >= 0 && infoOrdered);
+  ordParse("c45"); orderChanged(); endInfo(); tick(1000);
   // Home Assistant
   featMqtt = true; mqttRetryAt = 0; tick(100);
-  CHECK(mqtt.connected() && mqtt.pub.count("homeassistant/text/runboard_a3a4a5/message/config") && mqtt.pub["runboard/a3a4a5/status"] == "online");
-  CHECK(mqtt.pub["runboard/a3a4a5/state"].find("\"f_weather\":\"ON\"") != std::string::npos);
-  mqtt.inject("runboard/a3a4a5/message/set", "HELLO FROM HA"); CHECK(noteMode && boardText() == "HELLO FROM HA");
-  mqtt.inject("runboard/a3a4a5/brightness/set", "77"); CHECK(brightness == 77);
-  mqtt.inject("runboard/a3a4a5/colour/set", "Fire"); CHECK(colourMode == 1);
-  mqtt.inject("runboard/a3a4a5/feature/news/set", "OFF"); CHECK(!featNews);
-  mqtt.inject("runboard/a3a4a5/feature/animations/set", "OFF"); CHECK(animEveryMin == 0);
-  mqtt.inject("runboard/a3a4a5/feature/animations/set", "ON"); CHECK(animEveryMin > 0);
-  mqtt.inject("runboard/a3a4a5/display/set", "Clock"); CHECK(!noteMode);
-  mqtt.inject("runboard/a3a4a5/timer/set", "2:00"); CHECK(!timer.running);       // Timers went in 2.2.0
-  tick(100); CHECK(mqtt.pub["runboard/a3a4a5/state"].find("\"f_news\":\"OFF\"") != std::string::npos);
+  CHECK(mqtt.connected() && mqtt.pub.count("homeassistant/text/runboard_a3a4a5/message/config") && mqtt.pub["turbodmd/a3a4a5/status"] == "online");
+  CHECK(mqtt.pub["turbodmd/a3a4a5/state"].find("\"f_weather\":\"ON\"") != std::string::npos);
+  mqtt.inject("turbodmd/a3a4a5/message/set", "HELLO FROM HA"); CHECK(noteMode && boardText() == "HELLO FROM HA");
+  mqtt.inject("turbodmd/a3a4a5/brightness/set", "77"); CHECK(brightness == 77);
+  mqtt.inject("turbodmd/a3a4a5/colour/set", "Fire"); CHECK(colourMode == 1);
+  mqtt.inject("turbodmd/a3a4a5/feature/news/set", "OFF"); CHECK(!featNews);
+  mqtt.inject("turbodmd/a3a4a5/feature/animations/set", "OFF"); CHECK(animEveryMin == 0);
+  mqtt.inject("turbodmd/a3a4a5/feature/animations/set", "ON"); CHECK(animEveryMin > 0);
+  mqtt.inject("turbodmd/a3a4a5/display/set", "Clock"); CHECK(!noteMode);
+  mqtt.inject("turbodmd/a3a4a5/timer/set", "2:00"); CHECK(!timer.running);       // Timers went in 2.2.0
+  tick(100); CHECK(mqtt.pub["turbodmd/a3a4a5/state"].find("\"f_news\":\"OFF\"") != std::string::npos);
   // Improv: device info request
   { std::string pkt = "IMPROV"; pkt += (char)1; pkt += (char)0x03; pkt += (char)2; pkt += (char)0x03; pkt += (char)0;
     uint8_t sum = 0; for (char c : pkt) sum += (uint8_t)c; pkt += (char)sum;
@@ -138,10 +138,9 @@ void v12tests() {
   { int r0 = ESP.restarts; g_pin0 = LOW; tick(5200); g_pin0 = HIGH; CHECK(ESP.restarts > r0 && wifiSsid == ""); }
   // features page renders and saves
   server.args = {}; server.routes["GET /feeds"](); CHECK(server.lastBody.find("Home Assistant") != std::string::npos);
-  server.args = {{"ievery","3"},{"isecs","8"}}; server.routes["POST /feeds/schedule"]();
   server.args = {{"f","4"},{"cdName","Birthday"},{"cdDate","2099-01-01"}}; server.routes["POST /feeds/set"]();
   featWeather = featNews = featFootball = featTrains = false;
-  CHECK(!featTimer && infoEveryMin == 3 && infoSecs == 8 && cdName == "BIRTHDAY");
+  CHECK(!featTimer && cdName == "BIRTHDAY");
   server.args = {}; server.routes["GET /updates"](); CHECK(server.lastBody.find("version <b>" FW_VERSION "</b>") != std::string::npos);
   server.args = {}; server.routes["GET /wifi"](); CHECK(server.lastBody.find("BOOT") != std::string::npos);
   // colours follow the clock: green clock -> green info screens and message letters
@@ -181,8 +180,8 @@ void v12tests() {
     darkFrom = (m + 120) % 1440; darkTo = (m + 240) % 1440; tick(1100); CHECK(dma->bright == 200 && !screenDark());            // outside the two times: on
     darkFrom = m; darkTo = m; tick(1100); CHECK(dma->bright == 200);                                                           // the same time twice: never dark
     darkFrom = m; darkTo = (m + 120) % 1440; tick(1100); CHECK(dma->bright == 0);
-    mqtt.inject("runboard/a3a4a5/feature/schedule/set", "OFF"); CHECK(!darkOn && dma->bright == 200);
-    tick(100); CHECK(mqtt.pub["runboard/a3a4a5/state"].find("\"f_schedule\":\"OFF\"") != std::string::npos);
+    mqtt.inject("turbodmd/a3a4a5/feature/schedule/set", "OFF"); CHECK(!darkOn && dma->bright == 200);
+    tick(100); CHECK(mqtt.pub["turbodmd/a3a4a5/state"].find("\"f_schedule\":\"OFF\"") != std::string::npos);
     bs.erase("dark_on"); post(bs); CHECK(!darkOn);
     server.request("GET", "/display/dark", "", ""); CHECK(server.lastBody.find("Screen stays on all the time") != std::string::npos);
     exitNote(); brightness = 128; darkFrom = 0; darkTo = 480; applyBrightness(true); }
@@ -270,8 +269,8 @@ void familytests() {
   const char* PAGES[9] = {"/", "/display", "/feeds", "/files", "/wifi", "/updates", "/diag", "/info", "/settings"};
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.6.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
-  CHECK(devId == "runboard_a3a4a5" && mqBase == "runboard/a3a4a5");      // Home Assistant ids are kept
+  CHECK(String(FW_VERSION) == "2.7.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
     server.page("GET", p); const std::string& b = server.lastBody;
@@ -298,19 +297,18 @@ void familytests() {
   restartPending = false;
   server.page("POST", "/display", d); CHECK(!restartPending);
   server.page("POST", "/feeds/set", {{"f","2"},{"fbKey",""}}); server.page("POST", "/feeds/set", {{"f","3"},{"trKey","T2"}});
-  server.page("POST", "/feeds/connection", {{"mqPass__clear","1"}}); server.page("POST", "/feeds/schedule", {{"ievery","0"},{"isecs","10"}});
+  server.page("POST", "/feeds/connection", {{"mqPass__clear","1"}});
   CHECK(fbKey == "FOOTBALL-SECRET" && trKey == "T2" && mqPass == "" && !featTimer);
   // --- brightness is a percentage for people, 0-255 for the panel driver; there and back is exact ---
   { bool same = true; for (int p = 0; p <= 100; p++) { brightness = pctToBrightness(p); if (brightnessPct() != p) same = false; } CHECK(same); CHECK(pctToBrightness(100) == 255 && pctToBrightness(0) == 0 && pctToBrightness(250) == 255); }
   { auto d2 = d; d2["bright"] = "30"; server.page("POST", "/display", d2); CHECK(brightness == 77 && brightnessPct() == 30);
     server.page("GET", "/display"); CHECK(has(server.lastBody, "<option value=30 selected>30%</option>")); }
   // --- 1.2.4 bug: a change saved together with a panel timing change was lost ---
-  { auto d2 = d; d2["clkmhz"] = clkMHz == 16 ? "20" : "16"; d2["bright"] = "70"; d2["animevery"] = "7";
-    restartPending = false;
-    server.page("POST", "/display", d2);
+  { restartPending = false;
+    server.page("POST", "/settings/panel", {{"invert","1"},{"swap","0"},{"clkmhz",clkMHz == 16 ? "20" : "16"},{"clkphase","0"},{"latblank",std::to_string(latBlank)}});
     CHECK(restartPending && server.lastCode == 200 && has(server.lastBody, "Restarting"));
-    CHECK(brightnessPct() == 70 && animEveryMin == 7 && prefPutInt()["animevery"] == 7);
-    restartPending = false; animEveryMin = 5; saveSettings(); applyBrightness(true); }
+    CHECK(invertData && prefPutInt()["invert"] == 1);                  // saved together with the timing change
+    restartPending = false; invertData = false; saveSettings(); applyBrightness(true); }
   // --- 1.2.4 bug: an animation name that isn't on the card did nothing and said nothing ---
   server.page("POST", "/play", {{"a","NO_SUCH_THING"}}); CHECK(server.lastCode == 303);
   server.page("GET", "/"); CHECK(has(server.lastBody, "No animation played") || has(server.lastBody, "No animation called"));
@@ -395,12 +393,12 @@ void familytests() {
   { const std::string P = "mintyserver/feed/turbodmd/";
     auto piece = [](const std::string& extra) { return std::string("{\"label\":\"LEXUS BATTERY\",\"short\":\"LEX\",\"text\":\"67%\",\"value\":67,\"unit\":\"%\",\"level\":\"ok\",\"order\":10") + extra + "}"; };
     long now = (long)time(nullptr);
-    server.authOk = true; exitNote(); endInfo(); testActive = false; infoEveryMin = 0; infoSecs = 5;
+    server.authOk = true; exitNote(); endInfo(); testActive = false;
     featWeather = featNews = featFootball = featTrains = featCountdown = false;
     CHECK(feedPrefix == "mintyserver/feed/turbodmd" && !featFeed);                    // off until the owner turns it on
     featMqtt = true; mqtt.disconnect(); mqtt.subs.clear(); mqttRetryAt = 0; tick(100);
     CHECK(mqtt.connected() && std::count(mqtt.subs.begin(), mqtt.subs.end(), "mintyserver/feed/turbodmd/+") == 0);
-    { JsonDocument c; deserializeJson(c, mqtt.pub["runboard/a3a4a5/capabilities"]);
+    { JsonDocument c; deserializeJson(c, mqtt.pub["turbodmd/a3a4a5/capabilities"]);
       CHECK(String(c["product"].as<const char*>()) == "turbodmd" && c["feed"] == 1 && c["feed_on"] == false && String(c["colours"].as<const char*>()) == "rg" && c["scroll"] == false && c["bars"] == true && c["max_pieces"] == 48 && c["cols"] == 15); }
     mqtt.inject(P + "x", piece("")); CHECK(feedPieces.empty());                       // feed off: nothing is taken
     // turning it on (the private Mintyserver page) subscribes and says so
@@ -410,7 +408,7 @@ void familytests() {
     server.page("POST", "/feeds/toggle", {{"k","mintyserver"},{"back","/mintyserver"}}); CHECK(server.sent["Location"] == "/mintyserver");
     server.page("POST", "/feeds/connection", {{"mqHost","broker"},{"mqPort","1883"}}); mqtt.subs.clear(); tick(100);
     CHECK(featFeed && feedPrefix == "mintyserver/feed/turbodmd" && mqtt.connected() && std::count(mqtt.subs.begin(), mqtt.subs.end(), "mintyserver/feed/turbodmd/+") == 1 && std::count(mqtt.subs.begin(), mqtt.subs.end(), "mintyserver/status") == 1);
-    CHECK(has(mqtt.pub["runboard/a3a4a5/capabilities"], "\"feed_on\":true") && mqtt.pub.count("homeassistant/switch/runboard_a3a4a5/f_feed/config") && has(mqtt.pub["runboard/a3a4a5/state"], "\"f_feed\":\"ON\""));
+    CHECK(has(mqtt.pub["turbodmd/a3a4a5/capabilities"], "\"feed_on\":true") && mqtt.pub.count("homeassistant/switch/runboard_a3a4a5/f_feed/config") && has(mqtt.pub["turbodmd/a3a4a5/state"], "\"f_feed\":\"ON\""));
     server.page("GET", "/feeds"); CHECK(has(server.lastBody, "Mintyserver feeds") && has(server.lastBody, "Mintyserver connection") && has(server.lastBody, "st-ok'>Connected to broker") && !has(server.lastBody, "Home Assistant feeds"));
     server.page("GET", "/feeds/connection"); CHECK(has(server.lastBody, "pill ok") && has(server.lastBody, "Do you want to use your TurboDMD with Home Assistant?") && has(server.lastBody, "details class=inf"));
     // the contract's own example
@@ -457,8 +455,8 @@ void familytests() {
     CHECK(px(0, 8) == std::make_pair(0, 255) && px(63, 9) == std::make_pair(0, 255) && px(64, 8) == std::make_pair(0, 56) && px(127, 9) == std::make_pair(0, 56));   // its bar: half full
     CHECK(px(127, 11) == std::make_pair(255, 0) && px(0, 19) == std::make_pair(0, 0));               // row 2: red, no bar
     CHECK(px(127, 22) == std::make_pair(89, 52) && px(0, 30) == std::make_pair(89, 52) && px(127, 31) == std::make_pair(19, 11));   // row 3: stale amber is dimmer, and so is its bar
-    tick(5200); CHECK(infoPage == IP_FEED && px(127, 12).first > 0 && px(127, 0) == std::make_pair(0, 0));   // page 2: one piece, centred
-    tick(5200); CHECK(infoPage < 0);                                                  // both pages shown, back to the clock
+    tick(10200); CHECK(infoPage == IP_FEED && px(127, 12).first > 0 && px(127, 0) == std::make_pair(0, 0));   // page 2: one piece, centred
+    tick(10200); CHECK(infoPage < 0);                                                  // both pages shown, back to the clock
     infoColours = 2; infoPage = IP_FEED; infoStart = millis(); drawFeed(); CHECK(px(127, 0) == std::make_pair(255, 0)); infoColours = 0; endInfo();   // "Red only" stays red
     // 2.2.0: the small clock at the top right. Red, never the reading's colour, and the reading moves left of it
     { alwaysClock = true; clockLarge = false; bool was24 = clock24;
@@ -484,8 +482,8 @@ void familytests() {
       server.page("POST", "/feeds/setup", {{"csize","0"},{"icol","0"}}); CHECK(!clockLarge && infoColours == 0);
       clock24 = was24; alwaysClock = false; }
     // Home Assistant's switch turns it off, and the pieces go
-    mqtt.inject("runboard/a3a4a5/feature/feed/set", "OFF"); mqtt.subs.clear(); tick(100);
-    CHECK(!featFeed && feedPieces.empty() && !infoAvailable(IP_FEED) && mqtt.subs.size() == 2 && has(feedStatus().s, "off"));
+    mqtt.inject("turbodmd/a3a4a5/feature/feed/set", "OFF"); mqtt.subs.clear(); tick(100);
+    CHECK(!featFeed && feedPieces.empty() && !infoAvailable(IP_FEED) && mqtt.subs.size() == 4 && has(feedStatus().s, "off"));
     featFeed = true; featMqtt = false; server.page("POST", "/mintyserver", {{"feedPfx","bad/#"}}); CHECK(feedPrefix == "mintyserver/feed/turbodmd" && has(feedStatus().s, "MQTT connection is switched off"));
     featFeed = false; featMqtt = false; saveFeatures(); tick(100); feedIgnored = 0; redGain = 100; greenGain = 0; }
   // --- 2.2.0: the Feeds pages ---
@@ -494,7 +492,7 @@ void familytests() {
     feedGroupsOff = "\n"; feedItemsOff = "\n"; fbKey = ""; cdDate = ""; wxLat = "51.5"; wxLon = "-0.1"; saveFeatures();
     // the menu: built-in feeds, the schedule and Home Assistant; nothing about Mintyserver; the words "live info" nowhere
     server.page("GET", "/feeds"); { const std::string& b = server.lastBody;
-      CHECK(has(b, "<body class=one>") && has(b, "TurboDMD built-in feeds") && has(b, "0 of 5 switched on") && has(b, "Feed display schedule") && has(b, "Not used") && !has(b, "Home Assistant feeds") && !has(b, "ive info")); }
+      CHECK(has(b, "<body class=one>") && has(b, "TurboDMD built-in feeds") && has(b, "0 of 5 switched on") && !has(b, "Feed display schedule") && has(b, "Not used") && !has(b, "Home Assistant feeds") && !has(b, "ive info")); }
     server.page("GET", "/features"); CHECK(server.lastCode == 303 && server.sent["Location"] == "/feeds");
     server.page("GET", "/"); CHECK(!has(server.lastBody, "ive info") && !has(server.lastBody, "Timer") && has(server.lastBody, "What to display") && !has(server.lastBody, "Show the feeds now"));
     // built-in feeds: red OFF when ready, grey OFF that cannot be pressed until set up, green ON when on. One size for all three.
@@ -514,16 +512,14 @@ void familytests() {
     server.page("POST", "/feeds/toggle", {{"k","x"},{"back","//evil.example/"}}); CHECK(server.sent["Location"] == "/feeds");      // never sends the browser elsewhere
     server.page("POST", "/feeds/toggle", {{"k","x"},{"back","https://evil.example/"}}); CHECK(server.sent["Location"] == "/feeds");
     // schedule
-    server.page("GET", "/feeds/schedule"); CHECK(has(server.lastBody, "Feed display schedule") && has(server.lastBody, "min=3 max=600") && has(server.lastBody, "Show the feeds now"));
-    server.page("POST", "/feeds/schedule", {{"ievery","4"},{"isecs","20"}}); CHECK(infoEveryMin == 4 && infoSecs == 20 && server.sent["Location"] == "/feeds");
-    server.page("POST", "/feeds/schedule", {{"ievery","4"},{"isecs","9999"}}); CHECK(infoSecs == 600);
+    CHECK(!server.routes.count("GET /feeds/schedule") && !server.routes.count("POST /feeds/schedule"));      // 2.7.0: the Display order page decides
     // readings: by group and one by one. Mintyserver's on its topic, Home Assistant's on the board's own.
     const std::string P = "mintyserver/feed/turbodmd/";
     auto piece = [](const char* label, const char* text, int order) { return std::string("{\"label\":\"") + label + "\",\"text\":\"" + text + "\",\"order\":" + std::to_string(order) + "}"; };
     featFeed = true; featMqtt = true; mqHost = "broker"; mqtt.disconnect(); mqtt.subs.clear(); mqttRetryAt = 0; tick(100);
-    CHECK(mqtt.connected() && std::count(mqtt.subs.begin(), mqtt.subs.end(), "runboard/a3a4a5/feed/+") == 0);
+    CHECK(mqtt.connected() && std::count(mqtt.subs.begin(), mqtt.subs.end(), "turbodmd/a3a4a5/feed/+") == 0);
     mqtt.inject(P + "lexus.range", piece("RANGE", "212 MI", 1)); mqtt.inject(P + "lexus.odometer", piece("ODOMETER", "18204 MI", 2)); mqtt.inject(P + "powerwall.battery", piece("POWERWALL", "60%", 3));
-    mqtt.inject("runboard/a3a4a5/feed/kitchen.temp", piece("KITCHEN", "21", 4)); CHECK(feedPieces.size() == 3);       // Home Assistant not in use: not taken
+    mqtt.inject("turbodmd/a3a4a5/feed/kitchen.temp", piece("KITCHEN", "21", 4)); CHECK(feedPieces.size() == 3);       // Home Assistant not in use: not taken
     CHECK(feedShownCount() == 3 && infoAvailable(IP_FEED));
     server.page("GET", "/feeds/source", {{"src","m"}}); CHECK(has(server.lastBody, "<b>Lexus</b>") && has(server.lastBody, "<b>Powerwall</b>") && has(server.lastBody, "2 of 2 readings shown") && has(server.lastBody, "/feeds/readings?src=m&g=lexus"));
     server.page("GET", "/feeds/readings", {{"src","m"},{"g","lexus"}}); CHECK(has(server.lastBody, "<b>ODOMETER</b>") && has(server.lastBody, "18204 MI") && has(server.lastBody, "&lsaquo; Mintyserver feeds"));
@@ -536,9 +532,9 @@ void familytests() {
     CHECK(feedShownCount() == 3 && feedGroupsOff == "\n" && feedItemsOff == "\n");
     // Home Assistant switched on: its readings arrive on <base>/feed/<name> and have their own list
     server.page("POST", "/feeds/toggle", {{"k","ha"},{"back","/feeds/connection"}}); mqtt.subs.clear(); tick(100);
-    CHECK(useHa && mqtt.connected() && std::count(mqtt.subs.begin(), mqtt.subs.end(), "runboard/a3a4a5/feed/+") == 1);
+    CHECK(useHa && mqtt.connected() && std::count(mqtt.subs.begin(), mqtt.subs.end(), "turbodmd/a3a4a5/feed/+") == 1);
     mqtt.inject(P + "lexus.range", piece("RANGE", "212 MI", 1));
-    mqtt.inject("runboard/a3a4a5/feed/kitchen.temp", piece("KITCHEN", "21", 4)); CHECK(feedPieces.size() == 2 && feedShownCount() == 2);
+    mqtt.inject("turbodmd/a3a4a5/feed/kitchen.temp", piece("KITCHEN", "21", 4)); CHECK(feedPieces.size() == 2 && feedShownCount() == 2);
     server.page("GET", "/feeds"); CHECK(has(server.lastBody, "Home Assistant feeds") && has(server.lastBody, "Home Assistant setup") && has(server.lastBody, "Mintyserver feeds"));
     server.page("GET", "/feeds/source", {{"src","h"}}); CHECK(has(server.lastBody, "<b>Kitchen</b>") && !has(server.lastBody, "Lexus"));
     server.page("POST", "/feeds/toggle", {{"k","ha"},{"back","/feeds/connection"}}); CHECK(!useHa && feedPieces.size() == 1); tick(100);     // (the board reconnects, and a real broker sends the retained readings again)
@@ -548,11 +544,12 @@ void familytests() {
     server.page("GET", "/feeds/readings", {{"src","m"},{"g","house"},{"p","1"}}); CHECK(has(server.lastBody, "<b>R05</b>") && has(server.lastBody, "Page 2 of 4"));
     // when the feeds are due, every switched-on feed is shown, one after another
     feedClear(); mqtt.inject(P + "lexus.range", piece("RANGE", "212 MI", 1));
-    featCountdown = true; cdDate = "2099-01-01"; infoEveryMin = 1; infoSecs = 3; exitNote(); stopAnimation(); endInfo();
-    tick(61000); if (infoPage != IP_COUNTDOWN || infoQueue != 1) std::cout << "  page " << infoPage << " queue " << infoQueue << " cd " << countdownDays() << " shown " << feedShownCount() << " note " << noteMode << " showing " << showingText().s << "\n";
-    CHECK(infoPage == IP_COUNTDOWN && infoQueue == 1);
-    tick(3500); CHECK(infoPage == IP_FEED);
-    tick(3500); CHECK(infoPage < 0);
+    featCountdown = true; cdDate = "2099-01-01"; exitNote(); stopAnimation(); endInfo();
+    ordParse("b20,m20,c20"); orderChanged(); tick(300);
+    CHECK(infoPage == IP_COUNTDOWN && infoOrdered);
+    tick(20100); CHECK(infoPage == IP_FEED);
+    tick(20100); CHECK(infoPage < 0);
+    ordParse("c45"); orderChanged();
     // request limits: a shortest gap and a daily allowance for each source, whatever the settings say
     { for (int i = 0; i < 4; i++) { askedYet[i] = false; askCount[i] = 0; askDay[i] = -1; }
       CHECK(mayAsk(0)); countAsk(0); CHECK(!mayAsk(0));
@@ -563,11 +560,11 @@ void familytests() {
       for (int i = 0; i < 4; i++) { askedYet[i] = false; askCount[i] = 0; } }
     // a board that used the broker before 2.2.0, without the Mintyserver feed, is a Home Assistant board
     { loadFeatures(); CHECK(!useHa && !featTimer && feedGroupsOff == "\n"); }       // a new board: no Home Assistant, no Timers
-    feedClear(); featFeed = featMqtt = featCountdown = false; useHa = false; infoEveryMin = 0; infoSecs = 5; cdDate = "2026-12-25"; mqHost = "homeassistant.local"; saveFeatures(); endInfo(); tick(100); }
+    feedClear(); featFeed = featMqtt = featCountdown = false; useHa = false; cdDate = "2026-12-25"; mqHost = "homeassistant.local"; saveFeatures(); endInfo(); tick(100); }
   // --- signing in: own page, wrong password said plainly, "keep me signed in", sign out ---
   { server.authOk = false; adminPass = "open sesame"; forgetSessions(); loginFails = 0; loginLockUntil = 0;
     for (auto p : PAGES) { server.headers.clear(); server.page("GET", p); CHECK(server.lastCode == 303 && server.sent["Location"] == "/login"); }
-    for (auto p : {"/text", "/mode", "/play", "/system", "/display", "/feeds/toggle", "/feeds/set", "/feeds/schedule", "/feeds/connection", "/mintyserver", "/wifi", "/updates", "/diag", "/test", "/colourtest", "/logotest", "/infonow"}) { server.page("POST", p, {{"a","restart"}}); CHECK(server.lastCode == 401 && !restartPending); }
+    for (auto p : {"/text", "/mode", "/play", "/system", "/display", "/feeds/toggle", "/feeds/set", "/display/order", "/settings/panel", "/playing", "/feeds/connection", "/mintyserver", "/wifi", "/updates", "/diag", "/test", "/colourtest", "/logotest", "/infonow"}) { server.page("POST", p, {{"a","restart"}}); CHECK(server.lastCode == 401 && !restartPending); }
     server.page("GET", "/diag.txt"); CHECK(server.lastCode == 303);
     server.page("GET", "/family.css"); CHECK(server.lastCode == 200); server.page("GET", "/logo.png"); CHECK(server.lastCode == 200);
     server.page("GET", "/login"); CHECK(server.lastCode == 200 && has(server.lastBody, "Keep me signed in") && has(server.lastBody, ">Show</button>") && has(server.lastBody, "autocomplete=current-password") && !has(server.lastBody, "<nav>"));
@@ -631,8 +628,8 @@ void familytests() {
   // --- Home Assistant: the scorekeeper switch is removed, the rest keep their ids ---
   CHECK(mqtt.pub.count("homeassistant/switch/runboard_a3a4a5/f_scorekeeper/config") && mqtt.pub["homeassistant/switch/runboard_a3a4a5/f_scorekeeper/config"] == "");
   CHECK(mqtt.pub.count("homeassistant/switch/runboard_a3a4a5/f_timers/config") && mqtt.pub["homeassistant/switch/runboard_a3a4a5/f_timers/config"] == "" && mqtt.pub["homeassistant/text/runboard_a3a4a5/timer/config"] == "");
-  CHECK(has(mqtt.pub["homeassistant/switch/runboard_a3a4a5/f_news/config"], "\"name\":\"TurboDMD\"") && has(mqtt.pub["homeassistant/switch/runboard_a3a4a5/f_news/config"], "\"obj_id\":\"runboard_f_news\""));
-  mqttDirty = true; tick(200); CHECK(!has(mqtt.pub["runboard/a3a4a5/state"], "scorekeeper") && has(mqtt.pub["runboard/a3a4a5/state"], "\"f_schedule\""));
+  CHECK(has(mqtt.pub["homeassistant/switch/runboard_a3a4a5/f_news/config"], "\"name\":\"TurboDMD\"") && has(mqtt.pub["homeassistant/switch/runboard_a3a4a5/f_news/config"], "\"obj_id\":\"turbodmd_f_news\""));
+  mqttDirty = true; tick(200); CHECK(!has(mqtt.pub["turbodmd/a3a4a5/state"], "scorekeeper") && has(mqtt.pub["turbodmd/a3a4a5/state"], "\"f_schedule\""));
   // --- Files page: reads the card, never writes it ---
   server.page("GET", "/files"); CHECK(server.lastCode == 200 && has(server.lastBody, "not found") && !has(server.lastBody, "Your animations"));
   makeSynthCard("/tmp/rb/synth.img"); g_rawWrites = 0;
@@ -673,10 +670,10 @@ void v23tests(bool upgraded) {
   exitNote(); endInfo(); testActive = false; stopAnimation(); tick(100);
   // nothing 2.2.0 saved is lost, and everything new starts at its default
   CHECK(splashOn && splashSecs == 3 && wmSetFont == 1 && wmSetSize == 1 && wmSetCol == 2 && wmHoldN == 30 && wmHoldUnit == 0 && wmWaiting.empty());
-  if (upgraded) CHECK(holdMin == 20 && !clock24 && animEveryMin == 0 && featFeed && featMqtt && !useHa && clockLarge && infoColours == 1 && infoEveryMin == 3 && wxPlace == "LEEDS" && feedListHas(feedItemsOff, "m:lexus.odometer") && feedListHas(feedGroupsOff, "m:fiat") && adminPass == "a-changed-password");
+  if (upgraded) CHECK(holdMin == 20 && !clock24 && animEveryMin == 0 && featFeed && featMqtt && !useHa && clockLarge && infoColours == 1 && wxPlace == "LEEDS" && feedListHas(feedItemsOff, "m:lexus.odometer") && feedListHas(feedGroupsOff, "m:fiat") && adminPass == "a-changed-password");
   else CHECK(holdMin == 10 && clock24 && !featFeed && adminPass == ADMIN_PASS);
   // --- the clock: Run 18, in the middle, and no date under it ---
-  { featWeather = false; infoEveryMin = 0; colourMode = 0; redGain = 100; greenGain = 0;
+  { featWeather = false; colourMode = 0; redGain = 100; greenGain = 0;
     drawClock();
     int top = 99, bottom = -1, left = 999, right = -1;
     for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) if (dma->R[y][x] || dma->G[y][x]) { top = std::min(top, y); bottom = std::max(bottom, y); left = std::min(left, x); right = std::max(right, x); }
@@ -782,13 +779,13 @@ void v23tests(bool upgraded) {
     featFeed = true; featMqtt = true; useHa = true; feedPrefix = "mintyserver/feed/turbodmd"; feedGroupsOff = "\n"; feedItemsOff = "\n"; mqttReconnect = true; mqttRetryAt = 0; tick(200); feedClear();
     auto piece = [](int order) { return "{\"text\":\"X\",\"label\":\"R" + std::to_string(order) + "\",\"order\":" + std::to_string(order) + "}"; };
     for (int i = 0; i < 20; i++) mqtt.inject(P + "house.r" + std::to_string(100 + i), piece(100 + i));
-    for (int i = 0; i < 3; i++) mqtt.inject("runboard/a3a4a5/feed/ha.r" + std::to_string(i), piece(200 + i));
+    for (int i = 0; i < 3; i++) mqtt.inject("turbodmd/a3a4a5/feed/ha.r" + std::to_string(i), piece(200 + i));
     CHECK(feedPieces.size() == 23 && feedShownCount() == 23);
     server.page("GET", "/feeds/readings", {{"src","m"},{"g","house"}}); { const std::string& b = server.lastBody; int f = 0; for (size_t q = 0; (q = b.find("<i class=f></i>", q)) != std::string::npos; q++) f++;
       CHECK(f == 23 && has(b, "<b>23 of 24</b> readings chosen") && has(b, "Page 1 of 4") && !has(b, "No more space")); }
     server.page("GET", "/feeds/source", {{"src","h"}}); CHECK(has(server.lastBody, "<b>23 of 24</b>"));
     mqtt.inject(P + "car.a", piece(300)); CHECK(feedShownCount() == 24 && !feedListHas(feedItemsOff, "m:car.a"));
-    mqtt.inject(P + "car.b", piece(301)); mqtt.inject("runboard/a3a4a5/feed/ha.late", piece(302));              // the squares are full: new readings start switched off
+    mqtt.inject(P + "car.b", piece(301)); mqtt.inject("turbodmd/a3a4a5/feed/ha.late", piece(302));              // the squares are full: new readings start switched off
     CHECK(feedPieces.size() == 26 && feedShownCount() == 24 && feedListHas(feedItemsOff, "m:car.b") && feedListHas(feedItemsOff, "h:ha.late"));
     server.page("POST", "/feeds/toggle", {{"k","i:m:car.b"},{"back","/feeds/readings?src=m&g=car"}});
     CHECK(server.sent["Location"] == "/feeds/readings?src=m&g=car&full=1" && feedListHas(feedItemsOff, "m:car.b"));
@@ -837,7 +834,7 @@ void v25tests(bool upgraded) {
   exitNote(); endInfo(); testActive = false; stopAnimation(); tick(100);
   // brightness 80 %, the clock Run 18 in red, and the old schedule's every-day dark time kept as the dark period
   CHECK(brightnessPct() == 80 && clockOn && clockFont == 0 && clockSize == 18 && clockCol == 0);
-  CHECK(prefPutInt()["setv"] == 25);
+  CHECK(prefPutInt()["setv"] == 27);
   if (upgraded) CHECK(darkOn && darkFrom == 0 && darkTo == 420 && !clock24 && holdMin == 20 && feedLearn == -1 && colourMode == 1 && feedListHas(feedItemsOff, "m:lexus.odometer"));
   else CHECK(!darkOn && darkFrom == 0 && darkTo == 480 && clock24 && feedLearn == 0);
   // --- the Display page ---
@@ -848,7 +845,7 @@ void v25tests(bool upgraded) {
     { server.page("GET", "/display/dark"); const std::string d = server.lastBody; server.page("GET", "/display");
       CHECK(has(d, "<b>Dark period</b><input type=checkbox name=dark_on value=1 id=dk" + std::string(upgraded ? " checked>" : ">")) && has(d, "Screen stays on all the time") && has(d, "Turn off the screen between these times"));
       CHECK(has(d, "name=dark_from") && has(d, "name=dark_to") && has(d, upgraded ? "<option selected>07:00</option>" : "<option selected>08:00</option>")); }
-    CHECK(has(b, "/display/clock") && has(b, std::string("Run 18 &middot; Red &middot; ") + (upgraded ? "12h" : "24h")) && has(b, "What plays") && has(b, "class=dsave><button class=send>Save"));
+    CHECK(has(b, "/display/clock") && has(b, std::string("Run 18 &middot; Red &middot; ") + (upgraded ? "12h" : "24h")) && !has(b, "What plays") && has(b, "Display order") && has(b, "class=dsave><button class=send>Save"));
     CHECK(!has(b, "name=clock24") && !has(b, "name=rgain") && !has(b, "name=sched")); }
   // --- the Clock page ---
   { server.page("GET", "/display/clock"); const std::string& b = server.lastBody;
@@ -1036,6 +1033,216 @@ void v26tests(bool upgraded) {
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }
 
+// ---------------- 2.7.0: Display order, Show what's playing, Display panel hardware, the old names gone,
+// urgent updates and the daily check-in. Run as a brand-new board and as a board that carries what 2.6.0 stored.
+void v27tests(bool upgraded) {
+  std::cout << (upgraded ? "2.7.0 on a board upgraded from 2.6.0\n" : "2.7.0 on a new board\n");
+  int before = fails;
+  prefStrOverride().clear(); prefIntOverride().clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); wmWaiting.clear();
+  if (upgraded) {     // what a 2.6.0 board has stored: its own password, weather and the Mintyserver feed on, animations off, a feed schedule
+    auto& n = prefIntOverride(); auto& t = prefStrOverride();
+    n["setv"] = 25; n["bright"] = 178; n["darkOn"] = 1; n["darkFrom"] = 1380; n["darkTo"] = 420; n["clkCol"] = 1; n["clock24"] = 0;
+    n["animevery"] = 0; n["animspeed"] = 150; n["ievery"] = 3; n["isecs"] = 12;
+    n["fWx"] = 1; n["fFeed"] = 1; n["fMqtt"] = 1; n["useHa"] = 0;
+    t["apass"] = "pauls-own-pass"; t["wxPlace"] = "LEEDS";
+  }
+  loadSettings(); loadFeatures(); loadWaiting();
+  server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; applyBrightness(true);
+  exitNote(); endInfo(); testActive = false; stopAnimation(); stopPlaying(); feedClear(); orderChanged();
+  auto page = [&](const char* p) { server.page("GET", p); return server.lastBody; };
+
+  // ---- what an upgrade keeps, and the order a board starts with ----
+  CHECK(prefPutInt()["setv"] == 27 && animSpeedPct == 100 && playFor == 0 && urgentDone == "");
+  if (upgraded) {
+    CHECK(ordText() == "c45,a45,b45,m45" && prefPut()["order"] == "c45,a45,b45,m45");        // Clock, Animations, then each feed in use
+    CHECK(brightnessPct() == 70 && darkOn && darkFrom == 1380 && darkTo == 420 && clockCol == 1 && !clock24 && adminPass == "pauls-own-pass" && wxPlace == "LEEDS");
+    CHECK(animEveryMin == 0 && featWeather && featFeed && featMqtt && !useHa);                // animations were switched off: they stay off
+  } else {
+    CHECK(ordText() == "c45,a45" && prefPut()["order"] == "c45,a45" && animEveryMin > 0 && adminPass == ADMIN_PASS && String(ADMIN_PASS) == "turbodmd");
+  }
+  // a board that already has 2.7.0's settings keeps its own order
+  { prefIntOverride()["setv"] = 27; prefStrOverride()["order"] = "a120,c20"; loadSettings(); CHECK(ordText() == "a120,c20");
+    prefStrOverride().erase("order"); if (upgraded) prefIntOverride()["setv"] = 25; else prefIntOverride().erase("setv"); loadSettings(); }
+
+  // ---- the rules of the list ----
+  { String keep = ordText();
+    ordParse("c20,c30,a44,c300"); CHECK(ordText() == "c20,a45");                              // no neighbours the same, the last and the first too
+    ordParse("c7,x20,a9999"); CHECK(ordText() == "c20,a300");                                 // known things, offered times
+    ordParse("c45,a45,c45,a45,c45,a45,c45,a45"); CHECK(ordN == 6);
+    ordParse(""); CHECK(ordText() == "c45"); ordParse("junk"); CHECK(ordText() == "c45");
+    ordParse("c45,a45,b45,c45"); CHECK(ordText() == "c45,a45,b45");
+    CHECK(ordSecsName(20) == "20 seconds" && ordSecsName(60) == "1 minute" && ordSecsName(300) == "5 minutes");
+    ordParse(keep); }
+
+  // ---- the Display tab: a Display order row, no What plays, no Panel ----
+  { std::string b = page("/display");
+    CHECK(server.lastCode == 200 && has(b, "Display order") && has(b, "href=\"/display/order\"") && has(b, upgraded ? "Clock &middot; Animations &middot; Built-in feeds &middot; Mintyserver feeds" : "Clock &middot; Animations"));
+    for (auto gone : {"What plays", "Speed", "HUB08", "restarts the board", "animevery", "clkmhz"}) CHECK(!has(b, gone));
+    CHECK(!has(page("/feeds"), "Feed display schedule") && !server.routes.count("GET /feeds/schedule")); }
+
+  // ---- the Display order page ----
+  { std::string b = page("/display/order");
+    CHECK(server.lastCode == 200 && has(b, "<body class=one>") && has(b, "<div class=title>Display order</div>") && has(b, "+ Add another") && has(b, "then it starts again"));
+    CHECK(has(b, "name=k1") && has(b, "name=k6") && has(b, "name=t6") && !has(b, "name=k7") && has(b, "class=actbar><button class=send>Save"));
+    for (auto t : {">20 seconds<", ">30 seconds<", ">45 seconds<", ">1 minute<", ">2 minutes<", ">3 minutes<", ">5 minutes<"}) CHECK(has(b, t));
+    CHECK(has(b, ">Clock</option>") && has(b, ">Animations</option>") && has(b, ">Built-in feeds</option>"));
+    CHECK(has(b, ">Mintyserver feeds</option>") == upgraded && !has(b, "Home Assistant feeds"));          // a source not in use is not listed
+    CHECK(has(b, "<option value=b data-off=1>Built-in feeds") == !upgraded);                             // greyed out while no built-in feed is on
+    CHECK(has(b, "<option value=c selected>Clock") && has(b, "<option value=45 selected>"));
+    CHECK(!has(b, "Transition") && !has(b, "Speed"));
+    bool ha = useHa; useHa = true; CHECK(has(page("/display/order"), ">Home Assistant feeds</option>")); useHa = ha;
+    // saving: the rules are kept whatever is sent
+    server.page("POST", "/display/order", {{"k1","a"},{"t1","120"},{"k2","c"},{"t2","20"},{"k3","a"},{"t3","30"},{"k4","a"},{"t4","30"},{"k5",""},{"t5","45"}});
+    CHECK(server.lastCode == 303 && server.sent["Location"] == "/display" && ordText() == "a120,c20" && prefPut()["order"] == "a120,c20");
+    CHECK(has(page("/display"), "Animations &middot; Clock"));
+    server.page("POST", "/display/order", {{"k1","zz"},{"k2","q"}}); CHECK(ordText() == "c45");
+    server.authOk = false; server.page("POST", "/display/order", {{"k1","a"},{"t1","20"}}); server.authOk = true; CHECK(ordText() == "c45"); }
+
+  // ---- what the panel does: the steps in turn, a feeds step sharing its time, steps with nothing passed over ----
+  { bool wasWx = featWeather, wasFeed = featFeed, wasCd = featCountdown, wasClock = clockOn; String wasDate = cdDate; int wasAnim = animEveryMin;
+    featWeather = true; wx.ok = true; featCountdown = true; cdDate = "2099-01-01"; featNews = featFootball = featTrains = false; clockOn = true;
+    bool card = sdOk && enabledAnims.size(); animEveryMin = 0; bool wasMq0 = featMqtt; featMqtt = true; tick(100);
+    ordParse("c20,a30,b30,m45"); orderChanged(); tick(100);
+    CHECK(ordNow == 'c' && infoPage < 0 && showingText() == "clock");
+    tick(20100); CHECK(ordNow == 'b' && infoPage == IP_WEATHER && infoOrdered && infoPageMs == 15000);     // animations are off: passed over; two screens share 30 s
+    tick(15000); CHECK(infoPage == IP_COUNTDOWN && infoPageMs == 15000);
+    featFeed = false;
+    tick(15100); CHECK(ordNow == 'c' && infoPage < 0);                                                   // no Mintyserver readings: passed over, round to the clock
+    // Mintyserver readings: every screen of them inside the step's time
+    featFeed = true; feedItemsOff = "\n"; feedGroupsOff = "\n"; feedLearn = -1; feedLearnSet = true; feedLearnEnd = 2000000000UL;
+    for (int i = 0; i < 7; i++) { std::string p = "{\"label\":\"R" + std::to_string(i) + "\",\"text\":\"" + std::to_string(i) + "\",\"order\":" + std::to_string(i) + "}"; feedUpdate(("car.r" + std::to_string(i)).c_str(), (const uint8_t*)p.data(), p.size(), 'm'); }
+    { std::string p = "{\"label\":\"KITCHEN\",\"text\":\"21\",\"order\":1}"; bool ha = useHa; useHa = true; feedUpdate("kitchen.temp", (const uint8_t*)p.data(), p.size(), 'h');
+      feedOnly = 'm'; CHECK(feedDrawCount() == 7 && feedPages() == 3); feedOnly = 'h'; CHECK(feedDrawCount() == 1); feedOnly = 0; CHECK(feedDrawCount() == 8);
+      ordParse("m45,h20,c20"); orderChanged(); tick(100);
+      CHECK(ordNow == 'm' && infoPage == IP_FEED && feedOnly == 'm' && infoPageMs == 15000);            // three screens share 45 s
+      tick(44000); CHECK(infoPage == IP_FEED && ordNow == 'm'); tick(1200); CHECK(ordNow == 'h' && infoPage == IP_FEED && feedOnly == 'h' && infoPageMs == 20000);
+      tick(20100); CHECK(ordNow == 'c' && infoPage < 0 && feedOnly == 0);
+      useHa = ha; feedClearSrc('h'); }
+    // nothing at all to show: a dark panel when the clock is off too
+    clockOn = false; ordParse("c20,a20"); orderChanged(); tick(1000); CHECK(ordNow == 0 && litPixels() == 0);
+    clockOn = true; tick(1000); CHECK(ordNow == 'c' && litPixels() > 20);
+    // a message interrupts, and the order carries on afterwards
+    ordParse("c20,b20"); orderChanged(); tick(20200); CHECK(infoPage == IP_WEATHER);
+    noteText("HELLO"); CHECK(noteMode); tick(500); exitNote(); tick(30000); CHECK(!noteMode && (ordNow == 'c' || ordNow == 'b'));
+    // animations: one after another while the step has time left, and the one playing is never cut short
+    makeSynthCard("/tmp/rb/synth.img"); insertCard("/tmp/rb/synth.img"); card = sdOk && enabledAnims.size(); CHECK(card);
+    if (card) {
+      animEveryMin = 0; ordParse("a20,c20"); orderChanged(); tick(300); CHECK(ordNow == 'c' && !player.active);       // Animations switched off on Home: the step is passed over
+      animEveryMin = 5; ordParse("a20,c20"); orderChanged(); stopAnimation(); endInfo(); tick(100);
+      CHECK(ordNow == 'a' && player.active);
+      int guard = 0; while (millis() - ordStart < 19000 && guard++ < 4000) { tick(10); if (!player.active) { tick(20); CHECK(player.active || millis() - ordStart >= 20000); } }
+      CHECK(ordNow == 'a'); tick(1100);
+      if (player.active) { CHECK(ordNow == 'a'); guard = 0; while (player.active && guard++ < 6000) tick(10); }      // time is up: it finishes
+      tick(100); CHECK(ordNow == 'c' && !player.active);
+    }
+    stopAnimation(); insertCard(nullptr); feedClear();
+    feedLearn = 0; featMqtt = wasMq0; featWeather = wasWx; featFeed = wasFeed; featCountdown = wasCd; cdDate = wasDate; animEveryMin = wasAnim; clockOn = wasClock; ordParse(upgraded ? "c45,a45,b45,m45" : "c45,a45"); orderChanged(); endInfo(); tick(100); }
+
+  // ---- Show what's playing ----
+  { bool wasFeed = featFeed, wasHa = useHa, wasMq = featMqtt; featFeed = true; featMqtt = true; useHa = false; tick(100); feedClear(); long now = (long)time(nullptr);
+    auto send = [&](const char* id, const std::string& body, char src = 'm') { std::string p = "{" + body + ",\"ts\":" + std::to_string(now) + ",\"stale_after_s\":120}"; feedUpdate(id, (const uint8_t*)p.data(), p.size(), src); };
+    auto music = [&](int playing, int pos, char src = 'm') {
+      send("spotify.track", "\"text\":\"BLUE MONDAY\",\"order\":900", src); send("spotify.artist", "\"text\":\"NEW ORDER\",\"order\":901", src);
+      send("spotify.playing", std::string("\"text\":\"") + (playing ? "PLAYING" : "PAUSED") + "\",\"value\":" + std::to_string(playing) + ",\"order\":902", src);
+      send("spotify.progress", "\"text\":\"1:23/7:29\",\"value\":" + std::to_string(pos) + ",\"max\":449,\"order\":903", src);
+      send("spotify.art", "\"text\":\"https://i.scdn.co/image/abc\",\"order\":904", src); };
+    CHECK(!spotAvailable() && !has(page("/"), "playing") && !showPlaying(0));
+    music(1, 83);
+    CHECK(spotAvailable() && spotPlaying() && spot[0].track == "BLUE MONDAY" && spot[0].artist == "NEW ORDER" && spot[0].len == 449);
+    CHECK(spotPos(spot[0]) >= 83 && spotPos(spot[0]) < 86 && spotClock(449) == "7:29" && spotClock(59) == "0:59");
+    { Spot s = spot[0]; s.pos = 448; s.pts = now - 60; CHECK(spotPos(s) == 449);                        // never past the end
+      s = spot[0]; s.ts = now - 500; CHECK(spotStale(s)); }                                             // stale: the music has stopped
+    send("spotify.track", "\"text\":\"A VERY LONG TRACK NAME THAT GOES ON AND ON AND ON AND ON AND ON AND ON\",\"order\":900"); CHECK(spot[0].track.length() == 60);
+    music(1, 83);
+    // the five pieces arrive as readings that are switched off: they take none of the 24 squares
+    CHECK(feedShownCount() == 0 || !feedIsOn(*std::find_if(feedPieces.begin(), feedPieces.end(), [](const FeedPiece& p) { return p.id == "spotify.track"; })));
+    // Home: one drop-down and a button, only now that a source sends it
+    { std::string b = page("/");
+      CHECK(has(b, "<button>Show what's playing</button>") && has(b, "action=/playing") && !has(b, "Stop showing Spotify"));
+      for (auto n : {"Until the music stops", "30 minutes", "1 hour", "2 hours", "Until I stop it"}) CHECK(has(b, n));
+      CHECK(has(b, "<option value=0 selected>Until the music stops")); }
+    server.page("POST", "/playing", {{"a","show"},{"how","2"}});
+    CHECK(server.lastCode == 303 && playMode == 2 && playFor == 2 && prefPutInt()["playFor"] == 2 && has(page("/"), "<button>Stop showing Spotify</button>") && has(page("/"), "preview.bmp"));
+    tick(600);
+    { int green = 0, lit = 0; for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { if (dma->R[y][x] || dma->G[y][x]) lit++; if (y >= 26 && y <= 28 && dma->G[y][x] == 255 && dma->R[y][x] == 0) green++; }
+      CHECK(lit > 150 && green >= 3 * 15 && green < 3 * 40);                                             // the bar, about a fifth of the way along
+      CHECK(dma->R[27][127] || dma->G[27][127] || dma->R[27][126] || dma->G[27][126] || dma->R[26][127] || dma->G[30][127] || dma->R[30][127]); }   // the length at its right
+    CHECK(infoPage < 0 && !player.active);
+    tick(59UL * 60000UL); CHECK(playMode == 2); tick(61000UL); CHECK(playMode == 0);                     // one hour, then back to the Display order
+    server.page("POST", "/playing", {{"a","show"},{"how","0"}}); CHECK(playMode == 1);
+    now = (long)time(nullptr); music(0, 100); tick(60000); CHECK(playMode == 1);                         // a pause does not end it
+    tick(61000); CHECK(playMode == 0);                                                                   // two minutes of nothing does
+    music(1, 10); showPlaying(4); music(0, 10); tick(600000); CHECK(playMode == 3);                      // until I stop it
+    noteText("HELLO"); CHECK(noteMode && playMode == 3); exitNote(); tick(600); CHECK(playMode == 3);    // a message interrupts, then it is back
+    server.page("POST", "/playing", {{"a","stop"}}); CHECK(playMode == 0 && !has(page("/"), "Stop showing Spotify"));
+    // Home Assistant can supply it when Mintyserver does not; Mintyserver comes first when both do
+    feedClear(); useHa = true; CHECK(!spotAvailable()); music(1, 5, 'h'); CHECK(spotSrc() == 1 && has(page("/"), "Show what's playing"));
+    music(1, 5, 'm'); CHECK(spotSrc() == 0);
+    featFeed = false; CHECK(spotSrc() == 1); useHa = false; CHECK(!spotAvailable() && !has(page("/"), "Show what's playing"));
+    showPlaying(4); CHECK(playMode == 0);
+    feedClear(); featFeed = wasFeed; useHa = wasHa; featMqtt = wasMq; playFor = 0; saveSettings(); }
+
+  // ---- Display panel hardware: a page under Settings ----
+  { std::string b = page("/settings");
+    CHECK(has(b, "Display panel hardware") && has(b, "href=\"/settings/panel\""));
+    b = page("/settings/panel");
+    CHECK(server.lastCode == 200 && has(b, "<body class=one>") && has(b, "<div class=title>Display panel hardware</div>") && has(b, "Only change these if you have fitted different panels."));
+    for (auto n : {"Lit and unlit dots", "Left and right panels", "Signal speed", "Signal timing", "Stray dot guard", "class=actbar><button class=send>Save"}) CHECK(has(b, n));
+    CHECK(!has(b, "HUB08") && !has(b, "type=checkbox") && has(b, "<select name=clkmhz>"));
+    restartPending = false; int mhz = clkMHz; bool ph = clkPhase; int lb = latBlank;
+    server.page("POST", "/settings/panel", {{"invert","0"},{"swap","1"},{"clkmhz",std::to_string(mhz)},{"clkphase",ph ? "0" : "1"},{"latblank",std::to_string(lb)}});
+    CHECK(server.lastCode == 303 && swapPanels && !invertData && !restartPending && clkMHz == mhz && clkPhase == ph);       // no timing change: no restart
+    server.page("POST", "/settings/panel", {{"invert","0"},{"swap","0"},{"clkmhz",mhz == 16 ? "20" : "16"},{"clkphase",ph ? "0" : "1"},{"latblank",std::to_string(lb)}});
+    CHECK(restartPending && has(server.lastBody, "Restarting") && !swapPanels);
+    restartPending = false; clkMHz = mhz; saveSettings(); }
+
+  // ---- the old names: on no page, and not in the topics ----
+  { bool wasMq = featMqtt, wasHa = useHa; featMqtt = true; useHa = true;
+    for (auto& r : server.routes) {
+      if (r.first.rfind("GET /", 0) != 0 || r.first == "GET /info" || has(r.first, ".png") || has(r.first, ".bmp") || has(r.first, "/api/")) continue;
+      server.page("GET", r.first.substr(4).c_str()); std::string b = server.lastBody; for (auto& ch : b) ch = tolower(ch);
+      if (has(b, "runboard") || has(b, "rpi2dmd")) { fails++; std::cout << "FAIL: an old name on " << r.first << "\n"; }
+    }
+    CHECK(mqBase == "turbodmd/a3a4a5" && mqOldBase == "runboard/a3a4a5" && devId == "runboard_a3a4a5" && boardId() == "TD-A3A4A5");
+    mqtt.disconnect(); mqtt.subs.clear(); mqtt.pub.clear(); mqttRetryAt = 0; tick(100);
+    auto sub = [&](const char* t) { return std::count(mqtt.subs.begin(), mqtt.subs.end(), t) == 1; };
+    CHECK(mqtt.connected() && sub("turbodmd/a3a4a5/+/set") && sub("runboard/a3a4a5/+/set") && sub("turbodmd/a3a4a5/feed/+") && sub("runboard/a3a4a5/feed/+"));
+    CHECK(mqtt.pub["turbodmd/a3a4a5/status"] == "online" && has(mqtt.pub["turbodmd/a3a4a5/capabilities"], "\"product\":\"turbodmd\""));
+    CHECK(mqtt.pub.count("runboard/a3a4a5/capabilities") && mqtt.pub["runboard/a3a4a5/capabilities"] == "" && mqtt.pub["runboard/a3a4a5/status"] == "");   // cleared
+    CHECK(has(mqtt.pub["homeassistant/text/runboard_a3a4a5/message/config"], "\"uniq_id\":\"runboard_a3a4a5_message\"") && has(mqtt.pub["homeassistant/text/runboard_a3a4a5/message/config"], "\"obj_id\":\"turbodmd_message\"") &&
+          has(mqtt.pub["homeassistant/text/runboard_a3a4a5/message/config"], "\"~\":\"turbodmd/a3a4a5\""));                                                  // Home Assistant keeps the same entities
+    mqtt.inject("runboard/a3a4a5/message/set", "OLD TOPIC"); CHECK(noteMode && boardText() == "OLD TOPIC"); exitNote();                                     // an automation written before 2.7.0 still works
+    mqtt.inject("turbodmd/a3a4a5/message/set", "NEW TOPIC"); CHECK(noteMode && boardText() == "NEW TOPIC"); exitNote();
+    mqtt.inject("runboard/a3a4a5/feed/kitchen.temp", "{\"label\":\"KITCHEN\",\"text\":\"21\"}"); CHECK(feedPieces.size() == 1 && feedPieces[0].src == 'h');
+    mqtt.inject("turbodmd/a3a4a5/feed/spotify.playing", "{\"text\":\"PLAYING\",\"value\":1}"); CHECK(spotSrc() == 1);
+    CHECK(has(page("/feeds/connection"), "turbodmd/a3a4a5/feed/"));
+    feedClear(); featMqtt = wasMq; useHa = wasHa; mqtt.disconnect(); mqttRetryAt = 0; tick(100); }
+
+  // ---- updates: looked for hourly, an urgent one installs at once and only once, the daily check-in ----
+  { bool wasAuto = autoUpdate; String wasSkip = skipVer; autoUpdate = false; skipVer = "9.9.9"; int restarts = ESP.restarts; otaPending = false; installPending = false;
+    g_web["https://example.org/u.bin"] = {200, "URGENT-BINARY"}; Update.got = "";
+    g_web[updateUrl.s] = {200, "{\"product\":\"turbodmd\",\"version\":\"9.9.9\",\"bin\":\"https://example.org/u.bin\",\"auto_install_after\":\"2099-01-01\"}"};
+    CHECK(checkForUpdate() && updAvail && !updUrgent && updCheckin == "" && !urgentDue() && !autoUpdateDue());
+    nextUpdCheck = millis() + 3000; nextCheckin = millis() + 4000; g_lastPostUrl = "";
+    tick(6000); CHECK(Update.got == "" && ESP.restarts == restarts && g_lastPostUrl == "");               // not urgent, no check-in address: nothing happens
+    CHECK((long)(nextUpdCheck - millis()) > 3500000L && (long)(nextUpdCheck - millis()) <= 3600000L);     // the next look is an hour away
+    g_web[updateUrl.s] = {200, "{\"product\":\"turbodmd\",\"version\":\"9.9.9\",\"bin\":\"https://example.org/u.bin\",\"auto_install_after\":\"2099-01-01\",\"urgent\":true,\"checkin\":\"https://checkin.example/checkin\"}"};
+    g_web["https://checkin.example/checkin"] = {200, "ok"};
+    nextUpdCheck = millis(); nextCheckin = millis();
+    tick(200);
+    CHECK(updUrgent && Update.got == "URGENT-BINARY" && ESP.restarts == restarts + 1 && urgentDone == "9.9.9" && prefPut()["urgDone"] == "9.9.9");   // any hour, automatic updates off, reverted from before
+    CHECK(g_lastPostUrl == "https://checkin.example/checkin" && g_lastPostBody == "{\"id\":\"TD-A3A4A5\",\"product\":\"turbodmd\",\"version\":\"" FW_VERSION "\"}");
+    CHECK(g_lastHeaders["Content-Type"] == "application/json");
+    Update.got = ""; installing = false; testActive = false; nextUpdCheck = millis(); g_lastPostUrl = "";
+    tick(3000); CHECK(Update.got == "" && ESP.restarts == restarts + 1 && !urgentDue() && g_lastPostUrl == "");   // forced once: a Revert afterwards sticks; one check-in a day
+    g_web[updateUrl.s] = {200, "{\"product\":\"turbodmd\",\"version\":\"9.9.10\",\"bin\":\"https://example.org/u.bin\",\"urgent\":\"yes\",\"checkin\":\"http://plain.example/checkin\"}"};
+    checkForUpdate(); CHECK(!updUrgent && !urgentDue() && !checkIn());                                   // only a true mark, only an https address
+    g_web.erase("https://checkin.example/checkin"); updCheckin = "https://checkin.example/checkin"; CHECK(!checkIn());     // a failure changes nothing
+    g_web[updateUrl.s] = {200, "{\"version\":\"" FW_VERSION "\",\"bin\":\"x\",\"urgent\":true}"}; checkForUpdate(); CHECK(!urgentDue());
+    urgentDone = ""; autoUpdate = wasAuto; skipVer = wasSkip; updAvail = false; updUrgent = false; updCheckin = ""; ESP.restarts = restarts; }
+  exitNote(); endInfo(); stopAnimation(); tick(100);
+  std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
+}
 int main() {
   setup();
   // Tests written before 2.5.0 feed readings in and expect them on the panel. They run as a board that is
@@ -1100,11 +1307,12 @@ int main() {
   noteText("HELLO WORLD|HI"); CHECK(noteMode && boardText() == "HELLO WORLD / HI");
   // panel timing settings: defaults, page shows them, change -> restart, no change -> no restart
   CHECK(clkMHz == 8 && clkPhase && latBlank == 4);
-  server.request("GET", "/display", "", ""); CHECK(server.lastBody.find("value=8 selected") != std::string::npos);
-  auto post = [&](std::map<std::string, std::string> a) { server.args = a; server.routes["POST /display"](); };
-  std::map<std::string, std::string> base = {{"holdmin","10"},{"bright","50"},{"rgain","100"},{"ggain","0"},{"animevery","5"},{"animspeed","100"},{"flipms","60"},{"flipsteps","12"},{"clock24","1"},{"clkmhz","8"},{"clkphase","1"},{"latblank","4"}};
+  server.request("GET", "/settings/panel", "", ""); CHECK(server.lastBody.find("value=8 selected") != std::string::npos);
+  auto post = [&](std::map<std::string, std::string> a) { server.args = a; server.routes["POST /settings/panel"](); };
+  std::map<std::string, std::string> base = {{"invert","0"},{"swap","0"},{"clkmhz","8"},{"clkphase","0"},{"latblank","4"}};
+  server.args = {{"bright","50"}}; server.routes["POST /display"]();
   post(base); tick(2000); CHECK(ESP.restarts == 0 && brightness == 128 && brightnessPct() == 50);
-  auto b2 = base; b2["clkmhz"] = "10"; b2.erase("clkphase"); b2["latblank"] = "8";
+  auto b2 = base; b2["clkmhz"] = "10"; b2["clkphase"] = "1"; b2["latblank"] = "8";
   post(b2); CHECK(server.lastCode == 200 && clkMHz == 10 && !clkPhase && latBlank == 8);
   tick(500); CHECK(ESP.restarts == 0); tick(700); CHECK(ESP.restarts >= 1);
   auto b3 = base; b3["clkmhz"] = "3"; b3["latblank"] = "99"; post(b3); CHECK(clkMHz == 10 && latBlank == 8);
@@ -1139,6 +1347,8 @@ int main() {
   v25tests(true);      // a board upgraded from 2.4.0, with the settings that version saved
   v26tests(false);     // a brand-new board
   v26tests(true);      // a board upgraded from 2.5.0, with the settings that version saved
+  v27tests(false);     // a brand-new board
+  v27tests(true);      // a board upgraded from 2.6.0, with the settings that version saved
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
@@ -1147,7 +1357,7 @@ int main() {
   // TD_PAGES=<folder>: write each web page there as HTML, for looking at in a browser (not a test)
   if (const char* dir = getenv("TD_PAGES")) {
     server.headers.clear(); server.authOk = true; apMode = false; adminPass = ADMIN_PASS; updAvail = true; updLatest = "2.7.0"; fwPrev = "2.5.0"; updNotes = "Changes to the clock\nChanges to colour picking\nChanges to feeds\nChanges to Wi-Fi\nand other changes";
-    const char* pg[][2] = {{"/","home"},{"/display","display"},{"/display/dark","display-dark"},{"/display/clock","display-clock"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/feeds/schedule","feeds-schedule"},{"/feeds/setup","feeds-setup"},{"/feeds/connection","feeds-connection"},{"/mintyserver","mintyserver"},{"/files","files"},{"/wifi","wifi"},{"/updates","updates"},{"/diag","diag"},{"/info","info"},
+    const char* pg[][2] = {{"/","home"},{"/display","display"},{"/display/dark","display-dark"},{"/display/clock","display-clock"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/display/order","display-order"},{"/settings","settings"},{"/settings/panel","settings-panel"},{"/feeds/setup","feeds-setup"},{"/feeds/connection","feeds-connection"},{"/mintyserver","mintyserver"},{"/files","files"},{"/wifi","wifi"},{"/updates","updates"},{"/diag","diag"},{"/info","info"},
       {"/what","what"},{"/message","message"},{"/message/scheduled","scheduled"},{"/settings","settings"},{"/settings/splash","settings-splash"},{"/settings/tests","settings-tests"},{"/settings/system","settings-system"}};
     auto put = [&](const std::string& name, const std::string& body) { FILE* f = fopen((std::string(dir) + "/" + name).c_str(), "wb"); if (f) { fwrite(body.data(), 1, body.size(), f); fclose(f); } };
     // some life for the pictures: a message on the panel, two waiting, and readings that fill the 24 squares
@@ -1162,6 +1372,13 @@ int main() {
     wmSetAs = 1; server.page("GET", "/message"); put("message-vesta.html", server.lastBody); wmSetAs = 0;
     showWebMessage("Hi Paul", 1, 1, 2, 0); server.page("GET", "/preview.bmp"); { FILE* f = fopen((std::string(dir) + "/preview.bmp").c_str(), "wb"); if (f) { fwrite(server.lastBody.data(), 1, server.lastBody.size(), f); fclose(f); } }
     for (auto& x : pg) { server.page("GET", x[0]); put(std::string(x[1]) + ".html", server.lastBody); }
+    // Show what's playing: the Home page with its button, and the panel
+    { exitNote(); long now = (long)time(nullptr);
+      auto sp = [&](const char* id, const std::string& b) { mqtt.inject(std::string("mintyserver/feed/turbodmd/") + id, "{" + b + ",\"ts\":" + std::to_string(now) + ",\"stale_after_s\":120}"); };
+      sp("spotify.track", "\"text\":\"BLUE MONDAY\""); sp("spotify.artist", "\"text\":\"NEW ORDER\""); sp("spotify.playing", "\"text\":\"PLAYING\",\"value\":1"); sp("spotify.progress", "\"text\":\"3:03/7:29\",\"value\":183,\"max\":449");
+      server.page("GET", "/"); put("home-playing.html", server.lastBody);
+      showPlaying(4); tick(100); server.page("GET", "/preview.bmp"); put("playing.bmp", server.lastBody);
+      server.page("GET", "/"); put("home-stop.html", server.lastBody); stopPlaying(); }
     { const char* cv[][5] = {{"clock-run.bmp","1","run","18","red"},{"clock-fire.bmp","0","bold","18","fire"},{"clock-traffic.bmp","1","arcade","16","traffic"},{"clock-meadow.bmp","0","terminal","32","meadow"}};
       for (auto& x : cv) { server.page("GET", "/display/clock/preview.bmp", {{"h",x[1]},{"f",x[2]},{"z",x[3]},{"c",x[4]}}); put(x[0], server.lastBody); } }
     exitNote(); clock24 = false; drawClock(); server.page("GET", "/preview.bmp"); put("clock-12h.bmp", server.lastBody); clock24 = true; drawClock(); server.page("GET", "/preview.bmp"); put("clock-24h.bmp", server.lastBody);

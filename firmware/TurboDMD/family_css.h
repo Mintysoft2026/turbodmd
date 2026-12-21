@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: e2b181a3f271d2b623fa236288ac5802d06bbd1ec41f18ebea6f7ad1976d0238
+// SHA-256 of family.css: cb8c342d1f3cfca53e7d9baace0d259102e4791a84add55cc30c9dfa97375399
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -127,7 +127,7 @@ const char FAMILY_CSS[] PROGMEM =
   ".drow input[type=checkbox]{width:28px;height:28px}\n"
   ".dnote{font-size:15px;color:var(--dim);margin:0 0 10px}\n"
   ".dtimes{display:flex;align-items:center;gap:10px;margin:0 0 12px;color:var(--dim)}.dtimes select{flex:1;min-width:0;min-height:44px}\n"
-  ".dform{padding-bottom:84px}.dform>.srow{border-top:1px solid var(--line)}\n"
+  ".dform{padding-bottom:24px}.dform>.srow{border-top:1px solid var(--line)}\n"
   ".dsave{position:fixed;left:0;right:0;bottom:0;padding:10px 14px 14px;background:var(--bg);border-top:1px solid var(--line)}\n"
   ".f label.drow{display:flex;margin:0}.cform .drow{border-bottom:1px solid var(--line)}.cform .mled{width:95vw;margin:8px 0 6px calc(50% - 47.5vw)}\n"
   ".cform .mled img{width:100%;height:auto}\n"
@@ -139,4 +139,12 @@ const char FAMILY_CSS[] PROGMEM =
   ".ulist{margin:10px 0 4px;padding-left:22px;line-height:1.7}\n"
   ".umore{color:var(--dim);font-size:15px;margin-left:22px}\n"
   "button.wide{display:block;width:100%;min-height:48px;margin:0;border-radius:12px;background:none;border:2px solid var(--dim);color:var(--text);font-weight:700;font-size:17px}\n"
-  ".mform .rad{align-items:center;gap:18px;margin:6px 0 2px}.mform .rad>span{font-size:13px;color:var(--dim)}.mform label.drow{border-top:0;min-height:48px}\n";
+  ".mform .rad{align-items:center;gap:18px;margin:6px 0 2px}.mform .rad>span{font-size:13px;color:var(--dim)}.mform label.drow{border-top:0;min-height:48px}\n"
+  ".ostp{display:flex;gap:5px;align-items:center;margin:0 0 6px}.ostp[hidden]{display:none}\n"
+  ".ostp .n{flex:0 0 14px;text-align:center;color:var(--dim);font-weight:600}\n"
+  ".ostp select{flex:1 1 auto;min-width:0;min-height:42px;margin:0;font-size:13px}.ostp select.t{flex:0 0 116px}\n"
+  ".ostp .bin{flex:0 0 34px;height:42px;padding:0;margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;color:var(--accent);display:flex;align-items:center;justify-content:center}\n"
+  ".oadd{width:100%;margin:2px 0 4px;padding:9px;background:var(--card);border:1px dashed var(--dim);color:var(--text);border-radius:10px;font-size:16px;font-weight:600}\n"
+  ".oadd[hidden]{display:none}.oagain{color:var(--dim);text-align:center;font-size:13px;margin:2px 0 6px}\n"
+  ".oform .otr{margin-top:4px}.pform .two{margin-bottom:0}.pform label{margin:2px 12px 2px 0;white-space:nowrap}.pform input,.pform select{min-height:38px}\n"
+  ".hplay{display:flex;flex-direction:column;gap:8px;margin:8px 0}.hplay select,.hplay button{width:100%;margin:0}\n";

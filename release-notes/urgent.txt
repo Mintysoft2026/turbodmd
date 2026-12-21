@@ -1,0 +1,3 @@
+# Versions listed here (one per line, e.g. 2.7.1) are URGENT: every board on 2.7.0 or later installs them
+# within about an hour, at any time of day, whatever its automatic-update choice. Forced once only: an owner
+# may still press Revert afterwards. A version that is also in hold.txt is never urgent.
