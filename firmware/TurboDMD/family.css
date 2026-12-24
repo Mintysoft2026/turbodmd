@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 7.
+/* TurboDMD Family web style, version 8.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -6,14 +6,10 @@
 :root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-main{max-width:860px;margin:0 auto;padding:12px 14px 60px}
+main{max-width:860px;margin:0 auto;padding:12px 14px 96px}
 header{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 14px 8px;background:#08090c;border-bottom:1px solid var(--line)}
 header .brand{display:flex;justify-content:center;width:100%;text-decoration:none}
 header .brand img{width:80%;max-width:480px;height:auto;display:block}
-header nav{display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
-header nav a{color:var(--dim);text-decoration:none;padding:8px 10px;border-radius:8px;font-size:14px;font-weight:500}
-header nav a:hover{background:var(--card);color:var(--text)}
-header nav a.on{background:var(--accent);color:var(--on-accent);font-weight:700}
 a{color:var(--accent)}
 h1{font-size:22px;margin:14px 0 8px}
 h2{font-size:16px;margin:0 0 8px}
@@ -54,9 +50,8 @@ label.pw input{flex:1 1 auto;min-width:0;max-width:16em}
 footer form{margin-top:8px}
 footer button{font-size:13px;padding:6px 12px}
 /* --- version 2: the Feeds pages. Every page with body.one fits one phone screen, no scrolling. --- */
-.one main{padding:8px 14px 76px}.one h1,.one footer{display:none}
+.one main{padding:8px 14px 136px}.one h1,.one footer{display:none}
 .one header{padding:8px 14px 6px;gap:4px}.one header .brand img{width:46%}
-.one header nav a{padding:5px 7px;font-size:13px}
 .back{display:inline-flex;align-items:center;gap:4px;color:var(--accent);text-decoration:none;font-weight:600;margin:4px 0 2px}
 .title{font-size:19px;font-weight:700;margin:2px 0 6px}
 .stack{border-top:1px solid var(--line)}
@@ -85,14 +80,13 @@ details.inf>div{display:block;font-size:13px;color:var(--dim);margin:6px 0;white
 .f input:not([type=checkbox]):not([type=color]),.f select{width:100%}
 .f .two{display:flex;gap:10px}.f .two>label{flex:1;min-width:0}.f .two button{width:100%;margin:0}
 .f label.clr{display:inline;margin:0;font-size:13px;color:var(--dim)}.f label.clr input{width:16px;height:16px}
-.savebar{position:fixed;left:14px;bottom:10px;margin:0}.savebar button{margin:0}
+.savebar{position:fixed;left:14px;bottom:82px;margin:0}.savebar button{margin:0}
 .note{font-size:13px;color:var(--dim);margin:8px 0}
 .skull .flag{font-size:56px;line-height:1.1;text-align:center;margin-top:6px}
 /* --- version 3: the splash screen, Home, Send a message and Settings. Final buttons sit at the bottom of the screen. --- */
 #splash{position:fixed;inset:0;z-index:99;background:#000;display:flex;align-items:center;justify-content:center}
 #splash img{width:90%}
 #splash div{position:fixed;left:0;right:0;bottom:22px;text-align:center;color:#fff;font-size:15px}
-.one header nav a{padding:4px 6px;font-size:12.5px}
 .hpv{display:block;width:95vw;max-width:none;margin:6px 0 10px calc(50% - 47.5vw);image-rendering:pixelated;background:#000;border:1px solid var(--line);border-radius:6px}
 button.rowbtn{width:100%;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;margin:0;font:inherit;text-align:left;cursor:pointer}
 .mform textarea{width:100%;font-size:16px;margin:0}
@@ -101,13 +95,13 @@ button.rowbtn{width:100%;background:none;border:0;border-bottom:1px solid var(--
 .csel .cbtn{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:0;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);font-weight:400;font-size:16px}
 .csel i{flex:0 0 22px;width:22px;height:22px;border-radius:5px;border:1px solid #555;display:block}
 .csel .cbtn b{margin-left:auto;flex:0 0 12px;width:12px;height:8px;background:var(--dd) no-repeat center/12px 8px}
-.cmenu{position:absolute;left:0;right:0;top:48px;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.cmenu{position:absolute;left:0;right:0;top:48px;z-index:7;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .cmenu button{display:flex;align-items:center;gap:8px;width:100%;min-height:42px;margin:0;padding:0 10px;border-radius:0;background:none;color:var(--text);font-weight:400;font-size:16px}
 .mled{margin-top:8px;background:#000;border:1px solid var(--line);border-radius:6px;overflow:hidden;position:relative}
 .mled img{display:block;height:100%;max-width:none;margin:0 auto;image-rendering:pixelated}
 .mled.sc img{margin:0;animation:mscroll var(--d,6s) linear infinite}
 @keyframes mscroll{from{transform:translateX(var(--w,100%))}to{transform:translateX(-100%)}}
-.actbar{position:fixed;left:14px;right:14px;bottom:14px}
+.actbar{position:fixed;left:14px;right:14px;bottom:80px}
 .slim{display:block;text-align:center;color:var(--text);font-weight:600;text-decoration:none;padding:0 0 8px}
 button.send{display:block;width:100%;height:52px;margin:0;border-radius:12px;font-weight:800;font-size:20px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .shade{position:fixed;inset:0;z-index:8;background:rgba(0,0,0,.6)}
@@ -117,13 +111,13 @@ button.send{display:block;width:100%;height:52px;margin:0;border-radius:12px;fon
 .sched .l small{display:block;color:var(--dim);font-size:12px;margin-top:2px}
 .sched form{margin:0 0 0 auto}.sched button,.sched .btn{margin:0;min-height:40px;padding:8px 10px}
 .acts{display:grid;grid-template-columns:1fr;gap:8px;margin:8px 0}.acts.two{grid-template-columns:1fr 1fr}.acts button{width:100%;margin:0}
-.gauge{position:fixed;left:14px;right:14px;bottom:10px}
+.gauge{position:fixed;left:14px;right:14px;bottom:82px}
 .gauge .gcap{font-size:13px;color:var(--dim);margin-bottom:5px}.gauge .gcap b{color:var(--text)}
 .gauge .gsq{display:grid;grid-template-columns:repeat(12,1fr);gap:4px}
 .gauge .gsq i{display:block;height:14px;border-radius:3px;background:var(--card);border:1px solid var(--line)}
 .gauge .gsq i.f{background:#1f8a3b;border-color:#1f8a3b}.gauge .gsq i.full{background:#b3261e;border-color:#b3261e}
 .fullmsg{margin:0 0 6px;padding:6px 10px;border-radius:8px;background:#421a1a;color:#ffb4ab;font-size:13px;font-weight:600}
-.srow.wrap .tx b{white-space:normal}
+.srow.wrap .tx b{white-space:normal}.srow.wrap .tx span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 /* --- version 4: every drop-down shows a down arrow at its right edge; the Display and Clock pages. --- */
 :root{--dd:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1h10L6 7z' fill='%23eceef2'/%3E%3C/svg%3E")}
 select{-webkit-appearance:none;appearance:none;background-image:var(--dd);background-repeat:no-repeat;background-position:right 10px center;background-size:12px 8px;padding-right:30px}
@@ -132,8 +126,7 @@ select{-webkit-appearance:none;appearance:none;background-image:var(--dd);backgr
 .drow input[type=checkbox]{width:28px;height:28px}
 .dnote{font-size:15px;color:var(--dim);margin:0 0 10px}
 .dtimes{display:flex;align-items:center;gap:10px;margin:0 0 12px;color:var(--dim)}.dtimes select{flex:1;min-width:0;min-height:44px}
-.dform{padding-bottom:24px}.dform>.srow{border-top:1px solid var(--line)}
-.dsave{position:fixed;left:0;right:0;bottom:0;padding:10px 14px 14px;background:var(--bg);border-top:1px solid var(--line)}
+.dform #dk0,.dform #dk1{border-top:1px solid var(--line);padding-top:10px}
 .f label.drow{display:flex;margin:0}.cform .drow{border-bottom:1px solid var(--line)}.cform .mled{width:95vw;margin:8px 0 6px calc(50% - 47.5vw)}
 .cform .mled img{width:100%;height:auto}
 .cap{font-size:13px;color:var(--dim);margin:6px 0 0}
@@ -147,16 +140,16 @@ select{-webkit-appearance:none;appearance:none;background-image:var(--dd);backgr
 button.wide{display:block;width:100%;min-height:48px;margin:0;border-radius:12px;background:none;border:2px solid var(--dim);color:var(--text);font-weight:700;font-size:17px}
 .mform .rad{align-items:center;gap:18px;margin:6px 0 2px}.mform .rad>span{font-size:13px;color:var(--dim)}.mform label.drow{border-top:0;min-height:48px}
 /* --- version 6: the Display order page, Display panel hardware, Show what's playing. --- */
-.ostp{display:flex;gap:5px;align-items:center;margin:0 0 6px}.ostp[hidden]{display:none}
+.ostp{display:flex;gap:5px;align-items:center;margin:0 0 4px}.ostp[hidden]{display:none}
 .ostp .n{flex:0 0 14px;text-align:center;color:var(--dim);font-weight:600}
-.ostp select{flex:1 1 auto;min-width:0;min-height:42px;margin:0;font-size:13px}.ostp select.t{flex:0 0 116px}
-.ostp .bin{flex:0 0 34px;height:42px;padding:0;margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;color:var(--accent);display:flex;align-items:center;justify-content:center}
-.oadd{width:100%;margin:2px 0 4px;padding:9px;background:var(--card);border:1px dashed var(--dim);color:var(--text);border-radius:10px;font-size:16px;font-weight:600}
-.oadd[hidden]{display:none}.oagain{color:var(--dim);text-align:center;font-size:13px;margin:2px 0 6px}
-.oform .otr{margin-top:4px}.pform .two{margin-bottom:0}.pform label{margin:2px 12px 2px 0;white-space:nowrap}.pform input,.pform select{min-height:38px}
+.ostp select{flex:1 1 auto;min-width:0;min-height:36px;padding-top:4px;padding-bottom:4px;margin:0;font-size:13px}.ostp select.t{flex:0 0 116px}
+.ostp .bin{flex:0 0 34px;height:36px;min-height:36px;padding:0;margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;color:var(--accent);display:flex;align-items:center;justify-content:center}
+.oadd{width:100%;margin:2px 0;padding:5px;min-height:38px;background:var(--card);border:1px dashed var(--dim);color:var(--text);border-radius:10px;font-size:16px;font-weight:600}
+.oadd[hidden]{display:none}.oagain{color:var(--dim);text-align:center;font-size:13px;margin:0 0 4px}
+.f .otr{display:flex;align-items:center;gap:10px;margin:0}.f .otr select{flex:1;min-width:0;min-height:36px;padding-top:4px;padding-bottom:4px}.pform .two{margin-bottom:0}.pform label{margin:2px 12px 2px 0;white-space:nowrap}.pform input,.pform select{min-height:34px;padding-top:4px;padding-bottom:4px}
+.ptick{flex:1;min-width:0;align-self:center;font-size:14px}.pform .ptick label{margin:4px 0}
 .hplay{display:flex;flex-direction:column;gap:8px;margin:8px 0}.hplay select,.hplay button{width:100%;margin:0}
-/* --- version 7: two tabs, Home and Settings; Diagnostics and Wi-Fi settings as short pages. --- */
-header nav,.one header nav{gap:10px}header nav a,.one header nav a{padding:7px 26px;font-size:16px}
+/* --- version 7: Diagnostics and Wi-Fi settings as short pages. --- */
 .signout{margin-top:14px}
 .rpage{display:flex;flex-direction:column;gap:8px;height:calc(100vh - 285px);height:calc(100dvh - 285px);min-height:220px}
 .rpage textarea{flex:1 1 auto;min-height:0;width:100%;resize:none}.rpage p,.rpage .plist{margin:0}
@@ -165,3 +158,11 @@ header nav,.one header nav{gap:10px}header nav a,.one header nav a{padding:7px 2
 .steps{padding-left:22px;margin:8px 0}.steps li{margin:8px 0}code{font:14px ui-monospace,Consolas,monospace;color:var(--accent);overflow-wrap:anywhere}
 .actbar .wide+.send{margin-top:8px}.send.bad{background:var(--danger);color:#fff}
 .wform label.pw input{max-width:none}.wform select{width:100%}
+/* --- version 8: four tabs of one size, fixed at the bottom of the screen; Save buttons sit just above them. --- */
+nav{position:fixed;left:0;right:0;bottom:0;z-index:6;height:72px;display:flex;justify-content:center;gap:4px;padding:5px 6px;background:#08090c;border-top:1px solid var(--line)}
+nav a{flex:0 1 25%;min-width:0;max-width:210px;display:flex;flex-direction:column;align-items:center;gap:3px;padding-top:6px;border-radius:14px;color:var(--dim);text-decoration:none;font-size:11px;line-height:12px;font-weight:600;text-align:center}
+nav a svg{width:23px;height:23px;flex:none}nav a.on{color:var(--accent);background:var(--card)}
+.hplay label{margin:0;font-size:13px;color:var(--dim)}.hplay form{margin:0}
+.uok{color:var(--ok);font-size:15px;margin-top:-8px}
+.rcard{padding:8px 14px;margin:6px 0}.rcard .dim{font-size:14px}.rcard button,.rcard .btn{display:block;width:100%;margin:6px 0 0;min-height:42px;padding:8px;border-radius:12px;font-weight:700;font-size:17px;text-align:center}
+.rcard .steps{font-size:14px;margin:4px 0}.rcard .steps li{margin:1px 0;line-height:1.3}
