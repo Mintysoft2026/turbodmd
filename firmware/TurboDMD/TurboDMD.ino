@@ -52,7 +52,8 @@
 #include <algorithm>
 #include "esp_ota_ops.h"
 #include "roots.h"
-#include "family_css.h"   // the page style shared with TurboDMD Colour (made by tools/make_assets.py)
+#include "family_css.h"
+#include "tabs_js.h"   // the page style shared with TurboDMD Colour (made by tools/make_assets.py)
 #include "logo.h"         // the logo for the web pages and for the panel (made by tools/make_assets.py)
 #include "icons.h"        // the home-screen icons for phones (made by tools/make_assets.py)
 #include "fonts.h"        // the message fonts and the clock font Run 18 (made by tools/make_assets.py)
@@ -131,7 +132,7 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.9.0 = four tabs at the bottom of the screen (Home, Settings, Firmware update, About); Clock setup and
 //         Board setup under Settings, the dark period on the Board setup page; the clock has no off switch;
 //         up to eight steps in the Display order; Revert on the hidden /revert page.
-#define FW_VERSION "2.9.0"
+#define FW_VERSION "2.9.1"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -3311,7 +3312,7 @@ String svgIcon(const char* paths);
 // the web app is opened (the browser remembers it until the app is closed), not from page to page.
 String splashHtml() {
   if (!splashOn || apMode) return "";
-  return "<div id=splash><img src=/logo.png alt=''><div>Version " FW_VERSION "</div></div>"
+  return "<div id=splash><img src='/logo.png?v=" FW_VERSION "' width=480 height=120 style='height:auto;aspect-ratio:4/1' alt=''><div>Version " FW_VERSION "</div></div>"
          "<script>(function(){var s=document.getElementById('splash');try{if(sessionStorage.getItem('splash')){s.remove();return}"
          "sessionStorage.setItem('splash','1')}catch(e){}setTimeout(function(){s.remove()}," + String(constrain(splashSecs, 1, 10) * 1000) + ")})()</script>";
 }
@@ -3320,9 +3321,9 @@ String pageHead(const char* title, const char* active = "", bool menu = true, co
   String h = F("<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
                "<meta name=theme-color content='#08090c'><meta name=apple-mobile-web-app-capable content=yes>"
                "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=icon type=image/png sizes=192x192 href=/icon-192.png>"
-               "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href=/family.css><style>:root{--accent:#ffb300}</style>");
+               "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href='/family.css?v=" FW_VERSION "'><script src='/tabs.js?v=" FW_VERSION "'></script><style>:root{--accent:#ffb300}</style>");
   h += extraHead;
-  h += "<title>" + String(title) + " &middot; " PRODUCT_NAME "</title></head><body" + String(one ? " class=one" : "") + ">" + splashHtml() + "<header><a class=brand href=/><img src=/logo.png alt='" PRODUCT_NAME "'></a></header>";
+  h += "<title>" + String(title) + " &middot; " PRODUCT_NAME "</title></head><body" + String(one ? " class=one" : "") + ">" + splashHtml() + "<header><a class=brand href=/><img src='/logo.png?v=" FW_VERSION "' width=480 height=120 style='aspect-ratio:4/1' alt='" PRODUCT_NAME "'></a></header>";
   if (menu) {
     const char* const icons[] = {IC_HOME, IC_COG, IC_DOWN, IC_INFO}; int i = 0;
     h += "<nav>";
@@ -3488,8 +3489,11 @@ void handleLogout() {
 }
 
 // ---------------- style and logo (no password: the sign-in and setup pages need them) ----------------
-void handleCss() { server.sendHeader("Cache-Control", "max-age=3600"); server.send_P(200, "text/css", FAMILY_CSS); }
-void handleLogoPng() { server.sendHeader("Cache-Control", "max-age=86400"); server.send_P(200, "image/png", (const char*)LOGO_PNG, LOGO_PNG_LEN); }
+// The pages ask for these three with the version in the address (?v=), so a phone keeps them until the next update
+void keepOnPhone() { server.sendHeader("Cache-Control", server.hasArg("v") ? "max-age=31536000, immutable" : "max-age=3600"); }
+void handleTabsJs() { keepOnPhone(); server.send_P(200, "application/javascript", TABS_JS); }
+void handleCss() { keepOnPhone(); server.send_P(200, "text/css", FAMILY_CSS); }
+void handleLogoPng() { keepOnPhone(); server.send_P(200, "image/png", (const char*)LOGO_PNG, LOGO_PNG_LEN); }
 // Home-screen icons: a phone asks for these without signing in
 void handleIcon180() { server.sendHeader("Cache-Control", "max-age=86400"); server.send_P(200, "image/png", (const char*)ICON180_PNG, ICON180_PNG_LEN); }
 void handleIcon192() { server.sendHeader("Cache-Control", "max-age=86400"); server.send_P(200, "image/png", (const char*)ICON192_PNG, ICON192_PNG_LEN); }
@@ -3538,8 +3542,7 @@ String homeMsg; bool homeMsgBad = false;
 String banners() {
   String h;
   if (adminPass == ADMIN_PASS) h += F("<div class='banner warn'><a href=/wifi/password><b>Change the password</b></a></div>");
-  if (otaPending) h += F("<div class=banner><b>Version " FW_VERSION " is on trial</b></div>");
-  else if (updAvail) h += "<div class=banner><a href=/updates><b>Version " + esc(updLatest) + " is available</b></a></div>";
+  if (updAvail && !otaPending) h += "<div class=banner><a href=/updates><b>Version " + esc(updLatest) + " is available</b></a></div>";
   return h;
 }
 // Buttons on the Settings pages come back to the page they are on
@@ -4320,7 +4323,7 @@ void handleHome() {
     h += F("</select></form></div>");
   } else if (can) h += F("<form method=post action=/playing class=hplay><input type=hidden name=a value=show><button>Show what's playing on Spotify now</button></form>");
   h += String("<script>setInterval(function(){if(!document.hidden)fetch('/api/playing',{cache:'no-store'}).then(function(r){return r.json()})"
-              ".then(function(d){if(d.on!=") + (playMode ? "true" : "false") + "||d.can!=" + (can ? "true" : "false") + ")location.reload()}).catch(function(){})},4000)</script>";
+              ".then(function(d){if(!document.getElementById('pv'))return;if(d.on!=") + (playMode ? "true" : "false") + "||d.can!=" + (can ? "true" : "false") + ")location.reload()}).catch(function(){})},4000)</script>";
   server.send(200, "text/html", h + pageFoot());
 }
 // ---- Display a custom message ----
@@ -4833,7 +4836,7 @@ void handleRevertPage() {
   if (canSwitchBack()) {
     String prev = fwPrev.length() ? "version " + esc(fwPrev) : String("the previous version");
     h += "<div class=dim>Keeps your settings.</div><button class=bad name=a value=rollback onclick=\"return confirm('Revert to " + prev + " and restart?')\">Revert to " + prev + "</button>";
-  } else h += otaPending ? "<div class=dim>This version is still on trial</div>" : "<div class=dim>There is no previous version on this board</div>";
+  } else h += otaPending ? "<div class=dim>This version has only just been installed. Try again in a minute.</div>" : "<div class=dim>There is no previous version on this board</div>";
   h += "</form><div class='card rcard'><b>Install a file by hand</b><div class=dim>For when an update can't be reached the usual way.</div><a class='btn alt' href=/update>Choose an update file</a></div>";
   server.send(200, "text/html", h + pageFoot());
 }
@@ -4951,6 +4954,7 @@ void setup() {
   server.collectHeaders(webHdrs, 1);
   server.on("/family.css", HTTP_GET, handleCss);
   server.on("/logo.png", HTTP_GET, handleLogoPng);
+  server.on("/tabs.js", HTTP_GET, handleTabsJs);
   server.on("/apple-touch-icon.png", HTTP_GET, handleIcon180);
   server.on("/apple-touch-icon-precomposed.png", HTTP_GET, handleIcon180);
   server.on("/icon-192.png", HTTP_GET, handleIcon192);
