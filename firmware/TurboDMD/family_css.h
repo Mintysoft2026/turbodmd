@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: cb8c342d1f3cfca53e7d9baace0d259102e4791a84add55cc30c9dfa97375399
+// SHA-256 of family.css: 6dcd8d6e71094fab70e9316259e68634f51e19ed7b141d841e602ae48949181d
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -147,4 +147,13 @@ const char FAMILY_CSS[] PROGMEM =
   ".oadd{width:100%;margin:2px 0 4px;padding:9px;background:var(--card);border:1px dashed var(--dim);color:var(--text);border-radius:10px;font-size:16px;font-weight:600}\n"
   ".oadd[hidden]{display:none}.oagain{color:var(--dim);text-align:center;font-size:13px;margin:2px 0 6px}\n"
   ".oform .otr{margin-top:4px}.pform .two{margin-bottom:0}.pform label{margin:2px 12px 2px 0;white-space:nowrap}.pform input,.pform select{min-height:38px}\n"
-  ".hplay{display:flex;flex-direction:column;gap:8px;margin:8px 0}.hplay select,.hplay button{width:100%;margin:0}\n";
+  ".hplay{display:flex;flex-direction:column;gap:8px;margin:8px 0}.hplay select,.hplay button{width:100%;margin:0}\n"
+  "header nav,.one header nav{gap:10px}header nav a,.one header nav a{padding:7px 26px;font-size:16px}\n"
+  ".signout{margin-top:14px}\n"
+  ".rpage{display:flex;flex-direction:column;gap:8px;height:calc(100vh - 285px);height:calc(100dvh - 285px);min-height:220px}\n"
+  ".rpage textarea{flex:1 1 auto;min-height:0;width:100%;resize:none}.rpage p,.rpage .plist{margin:0}\n"
+  ".plist{flex:0 1 auto;max-height:40%;overflow:auto;padding-left:20px;font-size:14px}\n"
+  ".about{font-size:13.5px;padding:4px 14px}.about ul{padding-left:18px}.about p{margin:8px 0}\n"
+  ".steps{padding-left:22px;margin:8px 0}.steps li{margin:8px 0}code{font:14px ui-monospace,Consolas,monospace;color:var(--accent);overflow-wrap:anywhere}\n"
+  ".actbar .wide+.send{margin-top:8px}.send.bad{background:var(--danger);color:#fff}\n"
+  ".wform label.pw input{max-width:none}.wform select{width:100%}\n";

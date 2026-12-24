@@ -116,9 +116,9 @@ Every release has two files:
 
 ### First start
 - If it already knows a Wi-Fi network (from older firmware or an earlier setup), it joins it and shows its version, IP address and turbodmd.local for 10 seconds.
-- Otherwise the panel says **WIFI SETUP**. Join the Wi-Fi network **TurboDMD-Setup** from a phone, and the setup page opens by itself (or go to http://192.168.4.1). Choose your Wi-Fi, type its password, and set an admin password (the username is **admin**, and the password starts as `turbodmd`, and Home shows a warning until you change it).
+- Otherwise the panel shows what to do, one step at a time: open the Wi-Fi settings on your phone, join the network **TurboDMD-Setup**, and pick your home Wi-Fi network on the page that opens (or go to http://192.168.4.1). Once the board has joined, the panel says CONNECTED and shows the address to open. On the setup page, choose your Wi-Fi, type its password, and set an admin password (the username is **admin**, and the password starts as `turbodmd`, and Home shows a warning until you change it).
 - The browser installer can also set the Wi-Fi straight after flashing (Improv Wi-Fi).
-- To change Wi-Fi later, go to **Wi-Fi > Open the setup hotspot**, or hold the ESP32's **BOOT** button for 5 seconds. That forgets the Wi-Fi and opens the hotspot.
+- To change Wi-Fi later, go to **Settings > Wi-Fi settings > Network > Open the setup hotspot**, or hold the ESP32's **BOOT** button for 5 seconds. That forgets the Wi-Fi and opens the hotspot.
 - If the saved Wi-Fi is missing for 3 minutes, the hotspot opens as well, and it closes again once the Wi-Fi is back.
 
 ## Version
@@ -135,16 +135,18 @@ The firmware version is in `FW_VERSION` near the top of `TurboDMD.ino` and goes 
 - **2.1.0**: Data feed: readings sent over MQTT by Mintyserver or a Home Assistant automation are shown as a live info screen, in green, amber or red, with bars, and dimmer when out of date. A progress bar on the Updates page while a new version installs, which follows the board through its restart. Home-screen icons for iPhone and Android phones. Not yet tried on a real board.
 - **2.2.0**: The Features page became the **Feeds** pages: a short menu where every page fits one phone screen. Each built-in feed has a cog for its settings and an ON/OFF button (green ON, red OFF, grey OFF until it is set up). Readings sent by Mintyserver or Home Assistant are switched on and off by group and one by one. Every switched-on feed is shown each time the feeds are due. Each built-in feed has a shortest gap and a daily allowance for its requests that no setting can get round (trains are asked every 10 minutes). Timers were removed. A small red clock can stay at the top right while feeds and animations show (*Feeds setup*: Always show clock, Clock size).
 - **2.3.0**: A splash screen when the web app opens, and a new **Settings** tab for its options, the panel tests and the system buttons. **Home** is a bright picture of the panel and two rows. **Send a message** has four fonts (Classic, Arcade, Silkscreen, Terminal), three sizes and four colours, shows the message before it is sent, scrolls a message that does not fit, and can schedule up to five messages. The clock is drawn in **Run 18** and the date is gone. The readings pages show 24 squares, one for each reading switched on; the board lists up to 48 readings.
+- **2.8.0**: Two tabs, **Home** and **Settings**, with every other page a row on one of them. The Display order is the only switch for animations. Diagnostics and Wi-Fi settings are short pages. The panel shows the Wi-Fi set-up one step at a time and then the address to open. Not yet tried on a real board.
 
 ## The web pages (http://turbodmd.local)
-Every page has the same menu: **Home, Display, Feeds, Files, Wi-Fi, Updates, Diagnostics, Info, Settings**. The first page opened shows the logo and the version for a few seconds (the splash screen). The footer shows the version and the board ID.
+Every page has the same two tabs, **Home** and **Settings**, and fits one phone screen. The first page opened shows the logo and the version for a few seconds (the splash screen). The footer shows the version and the board ID.
 
 - **Signing in**: the board has its own sign-in page. The user name is **admin**. **Show** lets you see what you type, and a wrong password says so. With *Keep me signed in on this device* ticked, that phone or computer is remembered for a year (up to 5 devices). A phone can save the password and fill it in with Face ID or a fingerprint. Changing the password signs every device out. Five wrong tries mean a minute's wait. Programs can still sign in with HTTP Basic.
-- **Home**: a picture of what the panel shows (always at full brightness), then **Send a message to your TurboDMD** and **What to display** (animations and weather on or off). While a message shows there is also a **Remove message now** button. It warns while the starting password is still in use and when a new version is available.
+- **Home**: a picture of what the panel shows (always at full brightness), then **Send a message to your TurboDMD** **Display order**, **Feeds** and **Board setup**. While a message shows there is also a **Remove message now** button. It warns while the starting password is still in use and when a new version is available.
 - **Send a message**: type the message, choose the font, text size, colour and how long it stays (minutes, hours, or until you change it), and press **Send** at the bottom. The picture shows it as the panel will; a message too long for the panel scrolls along one line. Hold **Send** for half a second and it becomes **Schedule**: let go and choose when. **Scheduled messages** lists up to five waiting, each with Edit and Cancel.
-- **Settings**: the splash screen (on or off, 1 to 10 seconds), the panel tests (colour test, test pattern, show logo) and the system buttons (pause or resume the display, restart).
-- **Display**: brightness (in percent), the brightness schedule, colours, animations and panel timing.
-- **Feeds**: a short menu. *Built-in feeds* lists each feed with a cog for its settings and an ON/OFF button; *Feed display schedule* sets how often the feeds are shown and for how long; *Feeds setup* holds Always show clock, Clock size and the colour of the feeds; the last row is the connection to Home Assistant.
+- **Settings**: Animation and font manager, Wi-Fi settings, Updates, Diagnostics, Splash screen (on or off, 1 to 10 seconds) and About.
+- **Display order**: up to six steps (clock, animations, feeds), each for a set time, round and round. Take Animations out of the list to stop them.
+- **Board setup**: Brightness, Clock setup (font, size, colour, 12 or 24 hours) and Dark period.
+- **Feeds**: a short menu. *Built-in feeds* lists each feed with a cog for its settings and an ON/OFF button; *Feeds setup* holds Always show clock, Clock size and the colour of the feeds; the last row is the connection to Home Assistant.
   - *Weather*: Open-Meteo, no key needed. Enter your latitude and longitude.
   - *News*: any RSS feed. It starts on BBC News.
   - *Football*: needs a free key from football-data.org and your team's number.
@@ -153,14 +155,14 @@ Every page has the same menu: **Home, Display, Feeds, Files, Wi-Fi, Updates, Dia
   - Live screens show on the clock every few minutes, one at a time.
   - *Colours*: the live screens and timer follow the clock colour by default, with dimmer headings. You can also choose *Mixed* (amber, orange, green, red) or *Red only*.
   - *Home Assistant*: enter your MQTT broker (the Mosquitto add-on), username and password. The TurboDMD appears as a device with a message box, a timer, brightness, colour, display mode, animations, an on/off switch for each feature, and a few sensors.
-- **Files**: what is on the SD card, with a search box. The board only reads the card and never changes it.
-- **Wi-Fi**: open the setup hotspot, change the admin password, the network name (`turbodmd` to start with) and the time zone.
+- **Animation and font manager**: *Installed animations* is what is on the SD card, with a search box and a Play button; *Installed fonts* shows the fonts. The board only reads the card and never changes it.
+- **Wi-Fi settings**: a page each for the network (and the setup hotspot), the admin password, the name on the network (`turbodmd` to start with) and the time zone.
 - **Diagnostics** (`/diag`):
-  - The top of the page lists problems in plain words: no Wi-Fi, weak signal, no internet time, no SD card, last restart was a crash or a power dip, low memory, Home Assistant not connected, live info errors, update errors.
-  - Panel tests run for 30 s each: all red, all green, top/bottom halves, row lines A to D, columns, a moving dot, brightness steps and left/right. Each test says what you should see and which wire to check if you don't (header pin and GPIO).
+  - *Status report* lists problems in plain words: no Wi-Fi, weak signal, no internet time, no SD card, last restart was a crash or a power dip, low memory, Home Assistant not connected, live info errors, update errors.
+  - *Panel tests* run for 30 s each: colour test, all red, all green, top/bottom halves, row lines A to D, columns, a moving dot, brightness steps, left/right, test pattern and logo. Pick one and the page says what you should see and which wire to check if you don't (header pin and GPIO).
   - The full status and the last 40 events can be downloaded, copied, or sent by email with **Send report by email**. That opens the phone's email app addressed to support@mintysoft.com (`SUPPORT_EMAIL` in the code), with the subject "TurboDMD TD-xxxxxx vX.Y.Z" and the report in the body. The report contains no passwords or keys.
-  - The board ID (TD- plus the last 6 digits of the ESP32's MAC address) is shown on the page.
-- **Info**: version, board ID, addresses and where to get help.
+  - *Display panel hardware* holds the panel settings, *Pause or restart* the system buttons, and **Sign out** is at the bottom.
+- **About**: version, board ID (TD- plus the last 6 digits of the ESP32's MAC address) and credits.
 - **Updates**:
   - **Check for updates** reads the update address. It starts on `https://mintysoft2026.github.io/turbodmd/latest.json` and you can change it. (From v1.2.4, a board still set to the old `/runboard/` address is moved to the new one automatically.)
   - **Install** downloads the new version with a progress bar on the panel. The download is checked (SHA-256) before the board switches to it, and a file made for a different product is refused.
