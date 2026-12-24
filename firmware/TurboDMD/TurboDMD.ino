@@ -64,7 +64,7 @@ const char* WIFI_SSID     = "";
 const char* WIFI_PASSWORD = "";
 
 // Username for the web pages. The password starts as ADMIN_PASS and is changed in the
-// setup hotspot or on the Wi-Fi page (it is then stored on the board).
+// setup hotspot or on the Wi-Fi settings pages (it is then stored on the board).
 const char* ADMIN_USER = "admin";
 const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page nags until it is changed
 // Where "Check for updates" looks (can be changed on the Updates page)
@@ -125,7 +125,10 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 //         (Spotify, from the data feed); Display panel hardware is a page under Settings; the MQTT
 //         topics start turbodmd/ (the old runboard/ ones are still listened to); updates are looked
 //         for hourly, an "urgent" one installs at once, and the board checks in once a day.
-#define FW_VERSION "2.7.0"
+// 2.8.0 = two tabs, Home and Settings, and every other page a row on one of them; Diagnostics and
+//         Wi-Fi settings as short pages; the Display order is the only switch for animations; the
+//         panel shows the Wi-Fi set-up one step at a time and then the address to open.
+#define FW_VERSION "2.8.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -200,7 +203,8 @@ int  animSpeedPct;    // always 100 since 2.7.0 (the Speed setting went): durati
 // thing for a set time, round and round, never the same thing twice running (the last and the first
 // count as neighbours). Stored as text, one letter and the seconds for each step: "c45,a45,b45".
 //   c clock   a animations   b built-in feeds   m Mintyserver feeds   h Home Assistant feeds
-// animEveryMin is now only the Animations switch of "What to display": above 0 = on.
+// animEveryMin above 0 = animations allowed. Nothing on the pages switches it by itself any more (2.8.0):
+// saving a Display order with Animations in it turns it on, and so does Home Assistant's switch.
 const int ORD_MAX = 6, ORD_SECS_N = 7, ORD_DEFAULT_SECS = 45;
 const int ORD_SECS[ORD_SECS_N] = {20, 30, 45, 60, 120, 180, 300};
 const char* const ORD_KINDS = "cabmh";
@@ -226,6 +230,18 @@ void ordParse(const String& text) {
 }
 String ordText() { String t; for (int i = 0; i < ordN; i++) { if (i) t += ","; t += ordKind[i]; t += String(ordSecs[i]); } return t; }
 String ordSummary() { String t; for (int i = 0; i < ordN; i++) { if (i) t += " &middot; "; t += ORD_NAMES[ordKindIndex(ordKind[i])]; } return t; }
+// 2.8.0: animations are on when the list has them, so a board that had them switched off loses the step
+void orderDropAnimations() {
+  String t;
+  for (int i = 0; i < ordN; i++) if (ordKind[i] != 'a') { if (t.length()) t += ","; t += ordKind[i]; t += String(ordSecs[i]); }
+  ordParse(t);
+}
+bool orderHasAnimations() { for (int i = 0; i < ordN; i++) if (ordKind[i] == 'a') return true; return false; }
+void orderAddAnimations() {             // as it is, or with a step added at the end
+  if (orderHasAnimations()) return;
+  if (ordN >= ORD_MAX) ordN = ORD_MAX - 1;
+  ordKind[ordN] = 'a'; ordSecs[ordN] = ORD_DEFAULT_SECS; ordN++;
+}
 void orderChanged();
 // ---- Show what's playing (2.7.0) ----
 int playFor = 0;          // the Home drop-down: 0 until the music stops, 1 30 minutes, 2 1 hour, 3 2 hours, 4 until I stop it
@@ -302,6 +318,7 @@ void loadSettings() {
     if (h < 0 ? (mq && !feedOn) : h > 0) o += ",h45";
     ordParse(o);
   }
+  if (setv < 28 && animEveryMin <= 0) orderDropAnimations();
   bool oldSchedOn = prefs.getBool("schedOn", false); String oldPeriods = prefs.getString("sched", SCHED_EXAMPLE);
   int ha = prefs.getInt("useHa", -1);
   bool usedFeed = prefs.getBool("fFeed", false) || ha > 0 || (ha < 0 && prefs.getBool("fMqtt", false));
@@ -311,7 +328,7 @@ void loadSettings() {
   if (oldKey) { prefs.begin("runboard", false); prefs.remove("key"); prefs.end(); }   // the Local API key: the service was removed in 2.6.0
   clockSize = clockNearestSize(clockFont, clockSize);
   if (old) upgradeTo25(oldSchedOn, oldPeriods, usedFeed);
-  else if (setv < 27) saveSettings();
+  else if (setv < 28) saveSettings();
 }
 void saveSettings() {
   prefs.begin("runboard", false);
@@ -334,7 +351,7 @@ void saveSettings() {
   prefs.putBool("clkOn", clockOn); prefs.putInt("clkFont", clockFont); prefs.putInt("clkSize", clockSize); prefs.putInt("clkCol", clockCol);
   prefs.putBool("darkOn", darkOn); prefs.putInt("darkFrom", darkFrom); prefs.putInt("darkTo", darkTo);
   prefs.putString("order", ordText()); prefs.putInt("playFor", playFor);
-  prefs.putInt("setv", 27); prefs.putInt("fdLearn", feedLearn);
+  prefs.putInt("setv", 28); prefs.putInt("fdLearn", feedLearn);
   prefs.end();
 }
 
@@ -1051,6 +1068,7 @@ int wmHoldN = 30, wmHoldUnit = 0;                 // "Display message for": a nu
 // (Virtual flip flaps is flipEffect and the minutes are holdMin, which Home Assistant's messages use too.)
 int wmSetAs = 0, vbSetStrat = 0, vbSetCol = 0;
 bool splashOn = true; int splashSecs = 3;
+bool setupDone = false;                           // 2.8.0: a home Wi-Fi network was picked in the setup: say so once it is joined (kept over the restart)
 // Live info settings
 String wxLat, wxLon, wxPlace;
 String newsUrl;
@@ -1116,7 +1134,7 @@ void loadFeatures() {
   updateVerify = prefs.getBool("updVerify", true);
   autoUpdate   = prefs.getBool("autoUpd", true);
   adminPass    = prefs.getString("apass", ADMIN_PASS);
-  wifiSsid     = prefs.getString("wssid", "");
+  wifiSsid     = prefs.getString("wssid", ""); setupDone = prefs.getBool("wnew", false);
   wifiPass     = prefs.getString("wpass", "");
   prefs.end();
   if (colUp >= P_COUNT || colUp == P_OFF) colUp = P_TEXT;
@@ -2385,6 +2403,7 @@ void featSet(int i, bool on) {
   if (p) *p = on;
   else if (on && animEveryMin == 0) animEveryMin = savedAnimEvery;
   else if (!on && animEveryMin > 0) { savedAnimEvery = animEveryMin; animEveryMin = 0; }
+  if (!p && on) orderAddAnimations();          // they play as a step of the Display order, so make sure there is one
   if (i <= 3 && on) refetchAllSoon();
   if (i == 5) { featTimer = false; timer.running = false; alarmOn = false; }
   if (i == 8) mqttReconnect = true;
@@ -2511,16 +2530,78 @@ String mqttStatus() {
 
 // ---------------- Wi-Fi setup hotspot + Improv (browser installer) ----------------
 DNSServer dns;
+String diagTestKey;                    // the panel test on the panel, "" for anything else
+bool startupInfoPending = false;       // the logo is up and the start-up information follows it
 bool apMode = false;
 unsigned long staLostAt = 0, apConnectedSince = 0, bootHeldSince = 0;
 const char* AP_NAME = "TurboDMD-Setup";
+// One line in the middle; where it is a little too wide the gaps between its words get narrower
+void infoClose(const String& t, int y, uint8_t colour) {
+  int spaces = 0; for (size_t i = 0; i < t.length(); i++) if (t[i] == ' ') spaces++;
+  int gap = 6, w = (int)t.length() * 6 - 1;
+  while (w > W && gap > 3) { gap--; w -= spaces; }
+  int x = (W - w) / 2, from = 0;
+  while (from <= (int)t.length()) {
+    int e = t.indexOf(' ', from); if (e < 0) e = t.length();
+    infoText(t.substring(from, e), x, y, colour);
+    x += (e - from) * 6 + gap; from = e + 1;
+  }
+}
+// One line 14 lights high: twice the size where that fits (a full stop takes less room), otherwise twice the height
+void infoTall(const String& t, int y, uint8_t colour) {
+  int w = -2; for (size_t i = 0; i < t.length(); i++) w += t[i] == '.' ? 8 : 12;
+  bool big = w <= W;
+  if (!big) w = (int)t.length() * 6 - 1;
+  int x = (W - w) / 2;
+  canvas.setTextSize(big ? 2 : 1, 2); canvas.setTextColor(colour);
+  for (size_t i = 0; i < t.length(); i++) {
+    bool dot = big && t[i] == '.';
+    canvas.setCursor(dot ? x - 2 : x, y); canvas.print(t.substring(i, i + 1));
+    x += big ? (dot ? 8 : 12) : 6;
+  }
+}
+// 2.8.0: while the hotspot is open the panel shows what to do, one step at a time, round and round
+const unsigned long SETUP_STEP_MS = 5000, SETUP_KEEP_MS = 600000UL;
+unsigned long setupStepAt = 0, setupUntil = 0; int setupStep = 0;
+bool setupByHand = false;                 // opened from the Network page: give the owner time to join it
+void drawSetupStep(int n) {
+  static const char* const TOP[4]  = {"ON YOUR PHONE", "JOIN THIS NETWORK", "PICK YOUR", "NO PAGE? GO TO"};
+  static const char* const FOOT[4] = {"", "", "ON THE PAGE THAT OPENS", "IN YOUR WEB BROWSER"};
+  const char* big = n == 0 ? "OPEN WI-FI SETTINGS" : n == 1 ? AP_NAME : n == 2 ? "HOME WI-FI NETWORK" : "192.168.4.1";
+  int y = *FOOT[n] ? 0 : 4, x = (W - ((int)strlen(TOP[n]) * 6 + 11)) / 2;
+  canvas.fillScreen(0); diagTestKey = ""; cornerOff();
+  infoText(String(n + 1), x, y, P_YELLOW); infoText(TOP[n], x + 12, y, P_RED);     // amber and red whatever colour the clock is
+  infoTall(big, y + 9, P_YELLOW);
+  if (*FOOT[n]) infoClose(FOOT[n], y + 25, P_RED);
+  present(true);
+}
 void showSetupScreen() {
-  canvas.fillScreen(0);
-  infoText("WIFI SETUP", 0, 0, P_ORANGE, 1);
-  infoText("JOIN WIFI NETWORK", 0, 9, P_TEXT, 1);
-  infoText("TURBODMD-SETUP", 0, 17, upCol(), 1);
-  infoText("THEN OPEN 192.168.4.1", 0, 25, P_TEXT, 1);
-  present(true, true);
+  setupStep = 0; setupStepAt = millis(); drawSetupStep(0);
+  testActive = true; testUntil = setupUntil = millis() + SETUP_KEEP_MS;
+}
+void serviceSetupScreen() {
+  if (!testActive || testUntil != setupUntil) {      // something else was put on the panel, or the ten minutes are over
+    if (!testActive && !wifiSsid.length() && !wifiUp() && !startupInfoPending) showSetupScreen();   // a board with no Wi-Fi yet has nothing better to show
+    return;
+  }
+  if (millis() - setupStepAt < SETUP_STEP_MS) return;
+  setupStepAt = millis(); setupStep = (setupStep + 1) % 4; drawSetupStep(setupStep);
+}
+void setSetupDone(bool on) {
+  if (setupDone == on) return;
+  setupDone = on; prefs.begin("runboard", false); prefs.putBool("wnew", on); prefs.end();
+}
+// Straight after joining the home Wi-Fi network: the address to open, for a minute
+void showConnected() {
+  setSetupDone(false);
+  String ip = WiFi.localIP().toString(), name = hostName + ".local";
+  bool fits = name.length() <= 21;
+  canvas.fillScreen(0); diagTestKey = ""; cornerOff();
+  infoText("CONNECTED! NOW OPEN", 0, 0, P_RED, 1);
+  infoTall(fits ? name : ip, 9, P_YELLOW);
+  if (fits) infoClose("OR " + ip, 25, P_RED);
+  present(true);
+  testActive = true; testUntil = millis() + 60000UL;
 }
 void startSetupAP() {
   if (apMode) return;
@@ -2530,13 +2611,12 @@ void startSetupAP() {
   apMode = true; apConnectedSince = 0;
   logEvent("Setup hotspot TurboDMD-Setup opened (http://192.168.4.1)");
   showSetupScreen();
-  testActive = true; testUntil = millis() + 600000UL;   // keep the instructions up (10 min or until connected)
 }
 void stopSetupAP() {
   if (!apMode) return;
-  dns.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA); apMode = false;
+  dns.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA); apMode = false; setupByHand = false;
   logEvent("Setup hotspot closed");
-  testActive = false; showCurrent();
+  if (testActive && testUntil == setupUntil) { testActive = false; showCurrent(); }
 }
 void connectSaved() {
   if (wifiSsid.length()) WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
@@ -2555,14 +2635,16 @@ void serviceWifi() {
   if (!timeLogged && timeValid()) { timeLogged = true; logEvent("Time set from the internet"); }
   if (apMode) {
     dns.processNextRequest();
+    serviceSetupScreen();
     if (wifiUp()) {                                   // home Wi-Fi back: close the hotspot after a minute
       if (!apConnectedSince) apConnectedSince = millis();
-      if (millis() - apConnectedSince > 60000UL && WiFi.softAPgetStationNum() == 0) stopSetupAP();
+      if (millis() - apConnectedSince > (setupByHand ? SETUP_KEEP_MS : 60000UL) && WiFi.softAPgetStationNum() == 0) stopSetupAP();
     } else apConnectedSince = 0;
   } else if (!wifiUp()) {
     if (!staLostAt) staLostAt = millis();
     if (millis() - staLostAt > 180000UL) startSetupAP();     // 3 min without Wi-Fi: open the hotspot too
   } else staLostAt = 0;
+  if (up && setupDone && !startupInfoPending) showConnected();
   // BOOT button held for 5 s: forget Wi-Fi and restart into the setup hotspot
   if (digitalRead(0) == LOW) {
     if (!bootHeldSince) bootHeldSince = millis();
@@ -2608,6 +2690,7 @@ void improvHandle(const uint8_t* p, uint8_t len) {
     improvState(0x04);
     improvResult(0x01, {myUrl()});
     if (apMode) stopSetupAP();
+    setSetupDone(true);                               // serviceWifi then shows the address on the panel
   } else if (cmd == 0x02) {                           // current state
     improvState(wifiUp() ? 0x04 : 0x02);
     if (wifiUp()) improvResult(0x02, {myUrl()});
@@ -2968,16 +3051,16 @@ const PanelTest PANEL_TESTS[] = {
   {"rowD", "Row line D", "Rows 1-8 on, 9-16 off, 17-24 on, 25-32 off.",
    "Wrong pattern: wire D (pin 8, GPIO 15)."},
   {"cols", "Columns", "Thin vertical lines every 8 dots, straight and evenly spaced, on both panels.",
-   "Lines wobbly, doubled or the picture smeared sideways: wire CLK (pin 16, GPIO 16) or LAT (pin 14, GPIO 4); try a lower clock speed or tick/untick Clock phase on the Display page. Random dots everywhere: a ground wire."},
+   "Lines wobbly, doubled or the picture smeared sideways: wire CLK (pin 16, GPIO 16) or LAT (pin 14, GPIO 4); try a lower Signal speed or the other Signal timing under Display panel hardware. Random dots everywhere: a ground wire."},
   {"walk", "Moving dot", "One bright dot travelling left to right along the top row, then down.",
-   "Dot jumps, leaves a trail or appears in two places: CLK (pin 16) or LAT (pin 14) wiring; also try Latch blanking 8."},
+   "Dot jumps, leaves a trail or appears in two places: CLK (pin 16) or LAT (pin 14) wiring; also try Stray dot guard 8 under Display panel hardware."},
   {"bright", "Brightness steps", "8 blocks from very dim to full brightness, left to right.",
    "All blocks the same, or nothing lit at all: wire OE (pin 7, GPIO 22). Picture flickers: power supply or ground."},
   {"sides", "Left and right", "LEFT in red on the left panel, RIGHT in green on the right panel.",
-   "Words swapped: tick Swap left/right panels on the Display page. One side blank: the short ribbon between the panels."},
+   "Words swapped: swap Left and right panels under Display panel hardware. One side blank: the short ribbon between the panels."},
 };
 const int PANEL_TEST_N = sizeof(PANEL_TESTS) / sizeof(PANEL_TESTS[0]);
-String diagTestKey; unsigned long diagWalkAt = 0; int diagWalkPos = 0;
+unsigned long diagWalkAt = 0; int diagWalkPos = 0;
 
 void drawPanelTest(const String& key) {
   canvas.fillScreen(0);
@@ -3049,7 +3132,7 @@ String diagReport() {
 // Plain-language problems found, for the top of the page
 std::vector<String> diagProblems() {
   std::vector<String> p;
-  if (!wifiUp()) p.push_back("Not on Wi-Fi. Check the router, or open the Wi-Fi page (or join the TurboDMD-Setup hotspot) to set it again.");
+  if (!wifiUp()) p.push_back("Not on Wi-Fi. Check the router, or open Wi-Fi settings (or join the TurboDMD-Setup hotspot) to set it again.");
   else if (WiFi.RSSI() < -80) p.push_back("The Wi-Fi signal is very weak (" + String(WiFi.RSSI()) + " dBm). Move the board or the router closer.");
   if (!timeValid()) p.push_back("The clock hasn't got the time from the internet yet. It needs Wi-Fi with internet access.");
   if (!sdOk) p.push_back("No microSD card found, so there are no animations. Check the card is in, and the SD module wires (SCK 18, MISO 19, MOSI 23, CS 13).");
@@ -3059,12 +3142,12 @@ std::vector<String> diagProblems() {
   if (rr == ESP_RST_BROWNOUT) p.push_back("The last restart was a power dip. Use a 5 V supply of at least 4 A and thick wires to the panels.");
   if (rr == ESP_RST_PANIC || rr == ESP_RST_INT_WDT || rr == ESP_RST_TASK_WDT || rr == ESP_RST_WDT) p.push_back("The last restart was a crash. Download the report below and send it to the firmware author.");
   if (ESP.getMinFreeHeap() < 20000) p.push_back("Memory got low (" + String(ESP.getMinFreeHeap() / 1024) + " KB). Turning off some feeds may help.");
-  if (featMqtt && !mqtt.connected()) p.push_back("The MQTT connection (Home Assistant and the data feed) is turned on but not connected: check the broker address, user name and password under Feeds in the top menu, on its last row.");
-  if (featFeed && !featMqtt) p.push_back("The data feed is on but the MQTT connection is off, so no readings can arrive. Turn the connection on from the Feeds page.");
+  if (featMqtt && !mqtt.connected()) p.push_back("The MQTT connection (Home Assistant and the data feed) is turned on but not connected: check the broker address, user name and password under Feeds on the Home tab, on its last row.");
+  if (featFeed && !featMqtt) p.push_back("The data feed is on but the MQTT connection is off, so no readings can arrive. Turn the connection on under Feeds.");
   auto bad = [&](bool on, const String& e, const char* n) { if (on && e.length() && !e.startsWith("ok")) p.push_back(String(n) + ": " + e); };
   bad(featWeather, errWx, "Weather"); bad(featNews, errNews, "News"); bad(featFootball, errFoot, "Football"); bad(featTrains, errTrain, "Trains");
   if (updErr.length()) p.push_back("Updates: " + updErr);
-  if (adminPass == ADMIN_PASS) p.push_back("The web pages still use the starting password. Change it on the Wi-Fi page.");
+  if (adminPass == ADMIN_PASS) p.push_back("The web pages still use the starting password. Change it under Settings, Wi-Fi settings.");
   return p;
 }
 // ---------------- brightness and the dark period (2.5.0) ----------------
@@ -3180,7 +3263,7 @@ void drawColourTest() {
 }
 // The logo on the panel. One byte per pixel (red level, green level, 0-15 each), through the
 // same brightness curve as the animations.
-unsigned long logoShownAt = 0; bool startupInfoPending = false;
+unsigned long logoShownAt = 0;
 void drawLogo() {
   for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
     uint8_t v = pgm_read_byte(&LOGO_PANEL[y * W + x]);
@@ -3209,7 +3292,8 @@ void drawStartupInfo() {
 void showStartupScreen() { startupInfoPending = true; testActive = true; testUntil = millis() + 20000; }
 void serviceStartup() {
   if (!startupInfoPending || millis() - logoShownAt < 5000) return;
-  startupInfoPending = false; drawStartupInfo();
+  startupInfoPending = false;
+  if (setupDone && wifiUp()) showConnected(); else drawStartupInfo();
 }
 
 // =====================================================================
@@ -3218,8 +3302,7 @@ void serviceStartup() {
 //  its own logo and accent colour.
 // =====================================================================
 struct NavItem { const char* href; const char* name; };
-const NavItem NAV[] = {{"/", "Home"}, {"/display", "Display"}, {"/feeds", "Feeds"}, {"/files", "Files"},
-                       {"/wifi", "Wi-Fi"}, {"/updates", "Updates"}, {"/diag", "Diagnostics"}, {"/info", "Info"}, {"/settings", "Settings"}};
+const NavItem NAV[] = {{"/", "Home"}, {"/settings", "Settings"}};      // 2.8.0: everything else is a row on one of the two
 // Black, the logo across nine tenths of the screen, the version at the bottom. Shown once each time
 // the web app is opened (the browser remembers it until the app is closed), not from page to page.
 String splashHtml() {
@@ -3442,14 +3525,14 @@ void sendInstalling(const String& version) {
     "document.getElementById('uhint').innerHTML='Nothing has changed on the board. <a href=/updates>Back to Updates</a>'}"
     "}).catch(function(e){if(stop||e===1)return;gone=true;bar.removeAttribute('value');st.textContent='Restarting. This takes about half a minute...'})}"
     "setInterval(tick,1000);tick()})()</script>";
-  server.send(200, "text/html", pageHead("Installing", "/updates", !apMode) + b + pageFoot(!apMode));
+  server.send(200, "text/html", pageHead("Installing", "/settings", !apMode) + b + pageFoot(!apMode));
 }
 
 // ---------------- Home ----------------
 String homeMsg; bool homeMsgBad = false;
 String banners() {
   String h;
-  if (adminPass == ADMIN_PASS) h += F("<div class='banner warn'><a href=/wifi><b>Change the password</b></a></div>");
+  if (adminPass == ADMIN_PASS) h += F("<div class='banner warn'><a href=/wifi/password><b>Change the password</b></a></div>");
   if (otaPending) h += F("<div class=banner><b>Version " FW_VERSION " is on trial</b></div>");
   else if (updAvail) h += "<div class=banner><a href=/updates><b>Version " + esc(updLatest) + " is available</b></a></div>";
   return h;
@@ -3489,9 +3572,7 @@ void handlePlay() {
   String back = server.arg("back");
   if (back.startsWith("/files")) { if (homeMsgBad) homeMsg = ""; homeMsgBad = false; redirectTo(back.c_str()); } else redirectHome();
 }
-void handleTest() {
-  if (!adminOk()) return;
-  stopAnimation();
+void drawTestPattern() {
   canvas.fillScreen(0);
   for (int x = 0; x < W; x++) for (int y = 0; y < 8; y++) canvas.drawPixel(x, y, x / 8);   // 16-step ramp
   canvas.drawRect(0, 0, W, H, 15);
@@ -3500,22 +3581,6 @@ void handleTest() {
   canvas.setCursor(W - 34, 12); canvas.print("RIGHT");
   canvas.setCursor(4, 22); canvas.print("TOP-LEFT IS HERE ^");
   present(false);
-  testActive = true; testUntil = millis() + 15000;   // keep the test pattern up for 15 s
-  redirectBack();
-}
-void handleColourTest() {
-  if (!adminOk()) return;
-  stopAnimation();
-  drawColourTest();
-  testActive = true; testUntil = millis() + 30000;   // keep it up for 30 s
-  redirectBack();
-}
-void handleLogoTest() {
-  if (!adminOk()) return;
-  stopAnimation(); startupInfoPending = false;
-  drawLogo();
-  testActive = true; testUntil = millis() + 30000;
-  redirectBack();
 }
 void handleSystem() {
   if (!adminOk()) return;
@@ -3543,35 +3608,32 @@ String timeSelect(const char* name, int cur) {       // every half hour of the d
   return h + "</select>";
 }
 extern const char* const IC_LIST; extern const char* const IC_BIN; extern const char* const IC_CHIP;
+String oneHead(const String& title, const char* active, const char* backHref = nullptr, const String& backName = "", const String& msg = "", bool heading = true);
 String clockSummary() {
   if (!clockOn) return "Off";
   return String(CLOCK_FONT_NAME[clockFont]) + " " + String(clockNearestSize(clockFont, clockSize)) + " &middot; " + CLOCK_COL_NAME[clockCol] + " &middot; " + (clock24 ? "24h" : "12h");
 }
-void handleDisplayPage() {
+void handleDisplayPage() {       // Home > Board setup
   if (!adminOk()) return;
-  String h = pageHead("Display", "/display", true, "", false, false);
-  h += F("<img id=pv class=hpv style='aspect-ratio:128/32' src=/preview.bmp alt='What the panel shows'>"
-         "<script>setInterval(function(){var i=document.getElementById('pv');if(i&&!document.hidden)i.src='/preview.bmp?'+Date.now()},1000)</script>"
-         "<form method=post action=/display class=dform><div class=drow><b>Brightness</b><select name=bright>");
+  String h = oneHead("Board setup", "/", "/", "Home") + "<form method=post action=/display class=dform><div class=drow><b>Brightness</b><select name=bright>";
   { int cur = brightnessPct();
     if (cur <= 0) h += "<option value=0 selected>Off</option>";
     for (int v = 1; v <= 100; v++) if (v % 10 == 0 || v == cur) h += "<option value=" + String(v) + (v == cur ? " selected>" : ">") + String(v) + "%</option>"; }
   h += "</select></div>";
+  h += navRow(IC_CLOCK, "Clock setup", clockSummary(), "/display/clock", "");
   h += navRow(IC_MOON, "Dark period", darkOn ? fmtHHMM(darkFrom) + " to " + fmtHHMM(darkTo) : String("Off"), "/display/dark", "");     // 2.6.0: its own page
-  h += navRow(IC_CLOCK, "Clock", clockSummary(), "/display/clock", "");
-  h += navRow(IC_LIST, "Display order", ordSummary(), "/display/order", "");                // 2.7.0: what shows, for how long, and what next
   h += "<div class=dsave><button class=send>Save</button></div></form>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleDisplaySave() {
   if (!adminOk()) return;
   if (server.hasArg("bright")) brightness = pctToBrightness((int)server.arg("bright").toInt());
-  // (the clock, the dark period, the Display order and the panel hardware have pages of their own)
+  // (the clock and the dark period have pages of their own)
   saveSettings();
   applyBrightness(true);
   if (!player.active && !testActive) showCurrent();
   mqttStateChanged();
-  redirectTo("/display");
+  redirectTo("/");
 }
 
 // ---------------- Feeds (2.2.0) ----------------
@@ -3601,6 +3663,14 @@ const char* const IC_CAL    = "<rect x=3 y=5 width=18 height=16 rx=2 /><path d='
 const char* const IC_LIST   = "<path d='M9 6h11M9 12h11M9 18h11'/><circle cx=4.5 cy=6 r=1.2 /><circle cx=4.5 cy=12 r=1.2 /><circle cx=4.5 cy=18 r=1.2 />";
 const char* const IC_BIN    = "<path d='M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'/>";
 const char* const IC_CHIP   = "<rect x=6 y=6 width=12 height=12 rx=2 /><path d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'/>";
+const char* const IC_DOWN   = "<path d='M12 4v12M7 11l5 5 5-5M4 20h16'/>";
+const char* const IC_FILM   = "<rect x=3 y=5 width=18 height=14 rx=2 /><path d='M8 5v14M16 5v14M3 12h18'/>";
+const char* const IC_PULSE  = "<path d='M3 12h4l3-8 4 16 3-8h4'/>";
+const char* const IC_INFO   = "<circle cx=12 cy=12 r=9 /><path d='M12 11v6M12 7.5h.01'/>";
+const char* const IC_POWER  = "<path d='M12 3v9M6.5 6.5a8 8 0 1 0 11 0'/>";
+const char* const IC_DOC    = "<path d='M6 3h8l4 4v14H6zM9 12h6M9 16h6'/>";
+const char* const IC_LOCK   = "<rect x=5 y=11 width=14 height=9 rx=2 /><path d='M8 11V8a4 4 0 0 1 8 0v3'/>";
+const char* const IC_FONT   = "<path d='M4 20L10 4h2l6 16M6.5 14h9'/>";
 const char* const IC_DOT    = "<circle cx=12 cy=12 r=3 />";
 // a toothed cog wheel (2.5.0; the first one, a ring with spokes, read as a sun)
 const char* const IC_COG    = "<path d='M9.9 4.9L10 2.2L14 2.2L14.1 4.9L15.5 5.5L17.6 3.7L20.3 6.4L18.5 8.5L19.1 9.9L21.8 10L21.8 14L19.1 14.1L18.5 15.5L20.3 17.6L17.6 20.3L15.5 18.5L14.1 19.1L14 21.8L10 21.8L9.9 19.1L8.5 18.5L6.4 20.3L3.7 17.6L5.5 15.5L4.9 14.1L2.2 14L2.2 10L4.9 9.9L5.5 8.5L3.7 6.4L6.4 3.7L8.5 5.5z'/><circle cx=12 cy=12 r=3 />";
@@ -3649,7 +3719,7 @@ String biStatus(int i) {
   }
 }
 String feedsHead(const String& title, const char* backHref = nullptr, const String& backName = "", const String& msg = "") {
-  String h = pageHead(title.c_str(), "/feeds", true, "", true);
+  String h = pageHead(title.c_str(), "/", true, "", true);
   if (backHref) h += String("<a class=back href=\"") + backHref + "\">&lsaquo; " + backName + "</a>";
   h += "<div class=title>" + title + "</div>";
   if (msg.length()) h += "<div class='banner warn'>" + esc(msg) + "</div>";
@@ -3735,7 +3805,7 @@ const char* sourceClass(char src) {
 void handleFeeds() {
   if (!adminOk()) return;
   int on = 0; for (int i = 0; i < BI_N; i++) if (biState(i) == 1) on++;
-  String h = feedsHead("Feeds") + "<div class=stack>";
+  String h = feedsHead("Feeds", "/", "Home") + "<div class=stack>";
   h += navRow(IC_GRID, PRODUCT_NAME " built-in feeds", String(on) + " of " + String(BI_N) + " switched on", "/feeds/builtin");
   if (featFeed) h += navRow(IC_SERVER, "Mintyserver feeds", sourceStatus('m'), "/feeds/source?src=m", sourceClass('m'));
   if (useHa) h += navRow(IC_HOME, "Home Assistant feeds", sourceStatus('h'), "/feeds/source?src=h");
@@ -3985,16 +4055,18 @@ template <class Fn> void eachAnimation(Fn fn) {
   }
   n.close();
 }
-// ---------------- Home, Send a message, What to display, Settings (2.3.0) ----------------
+// ---------------- Home, Send a message, Settings (2.3.0; since 2.8.0 every page is a row on Home or Settings) ----------------
 // Like the Feeds pages, each one fits a phone screen with no scrolling, and the button that finishes
 // a page sits at the bottom of the screen.
-//   /                     the panel's picture and two rows      /preview.bmp   that picture
-//   /what                 what the panel shows by itself
+//   /                     the panel's picture; Send a message, Display order, Feeds, Board setup   /preview.bmp   that picture
+//   /display              Board setup: brightness, Clock setup, Dark period
 //   /message              Send a message (?edit=<id> changes a waiting one)   /message/preview.bmp
 //   /message/scheduled    the messages waiting, each with Edit and Cancel
-//   /settings             Splash screen, Tests, System
+//   /settings             Animation and font manager, Wi-Fi settings, Updates, Diagnostics, Splash screen, About
+//   /files  /files/animations  /files/fonts      /wifi  /wifi/network  /wifi/password  /wifi/name  /wifi/timezone
+//   /diag   /settings/tests  /diag/report  /settings/panel  /settings/system
 const char* const IC_BOLT = "<path d='M13 2L4 14h7l-1 8 9-12h-7z'/>";
-String oneHead(const String& title, const char* active, const char* backHref = nullptr, const String& backName = "", const String& msg = "", bool heading = true) {
+String oneHead(const String& title, const char* active, const char* backHref, const String& backName, const String& msg, bool heading) {
   String h = pageHead(title.c_str(), active, true, "", true);
   if (backHref) h += String("<a class=back href=\"") + backHref + "\">&lsaquo; " + backName + "</a>";
   if (heading) h += "<div class=title>" + title + "</div>";
@@ -4040,12 +4112,12 @@ void handlePreviewBmp() {       // the panel as it is now, at full brightness wh
   sendLevelsBmp(shadow);
 }
 String selOpts(const char* name, const char* const* keys, const char* const* names, int n, int cur);
-// ---- Clock (2.5.0): Display > Clock. One screen, the picture follows the choices, Save at the bottom ----
-// ---- Dark period (2.6.0: its own page, reached from its row on the Display tab) ----
+// ---- Clock setup (2.5.0): Home > Board setup > Clock setup. One screen, the picture follows the choices, Save at the bottom ----
+// ---- Dark period (2.6.0: its own page, reached from its row on Board setup) ----
 void handleDarkPage() {
   if (!adminOk()) return;
-  String h = pageHead("Dark period", "/display", true, "", true);
-  h += "<a class=back href=/display>&lsaquo; Display</a><div class=title>Dark period</div>"
+  String h = pageHead("Dark period", "/", true, "", true);
+  h += "<a class=back href=/display>&lsaquo; Board setup</a><div class=title>Dark period</div>"
        "<form method=post action=/display/dark class='f cform'>"
        "<label class=drow><b>Dark period</b><input type=checkbox name=dark_on value=1 id=dk" + String(darkOn ? " checked" : "") + "></label>"
        "<div class=dnote id=dk0>Screen stays on all the time</div>"
@@ -4067,7 +4139,7 @@ void handleDarkSave() {
 void handleClockPage() {
   if (!adminOk()) return;
   int size = clockNearestSize(clockFont, clockSize);
-  String h = oneHead("Clock", "/display", "/display", "Display");
+  String h = oneHead("Clock setup", "/", "/display", "Board setup");
   h += "<form method=post action=/display/clock class='f cform' id=cf>"
        "<label class=drow><b>Show clock</b><input type=checkbox name=clock_on value=1 id=co" + String(clockOn ? " checked" : "") + "></label><div id=cbody>"
        "<div class=mled style='aspect-ratio:128/32'><img id=cp alt='The clock as it is set up'></div>"
@@ -4132,8 +4204,8 @@ void handleOrderPage() {
   bool anyBuiltin = featWeather || featNews || featFootball || featTrains || featCountdown;
   bool listed[5] = {true, true, true, featFeed, useHa}, usable[5] = {true, true, anyBuiltin, featFeed, useHa};
   for (int i = 0; i < ordN; i++) listed[ordKindIndex(ordKind[i])] = true;          // a step already in the list stays visible
-  String h = pageHead("Display order", "/display", true, "", true);
-  h += "<a class=back href=/display>&lsaquo; Display</a><div class=title>Display order</div>"
+  String h = pageHead("Display order", "/", true, "", true);
+  h += "<a class=back href=/>&lsaquo; Home</a><div class=title>Display order</div>"
        "<form method=post action=/display/order class='f cform oform' id=of>";
   for (int i = 0; i < ORD_MAX; i++) {
     char kind = i < ordN ? ordKind[i] : 0; int secs = i < ordN ? ordSecs[i] : ORD_DEFAULT_SECS; String n = String(i + 1);
@@ -4171,10 +4243,11 @@ void handleOrderSave() {
     o += k + String(server.hasArg(tn.c_str()) ? (int)server.arg(tn.c_str()).toInt() : ORD_DEFAULT_SECS);
   }
   ordParse(o);
-  saveSettings(); orderChanged();
-  redirectTo("/display");
+  if (orderHasAnimations() && animEveryMin <= 0) featSet(6, true); else saveSettings();     // listed here = on
+  orderChanged(); mqttStateChanged();
+  redirectTo("/");
 }
-// ---- Display panel hardware (2.7.0): /settings/panel. These were the bottom panel of the Display tab. ----
+// ---- Display panel hardware (2.7.0): /settings/panel, a row of Diagnostics ----
 String panelSelect(const char* label, const char* name, const String& opts) {
   return String("<label><span>") + label + "</span><select name=" + name + ">" + opts + "</select></label>";
 }
@@ -4184,7 +4257,7 @@ String twoOpts(bool second, const char* a, const char* b) {
 void handlePanelPage() {
   if (!adminOk()) return;
   String h = pageHead("Display panel hardware", "/settings", true, "", true);
-  h += "<a class=back href=/settings>&lsaquo; Settings</a><div class=title>Display panel hardware</div>"
+  h += "<a class=back href=/diag>&lsaquo; Diagnostics</a><div class=title>Display panel hardware</div>"
        "<p class=dnote>Only change these if you have fitted different panels.</p>"
        "<form method=post action=/settings/panel class='f cform pform'>" +
        panelSelect("Lit and unlit dots", "invert", twoOpts(invertData, "Normal", "Swapped over")) +
@@ -4212,7 +4285,7 @@ void handlePanelSave() {
     return;
   }
   if (!player.active && !testActive) showCurrent();
-  redirectTo("/settings");
+  redirectTo("/diag");
 }
 // ---- Show what's playing: the Home button and its Stop button ----
 void handlePlaying() {
@@ -4225,20 +4298,28 @@ void handlePlaying() {
   }
   redirectHome();
 }
-String whatSummary() {
-  String t = animEveryMin > 0 ? (clockOn ? "Animations, Clock" : "Animations") : clockOn ? "Clock" : "";
-  if (featWeather) t += t.length() ? ", Weather" : "Weather";
-  return t.length() ? t : String("Nothing");
+String feedsSummary() {
+  int on = 0; for (int i = 0; i < BI_N; i++) if (biState(i) == 1) on++;
+  String t = on ? String(on) + " built-in on" : String("");
+  for (char src : {'m', 'h'}) {
+    if (!(src == 'm' ? featFeed : useHa)) continue;
+    int n = 0, all = 0; for (auto& p : feedPieces) if (p.src == src) { all++; if (feedIsOn(p)) n++; }
+    if (t.length()) t += " &middot; ";
+    t += String(src == 'm' ? "Mintyserver " : "Home Assistant ") + String(n) + " of " + String(all) + " on";
+  }
+  return t.length() ? t : String("None on");
 }
 void handleHome() {
   if (!adminOk()) return;
-  String h = oneHead("Home", "/", nullptr, "", "", false);
+  String h = oneHead("Home", "/", nullptr, "", "", false) + "<style>.one main{padding-bottom:6px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>";
   if (homeMsg.length()) { h += String("<div class='banner") + (homeMsgBad ? " warn" : "") + "'><b>" + esc(homeMsg) + "</b></div>"; homeMsg = ""; }
   h += banners();
   h += F("<img id=pv class=hpv style='aspect-ratio:128/32' src=/preview.bmp alt='What the panel shows'>"
          "<script>setInterval(function(){var i=document.getElementById('pv');if(i&&!document.hidden)i.src='/preview.bmp?'+Date.now()},1000)</script><div class=stack>");
   h += wrapRow(IC_NEWS, "Send a message to your " PRODUCT_NAME, wmWaiting.size() ? String((int)wmWaiting.size()) + " waiting" : String(""), "/message");
-  h += wrapRow(IC_GRID, "What to display", whatSummary(), "/what");
+  h += wrapRow(IC_LIST, "Display order", ordSummary(), "/display/order");
+  h += wrapRow(IC_GRID, "Feeds", feedsSummary(), "/feeds");
+  h += wrapRow(IC_COG, "Board setup", "Brightness " + String(brightnessPct()) + "% &middot; Dark period " + (darkOn ? fmtHHMM(darkFrom) + " to " + fmtHHMM(darkTo) : String("off")), "/display");
   h += "</div>";
   if (noteMode) h += F("<form method=post action=/mode class=acts><input type=hidden name=m value=dmd><button>Remove message now</button></form>");   // a command, so a button
   if (playMode) h += F("<form method=post action=/playing class=acts><input type=hidden name=a value=stop><button>Stop showing Spotify</button></form>");
@@ -4248,21 +4329,6 @@ void handleHome() {
     h += F("</select><button>Show what's playing</button></form>");
   }
   server.send(200, "text/html", h + pageFoot());
-}
-// ---- What to display ----
-void handleWhatPage() {
-  if (!adminOk()) return;
-  String h = oneHead("What to display", "/", "/", "Home") + "<div class=stack>" +
-             switchRow("Animations", "/what", "anim", animEveryMin > 0) + switchRow("Clock", "/what", "clock", clockOn) + switchRow("Weather", "/what", "weather", featWeather) + "</div>";
-  server.send(200, "text/html", h + pageFoot());
-}
-void handleWhatToggle() {
-  if (!adminOk()) return;
-  String k = server.arg("k");
-  if (k == "anim") featSet(6, animEveryMin == 0);
-  else if (k == "clock") { clockOn = !clockOn; saveSettings(); if (!player.active && !testActive) showCurrent(); }
-  else if (k == "weather") { featSet(0, !featWeather); feedsChanged(); }
-  redirectTo("/what");
 }
 // ---- Send a message ----
 String selOpts(const char* name, const char* const* keys, const char* const* names, int n, int cur) {
@@ -4456,12 +4522,17 @@ void handleMessageCancel() {
   redirectTo("/message/scheduled");
 }
 // ---- Settings ----
+String thingsToLookAt(int n) { return n ? String(n) + (n == 1 ? " thing" : " things") + " to look at" : String("No problems found"); }
+const int INST_FONT_N = 6;
 void handleSettingsPage() {
   if (!adminOk()) return;
   String h = oneHead("Settings", "/settings") + "<div class=stack>" +
+             wrapRow(IC_FILM, "Animation and font manager", String(animTotal) + " animations &middot; " + String(INST_FONT_N) + " fonts", "/files") +
+             wrapRow(IC_LINK, "Wi-Fi settings", wifiUp() ? "Connected" : "Not connected", "/wifi") +
+             wrapRow(IC_DOWN, "Updates", updAvail ? "Version " + esc(updLatest) + " is available" : updLatest.length() ? String("You have the latest version") : String("Version " FW_VERSION), "/updates") +
+             wrapRow(IC_PULSE, "Diagnostics", displayPaused ? String("Paused") : thingsToLookAt(diagProblems().size()), "/diag") +
              wrapRow(IC_SUN, "Splash screen", splashOn ? String(splashSecs) + (splashSecs == 1 ? " second" : " seconds") : String("Off"), "/settings/splash") +
-             wrapRow(IC_CHIP, "Display panel hardware", "128 x 32 &middot; 2 panels", "/settings/panel") +
-             wrapRow(IC_GRID, "Tests", "", "/settings/tests") + wrapRow(IC_BOLT, "System", displayPaused ? "Paused" : "", "/settings/system") + "</div>";
+             wrapRow(IC_INFO, "About", "Version " FW_VERSION, "/info") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleSplashPage() {
@@ -4479,61 +4550,101 @@ void handleSplashSave() {
   splashSecs = constrain((int)server.arg("splash_secs").toInt(), 1, 10); saveFeatures();
   redirectTo("/settings");
 }
+// ---- Diagnostics > Panel tests: pick one, see what it should look like, start it ----
 void handleTestsPage() {
   if (!adminOk()) return;
-  String h = oneHead("Tests", "/settings", "/settings", "Settings");
-  h += F("<div class='acts two'><form method=post action=/colourtest><input type=hidden name=back value=/settings/tests><button class=alt>Colour test</button></form>"
-         "<form method=post action=/test><input type=hidden name=back value=/settings/tests><button class=alt>Test pattern</button></form>"
-         "<form method=post action=/logotest><input type=hidden name=back value=/settings/tests><button class=alt>Show logo</button></form></div>"
-         "<a class=slim href=/diag>More panel tests &rsaquo;</a>");
+  String cur = server.arg("t");
+  auto opt = [&](const char* key, const char* name, const char* ok, const char* bad) {
+    return String("<option value=") + key + (cur == key ? " selected" : "") + " data-ok=\"" + esc(ok) + "\" data-bad=\"" + esc(bad) + "\">" + name + "</option>"; };
+  String h = oneHead("Panel tests", "/settings", "/diag", "Diagnostics");
+  h += F("<img id=pv class=hpv style='aspect-ratio:128/32' src=/preview.bmp alt='What the panel shows'>"
+         "<form method=post action=/settings/tests class=f><label><span>Test (30 seconds)</span><select name=t id=tt>");
+  h += opt("colour", "Colour test", "", "");
+  for (int i = 0; i < PANEL_TEST_N; i++) h += opt(PANEL_TESTS[i].key, PANEL_TESTS[i].name, PANEL_TESTS[i].expect, PANEL_TESTS[i].ifWrong);
+  h += opt("pattern", "Test pattern", "", "") + opt("logo", "Show logo", "", "");
+  h += F("</select></label><p id=ok class=tnote></p><p id=bad class='dim tnote'></p><style>.tnote{font-size:14px;margin:6px 0}</style>"
+         "<div class=actbar><button class=wide form=stopf>Stop the test</button><button class=send>Start</button></div></form>"
+         "<form method=post action=/settings/tests id=stopf><input type=hidden name=t value=stop></form>"
+         "<script>(function(){var t=document.getElementById('tt');function f(){var o=t.options[t.selectedIndex].dataset;"
+         "document.getElementById('ok').textContent=o.ok?'You should see: '+o.ok:'';"
+         "document.getElementById('bad').textContent=o.bad?'If not: '+o.bad:''}t.onchange=f;f();"
+         "setInterval(function(){if(!document.hidden)document.getElementById('pv').src='/preview.bmp?'+Date.now()},1000)})()</script>");
   server.send(200, "text/html", h + pageFoot());
+}
+void handleTestsDo() {
+  if (!adminOk()) return;
+  String k = server.arg("t"); bool known = false;
+  if (k == "stop") { if (testActive) { testActive = false; showCurrent(); } }
+  else if (k == "colour" || k == "pattern" || k == "logo") {
+    known = true; stopAnimation(); diagTestKey = ""; startupInfoPending = false;
+    if (k == "colour") drawColourTest(); else if (k == "logo") drawLogo(); else drawTestPattern();
+    testActive = true; testUntil = millis() + 30000;
+  }
+  else for (int i = 0; i < PANEL_TEST_N; i++) if (k == PANEL_TESTS[i].key) { known = true; startPanelTest(k); }
+  redirectTo(known ? ("/settings/tests?t=" + k).c_str() : "/settings/tests");
 }
 void handleSystemPage() {
   if (!adminOk()) return;
-  String h = oneHead("System", "/settings", "/settings", "Settings") + "<form method=post action=/system class=acts><input type=hidden name=back value=/settings/system>";
+  String h = oneHead("Pause or restart", "/settings", "/diag", "Diagnostics") + "<form method=post action=/system class=acts><input type=hidden name=back value=/settings/system>";
   h += displayPaused ? "<button class=alt name=a value=resume>Resume display</button>" : "<button class=alt name=a value=pause>Pause display</button>";
   h += F("<button class=alt name=a value=restart onclick=\"return confirm('Restart the board?')\">Restart</button></form>");
   server.send(200, "text/html", h + pageFoot());
 }
 
-// ---------------- Files ----------------
-const int FILES_PER_PAGE = 50;
+// ---------------- Animation and font manager ----------------
+// This board never writes its card, so there is nothing to add or delete here: what is on it, and the fonts.
+const int ANIMS_PER_PAGE = 6;
 void handleFilesPage() {
+  if (!adminOk()) return;
+  String h = oneHead("Animation and font manager", "/settings", "/settings", "Settings") + "<div class=stack>" +
+             navRow(IC_FILM, "Installed animations", sdOk ? String(animTotal) + (animTotal == 1 ? " animation" : " animations") : String("No card found"), "/files/animations", sdOk ? "" : "st-bad") +
+             navRow(IC_FONT, "Installed fonts", String(INST_FONT_N) + " fonts", "/files/fonts") + "</div>";
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleAnimationsPage() {
   if (!adminOk()) return;
   String q;                                         // search words: letters, digits, space, _ and - only
   { String raw = server.arg("q"); for (size_t i = 0; i < raw.length() && q.length() < 30; i++) { char c = raw[i]; if (c >= 'a' && c <= 'z') c -= 32; if ((c >= 'A' && c <= 'Z') || isDigit(c) || c == ' ' || c == '_' || c == '-') q += c; } q.trim(); }
-  int page = constrain((int)server.arg("p").toInt(), 0, 1000);
+  int page = constrain((int)server.arg("p").toInt(), 0, 9999);
   String qUrl = q; qUrl.replace(" ", "%20");
-  String h = pageHead("Files", "/files");
-  h += "<fieldset><legend>Card</legend>" + kv("Card", sdOk ? esc(cardText()) : String("<span class=bad-t>not found</span>")) +
-       kv("Animations on the card", String(animTotal)) + kv("In rotation", String((int)enabledAnims.size())) +
-       "<p><small>This page only looks at the card. The board never changes it, so an original Run-DMD card still works in the old board. "
-       "To change what is on the card, take it out and use a computer.</small></p></fieldset>";
-  if (sdOk) {
+  String h = oneHead("Installed animations", "/settings", "/files", "Animation and font manager");
+  if (!sdOk) h += F("<p>No card with animations was found.</p>");
+  else {
     String rows; int matches = 0;
     eachAnimation([&](int index, bool on, const String& name) {
       String up = name; up.toUpperCase();
       if (q.length() && up.indexOf(q.c_str()) < 0) return true;
-      if (matches >= page * FILES_PER_PAGE && matches < (page + 1) * FILES_PER_PAGE)
-        rows += "<tr><td>" + String(index) + "</td><td>" + esc(name) + "</td><td>" + (on ? "yes" : "no") + "</td><td><form method=post action=/play><input type=hidden name=a value=" + String(index) +
-                "><input type=hidden name=back value=\"/files?p=" + String(page) + "&amp;q=" + qUrl + "\"><button class=alt>Play</button></form></td></tr>";
+      if (matches >= page * ANIMS_PER_PAGE && matches < (page + 1) * ANIMS_PER_PAGE)
+        rows += "<div class=srow style='min-height:52px;padding:3px 0'><span class=tx><b>" + esc(name) + "</b><span>No. " + String(index) + (on ? "" : " &middot; switched off on the card") + "</span></span>"
+                "<form method=post action=/play><input type=hidden name=a value=" + String(index) + "><input type=hidden name=back value=\"/files/animations?p=" + String(page) + "&amp;q=" + qUrl +
+                "\"><button class=alt style='margin:0'>Play</button></form></div>";
       matches++;
       return true;
     });
-    int pages = (matches + FILES_PER_PAGE - 1) / FILES_PER_PAGE;
-    h += "<fieldset><legend>Your animations</legend><form method=get action=/files class=row><input name=q size=20 placeholder='Part of a name' value=\"" + esc(q) + "\">"
-         "<button class=alt>Search</button>" + (q.length() ? String("<a class='btn alt' href=/files>Show all</a>") : String("")) + "</form>";
+    int pages = (matches + ANIMS_PER_PAGE - 1) / ANIMS_PER_PAGE;
+    if (matches && page >= pages) { redirectTo(("/files/animations?p=" + String(pages - 1) + "&q=" + qUrl).c_str()); return; }
+    h += "<form method=get action=/files/animations class=row style='flex-wrap:nowrap;margin-bottom:6px'><input name=q placeholder='Part of a name' value=\"" + esc(q) + "\" style='flex:1 1 auto;min-width:0'>"
+         "<button class=alt style='margin:0'>Search</button></form>";
     if (!matches) h += q.length() ? "<p>No animation has \"" + esc(q) + "\" in its name.</p>" : String("<p>No animations could be read from the card.</p>");
     else {
-      h += "<p><small>" + String(matches) + (q.length() ? " found" : " animations") + ". Page " + String(page + 1) + " of " + String(pages) + ". \"In rotation\" means it can come up as a random animation.</small></p>"
-           "<div class=scroll><table><tr><th>No.</th><th>Name</th><th>In rotation</th><th></th></tr>" + rows + "</table></div><div class=row>";
-      if (page > 0) h += "<a class='btn alt' href=\"/files?p=" + String(page - 1) + "&amp;q=" + qUrl + "\">Previous</a>";
-      if (page + 1 < pages) h += "<a class='btn alt' href=\"/files?p=" + String(page + 1) + "&amp;q=" + qUrl + "\">Next</a>";
-      h += "</div>";
+      auto go = [&](bool can, int p, const char* name) {
+        return can ? "<a class='btn alt' style='margin:0' href=\"/files/animations?p=" + String(p) + "&amp;q=" + qUrl + "\">" + name + "</a>" : String("<span></span>"); };
+      h += "<div class=stack>" + rows + "</div>";
+      if (pages > 1) h += "<div class=row style='justify-content:space-between;margin-top:8px'>" + go(page > 0, page - 1, "Previous") + "<small>Page " + String(page + 1) + " of " + String(pages) + "</small>" +
+                          go(page + 1 < pages, page + 1, "Next") + "</div>";
     }
-    h += "</fieldset>";
   }
   server.send(200, "text/html", h + pageFoot());
+}
+void handleFontsPage() {           // the fonts for the clock and for messages, once each, by name
+  if (!adminOk()) return;
+  static const char* const ROW[INST_FONT_N][2] = {
+    {"Run", "/display/clock/preview.bmp?f=run&amp;z=18&amp;c=amber&amp;h=1"}, {"Bold", "/display/clock/preview.bmp?f=bold&amp;z=18&amp;c=amber&amp;h=1"},
+    {"Classic", "/message/preview.bmp?t=CLASSIC&amp;f=classic&amp;z=medium&amp;c=amber"}, {"Arcade", "/message/preview.bmp?t=Arcade&amp;f=arcade&amp;z=medium&amp;c=amber"},
+    {"Silkscreen", "/message/preview.bmp?t=Silkscreen&amp;f=silkscreen&amp;z=medium&amp;c=amber"}, {"Terminal", "/message/preview.bmp?t=Terminal&amp;f=terminal&amp;z=medium&amp;c=amber"}};
+  String h = oneHead("Installed fonts", "/settings", "/files", "Animation and font manager") + "<div class=stack>";
+  for (auto& r : ROW) h += String("<div class=srow><span class=tx><b>") + r[0] + "</b></span><img src=\"" + r[1] + "\" alt='' width=192 height=48 style='image-rendering:pixelated;background:#000;border:1px solid var(--line);border-radius:4px'></div>";
+  server.send(200, "text/html", h + "</div>" + pageFoot());
 }
 
 // ---------------- Wi-Fi ----------------
@@ -4546,37 +4657,63 @@ String cleanHost(const String& in) {        // letters, digits and hyphens, as a
   while (o.length() && o[o.length() - 1] == '-') o = o.substring(0, o.length() - 1);
   return o.length() ? o : String(DEFAULT_HOSTNAME);
 }
-void sendWifiPage(const String& msg) {
-  String h = pageHead("Wi-Fi", "/wifi");
-  if (msg.length()) h += String("<div class='banner") + (msg.startsWith("NOT") ? " warn" : "") + "'><b>" + esc(msg) + "</b></div>";
-  h += "<fieldset><legend>Network</legend><p>" + (wifiUp() ? "Wi-Fi <b>" + esc(WiFi.SSID()) + "</b>, signal " + String(WiFi.RSSI()) + " dBm" : String("<span class=bad-t>Not connected</span>")) +
-       "</p><p>IP address: <b>" + WiFi.localIP().toString() + "</b> &middot; Name: <b>" + esc(hostName) + ".local</b></p>"
-       "<form method=post action=/wifi><button class=alt name=a value=hotspot onclick=\"return confirm('Open the setup hotspot? Join it from a phone to pick a new Wi-Fi network.')\">Open the Wi-Fi setup hotspot</button></form>"
-       "<small>Opens the <b>TurboDMD-Setup</b> hotspot (the board keeps its current Wi-Fi until you pick a new one). It also opens by itself if the Wi-Fi is missing for 3 minutes, "
-       "or when the BOOT button on the ESP32 is held for 5 seconds (that also forgets the Wi-Fi).</small></fieldset>";
-  h += "<fieldset><legend>Admin password</legend><form method=post action=/wifi><p>User name: <b>admin</b></p>" +
-       pwField("p1", "New password", "new-password", 14) + " " + pwField("p2", "Again", "new-password", 14) +
-       " <button name=a value=pass>Change</button></form><small>At least 6 characters. Changing it signs out every device and restarts the board.</small></fieldset>";
-  h += "<fieldset><legend>Name on the network</legend><form method=post action=/wifi><label><input name=host size=16 value=\"" + esc(hostName) + "\">.local</label> "
-       "<button class=alt name=a value=host>Save</button></form><small>Letters, digits and hyphens. The board restarts to take the new name.</small></fieldset>";
-  h += "<fieldset><legend>Time zone</legend><form method=post action=/wifi><select name=tz>";
-  for (int i = 0; i < TZ_N; i++) h += String("<option value=\"") + TZ_ZONES[i].name + "\"" + (tzName == TZ_ZONES[i].name ? " selected" : "") + ">" + TZ_ZONES[i].label + "</option>";
-  h += "</select> <button class=alt name=a value=tz>Save</button>"
-       "<p><small>Time comes from the internet and changes between winter and summer time by itself.</small></p></form></fieldset>";
+// 2.8.0: a menu of short pages. They all send their form to /wifi.
+void handleWifiPage() {
+  if (!adminOk()) return;
+  bool starting = adminPass == ADMIN_PASS;
+  String zone = tzName; for (int i = 0; i < TZ_N; i++) if (tzName == TZ_ZONES[i].name) zone = TZ_ZONES[i].label;
+  String h = oneHead("Wi-Fi settings", "/settings", "/settings", "Settings") + "<div class=stack>" +
+             navRow(IC_LINK, "Network", wifiUp() ? esc(WiFi.SSID()) : String("Not connected"), "/wifi/network", wifiUp() ? "" : "st-bad") +
+             navRow(IC_LOCK, "Admin password", starting ? "Still the starting password" : "Set", "/wifi/password", starting ? "st-bad" : "") +
+             navRow(IC_SERVER, "Name on the network", esc(hostName) + ".local", "/wifi/name") +
+             navRow(IC_CLOCK, "Time zone", esc(zone), "/wifi/timezone") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
-void handleWifiPage() { if (!adminOk()) return; sendWifiPage(""); }
+String wifiHead(const char* title) { return oneHead(title, "/settings", "/wifi", "Wi-Fi settings"); }
+const char* const WIFI_FORM = "<form method=post action=/wifi class=wform>";
+String wifiSave(const char* a, const char* label) { return String("<div class=actbar><button class=send name=a value=") + a + ">" + label + "</button></div></form>"; }
+void handleWifiNetwork() {
+  if (!adminOk()) return;
+  String h = wifiHead("Network");
+  h += kv("Wi-Fi", wifiUp() ? esc(WiFi.SSID()) : String("<span class=bad-t>Not connected</span>"));
+  if (wifiUp()) h += kv("Signal", String(WiFi.RSSI()) + " dBm");
+  h += kv("IP address", WiFi.localIP().toString()) + kv("Name", esc(hostName) + ".local");
+  h += String("<div class=note>To join a different Wi-Fi, open the setup hotspot<details class=inf><summary aria-label='More information'>i</summary><div>"
+              "The board keeps its Wi-Fi until you pick a new one. The hotspot also opens by itself if the Wi-Fi is missing for 3 minutes, or when the BOOT button on the ESP32 "
+              "is held for 5 seconds (that also forgets the Wi-Fi).</div></details></div>") + WIFI_FORM;
+  h += "<div class=actbar><button class=send name=a value=hotspot onclick=\"return confirm('Open the setup hotspot? Join it from a phone to pick a new Wi-Fi network.')\">Open the setup hotspot</button></div></form>";
+  server.send(200, "text/html", h + pageFoot());
+}
+void sendPasswordPage(const String& msg) {
+  String h = wifiHead("Admin password");
+  if (msg.length()) h += "<div class='banner warn'><b>" + esc(msg) + "</b></div>";
+  h += String(WIFI_FORM) + "<p>User name: <b>admin</b></p>" + pwField("p1", "New password", "new-password", 14) + pwField("p2", "Again", "new-password", 14) +
+       "<div class=note>At least 6 characters. Changing it signs out every device and restarts the board.</div>" + wifiSave("pass", "Change");
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleWifiPassword() { if (!adminOk()) return; sendPasswordPage(""); }
+void handleWifiName() {
+  if (!adminOk()) return;
+  String h = wifiHead("Name on the network") + WIFI_FORM + "<p><input name=host size=16 value=\"" + esc(hostName) + "\"> <b>.local</b></p><div class=note>The board restarts to take the new name.</div>" + wifiSave("host", "Save");
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleWifiZone() {
+  if (!adminOk()) return;
+  String h = wifiHead("Time zone") + WIFI_FORM + "<p><select name=tz>";
+  for (int i = 0; i < TZ_N; i++) h += String("<option value=\"") + TZ_ZONES[i].name + "\"" + (tzName == TZ_ZONES[i].name ? " selected" : "") + ">" + TZ_ZONES[i].label + "</option>";
+  server.send(200, "text/html", h + "</select></p>" + wifiSave("tz", "Save") + pageFoot());
+}
 void handleWifiSave() {
   if (!adminOk()) return;
   String a = server.arg("a");
   if (a == "hotspot") {
-    startSetupAP();
+    setupByHand = true; startSetupAP();
     sendMsg("Wi-Fi setup", "<p>The setup hotspot <b>TurboDMD-Setup</b> is open. Join that network on your phone and the setup page opens (or go to http://192.168.4.1).</p>");
     return;
   }
   if (a == "pass") {
     String bad = passwordProblem(server.arg("p1"), server.arg("p2"));
-    if (bad.length()) { sendWifiPage(bad); return; }
+    if (bad.length()) { sendPasswordPage(bad); return; }
     adminPass = server.arg("p1"); saveCredentials(); forgetSessions();
     logEvent("Admin password changed");
     sendMsg("Password changed", "<p><b>Password changed.</b> The board is restarting. You will be asked to sign in again: user name admin and the new password.</p>", 12, "/login");
@@ -4610,7 +4747,7 @@ String networkOptions() {
 void sendSetup(const String& msg) {
   String h = pageHead("Wi-Fi setup", "", false);
   if (msg.length()) h += "<div class='banner warn'><b>" + esc(msg) + "</b></div>";
-  h += "<form method=post action=/setup class=card><label>Network <select name=ssid><option value=''>choose...</option>" + networkOptions() + "</select></label><br>"
+  h += "<form method=post action=/setup class=card><label>Your home Wi-Fi network <select name=ssid><option value=''>choose...</option>" + networkOptions() + "</select></label><br>"
        "<label>or type its name <input name=ssid2 size=20></label><br>" + pwField("pass", "Wi-Fi password", "off", 20) + "<br>";
   if (wifiSsid.length()) h += pwField("cur", "Current admin password", "current-password") + "<br><small>Needed because this board is already set up.</small><br>";
   h += pwField("apass", "New admin password", "new-password") +
@@ -4630,8 +4767,8 @@ void handleSetupSave() {
   }
   wifiSsid = ssid; wifiPass = server.arg("pass");
   if (np.length()) { adminPass = np; forgetSessions(); }
-  saveCredentials();
-  sendMsg("Joining", "<p>Saved. The board restarts and joins <b>" + esc(ssid) + "</b>. Reconnect your phone to your normal Wi-Fi, then open <b>http://" + esc(hostName) +
+  saveCredentials(); setSetupDone(true);
+  sendMsg("Joining", "<p>Saved. The board restarts and joins <b>" + esc(ssid) + "</b>. Reconnect your phone to your home Wi-Fi network, then open the address the panel shows: <b>http://" + esc(hostName) +
                      ".local</b>. If it can't join, the TurboDMD-Setup hotspot comes back after a few minutes: try once more.</p>");
   restartPending = true; restartAt = millis() + 1500;
 }
@@ -4668,7 +4805,8 @@ bool updSummary(const String& notes, std::vector<String>& lines) {
 }
 void handleUpdatesPage() {
   if (!adminOk()) return;
-  String h = pageHead("Updates", "/updates", true, "", true, false);
+  String h = pageHead("Updates", "/settings", true, "", true, false);
+  h += "<a class=back href=/settings>&lsaquo; Settings</a>";
   h += "<div class=urow>This board runs version <b>" FW_VERSION "</b></div>";
   if (updErr.length()) h += "<div class='urow bad-t'>" + esc(updErr) + "</div>";
   bool avail = updLatest.length() && !updErr.length() && updAvail;
@@ -4708,34 +4846,29 @@ void handleUpdatesDo() {
 // ---------------- Diagnostics ----------------
 void handleDiagPage() {
   if (!adminOk()) return;
-  String h = pageHead("Diagnostics", "/diag");
-  std::vector<String> probs = diagProblems();
-  if (probs.empty()) h += "<p class=ok><b>No problems found.</b></p>";
-  else { h += "<fieldset><legend>Things to look at</legend><ul class=problems>"; for (auto& s : probs) h += "<li>" + esc(s) + "</li>"; h += "</ul></fieldset>"; }
-  h += "<fieldset><legend>Panel tests (30 seconds each)</legend>";
-  for (int i = 0; i < PANEL_TEST_N; i++) {
-    const PanelTest& t = PANEL_TESTS[i];
-    h += "<form method=post action=/diag style='margin:.6em 0'><button class=alt name=t value=" + String(t.key) + ">" + t.name + "</button>"
-         "<br><small>You should see: " + esc(t.expect) + "<br>If not: " + esc(t.ifWrong) + "</small></form>";
-  }
-  h += "<form method=post action=/diag><button name=t value=stop>Stop the test</button></form></fieldset>";
-  h += "<fieldset><legend>Status and recent events</legend><textarea id=rep class=mono rows=24 style='width:100%' readonly>" + esc(diagReport()) + "</textarea><br>"
-       "<button type=button onclick=sendRep()>Send report by email</button>"
-       "<a class='btn alt' href=/diag.txt download=turbodmd-report.txt>Download report</a>"
-       "<button class=alt type=button onclick=\"rep.select();document.execCommand('copy')\">Copy report</button><br>"
-       "<small>Send report opens your email app addressed to " SUPPORT_EMAIL " with the report filled in. It contains no passwords or keys.</small></fieldset>"
-       "<script>function sendRep(){var t=rep.value;if(t.length>1700){var i=t.indexOf('Recent events');var ev=i>0?t.substring(i):'';"
-       "t=(i>0?t.substring(0,i):t).substring(0,1100)+'\\n'+ev.substring(Math.max(0,ev.length-550))+'\\n(shortened: Download report has the full text)';}"
-       "location.href='mailto:" SUPPORT_EMAIL "?subject='+encodeURIComponent('" PRODUCT_NAME " " + boardId() + " v" FW_VERSION "')+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- report ----\\n'+t)}</script>";
-  h += F("<fieldset><form method=post action=/logout><button class=alt>Sign out</button></form></fieldset>");
+  int n = diagProblems().size();
+  String h = oneHead("Diagnostics", "/settings", "/settings", "Settings") + "<div class=stack>" +
+             navRow(IC_GRID, "Panel tests", "", "/settings/tests") +
+             navRow(IC_DOC, "Status report", thingsToLookAt(n), "/diag/report", n ? "st-bad" : "") +
+             navRow(IC_CHIP, "Display panel hardware", "128 x 32 &middot; 2 panels", "/settings/panel") +
+             navRow(IC_POWER, "Pause or restart", displayPaused ? "Paused" : "", "/settings/system") + "</div>";
+  h += F("<div class=signout><form method=post action=/logout><button class=alt>Sign out</button></form></div>");
   server.send(200, "text/html", h + pageFoot());
 }
-void handleDiagDo() {
+void handleReportPage() {
   if (!adminOk()) return;
-  String k = server.arg("t");
-  if (k == "stop") { if (testActive) { testActive = false; showCurrent(); } }
-  else for (int i = 0; i < PANEL_TEST_N; i++) if (k == PANEL_TESTS[i].key) startPanelTest(k);
-  redirectTo("/diag");
+  String h = oneHead("Status report", "/settings", "/diag", "Diagnostics") + "<div class=rpage>";
+  std::vector<String> probs = diagProblems();
+  if (probs.empty()) h += "<p class=ok><b>No problems found</b></p>";
+  else { h += "<ul class='problems plist'>"; for (auto& p : probs) h += "<li>" + esc(p) + "</li>"; h += "</ul>"; }
+  h += "<textarea id=rep class=mono readonly>" + esc(diagReport()) + "</textarea>"
+       "<div class=row><a class='btn alt' href=/diag.txt download=turbodmd-report.txt>Download</a>"
+       "<button class=alt type=button onclick=\"rep.select();document.execCommand('copy')\">Copy</button></div></div>"
+       "<div class=actbar><button class=send type=button onclick=sendRep()>Send report by email</button></div>"
+       "<script>var rep=document.getElementById('rep');function sendRep(){var t=rep.value;if(t.length>1700){var i=t.indexOf('Recent events');var ev=i>0?t.substring(i):'';"
+       "t=(i>0?t.substring(0,i):t).substring(0,1100)+'\\n'+ev.substring(Math.max(0,ev.length-550))+'\\n(shortened: Download has the full text)';}"
+       "location.href='mailto:" SUPPORT_EMAIL "?subject='+encodeURIComponent('" PRODUCT_NAME " " + boardId() + " v" FW_VERSION "')+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- report ----\\n'+t)}</script>";
+  server.send(200, "text/html", h + pageFoot());
 }
 void handleDiagTxt() {
   if (!adminOk()) return;
@@ -4743,11 +4876,11 @@ void handleDiagTxt() {
   server.send(200, "text/plain", diagReport());
 }
 
-// ---------------- Info ----------------
+// ---------------- About (Info before 2.8.0) ----------------
 void handleInfoPage() {
   if (!adminOk()) return;
-  String h = pageHead("Info", "/info");
-  h += "<div class=card><p><b>" PRODUCT_NAME " v" FW_VERSION "</b> &middot; board " + boardId() + " &middot; ESP32</p>"
+  String h = oneHead("About", "/settings", "/settings", "Settings");
+  h += "<style>.one main{padding-bottom:10px}</style><div class='card about'><p><b>" PRODUCT_NAME " v" FW_VERSION "</b> &middot; board " + boardId() + " &middot; ESP32</p>"
        "<p>Red and green LED display for the ESP32: clock, Vestaboard Note messages, feeds, Home Assistant and the original Run-DMD pinball animations. "
        "<a href=\"https://github.com/Mintysoft2026/turbodmd\">Source code on GitHub</a>.</p>"
        "<p>Its full-colour sister is TurboDMD Colour (Raspberry Pi). Both share this menu and look.</p>"
@@ -4832,8 +4965,7 @@ void setup() {
   server.on("/display/clock", HTTP_POST, handleClockSave);
   server.on("/display/clock/preview.bmp", HTTP_GET, handleClockPreview);
   server.on("/preview.bmp", HTTP_GET, handlePreviewBmp);
-  server.on("/what", HTTP_GET, handleWhatPage);
-  server.on("/what", HTTP_POST, handleWhatToggle);
+  server.on("/what", HTTP_GET, []() { redirectTo("/display/order"); });        // What to display, before 2.8.0
   server.on("/message", HTTP_GET, handleMessagePage);
   server.on("/message", HTTP_POST, handleMessageSend);
   server.on("/message/preview.bmp", HTTP_GET, handleMessagePreview);
@@ -4843,6 +4975,7 @@ void setup() {
   server.on("/settings/splash", HTTP_GET, handleSplashPage);
   server.on("/settings/splash", HTTP_POST, handleSplashSave);
   server.on("/settings/tests", HTTP_GET, handleTestsPage);
+  server.on("/settings/tests", HTTP_POST, handleTestsDo);
   server.on("/settings/system", HTTP_GET, handleSystemPage);
   server.on("/features", HTTP_GET, []() { server.sendHeader("Location", "/feeds"); server.send(303); });   // its name before 2.2.0
   server.on("/feeds", HTTP_GET, handleFeeds);
@@ -4865,14 +4998,20 @@ void setup() {
   server.on("/mintyserver", HTTP_GET, handleMintyserverPage);
   server.on("/mintyserver", HTTP_POST, handleMintyserverSave);
   server.on("/files", HTTP_GET, handleFilesPage);
+  server.on("/files/animations", HTTP_GET, handleAnimationsPage);
+  server.on("/files/fonts", HTTP_GET, handleFontsPage);
   server.on("/wifi", HTTP_GET, handleWifiPage);
   server.on("/wifi", HTTP_POST, handleWifiSave);
+  server.on("/wifi/network", HTTP_GET, handleWifiNetwork);
+  server.on("/wifi/password", HTTP_GET, handleWifiPassword);
+  server.on("/wifi/name", HTTP_GET, handleWifiName);
+  server.on("/wifi/timezone", HTTP_GET, handleWifiZone);
   server.on("/setup", HTTP_GET, handleSetup);
   server.on("/setup", HTTP_POST, handleSetupSave);
   server.on("/updates", HTTP_GET, handleUpdatesPage);
   server.on("/updates", HTTP_POST, handleUpdatesDo);
   server.on("/diag", HTTP_GET, handleDiagPage);
-  server.on("/diag", HTTP_POST, handleDiagDo);
+  server.on("/diag/report", HTTP_GET, handleReportPage);
   server.on("/diag.txt", HTTP_GET, handleDiagTxt);
   server.on("/info", HTTP_GET, handleInfoPage);
   server.onNotFound(handleNotFound);
@@ -4880,9 +5019,6 @@ void setup() {
   server.on("/mode", HTTP_POST, handleMode);
   server.on("/infonow", HTTP_POST, handleInfoNow);
   server.on("/play", HTTP_POST, handlePlay);
-  server.on("/test", HTTP_POST, handleTest);
-  server.on("/colourtest", HTTP_POST, handleColourTest);
-  server.on("/logotest", HTTP_POST, handleLogoTest);
   server.on("/system", HTTP_POST, handleSystem);
   httpUpdater.setup(&server, "/update", ADMIN_USER, adminPass.c_str());
   server.begin();

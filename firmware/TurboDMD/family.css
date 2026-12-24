@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 6.
+/* TurboDMD Family web style, version 7.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -155,3 +155,13 @@ button.wide{display:block;width:100%;min-height:48px;margin:0;border-radius:12px
 .oadd[hidden]{display:none}.oagain{color:var(--dim);text-align:center;font-size:13px;margin:2px 0 6px}
 .oform .otr{margin-top:4px}.pform .two{margin-bottom:0}.pform label{margin:2px 12px 2px 0;white-space:nowrap}.pform input,.pform select{min-height:38px}
 .hplay{display:flex;flex-direction:column;gap:8px;margin:8px 0}.hplay select,.hplay button{width:100%;margin:0}
+/* --- version 7: two tabs, Home and Settings; Diagnostics and Wi-Fi settings as short pages. --- */
+header nav,.one header nav{gap:10px}header nav a,.one header nav a{padding:7px 26px;font-size:16px}
+.signout{margin-top:14px}
+.rpage{display:flex;flex-direction:column;gap:8px;height:calc(100vh - 285px);height:calc(100dvh - 285px);min-height:220px}
+.rpage textarea{flex:1 1 auto;min-height:0;width:100%;resize:none}.rpage p,.rpage .plist{margin:0}
+.plist{flex:0 1 auto;max-height:40%;overflow:auto;padding-left:20px;font-size:14px}
+.about{font-size:13.5px;padding:4px 14px}.about ul{padding-left:18px}.about p{margin:8px 0}
+.steps{padding-left:22px;margin:8px 0}.steps li{margin:8px 0}code{font:14px ui-monospace,Consolas,monospace;color:var(--accent);overflow-wrap:anywhere}
+.actbar .wide+.send{margin-top:8px}.send.bad{background:var(--danger);color:#fff}
+.wform label.pw input{max-width:none}.wform select{width:100%}

@@ -199,9 +199,17 @@ struct GFXcanvas8 {
   void drawFastHLine(int x, int y, int l, uint8_t c) { for (int i = 0; i < l; i++) drawPixel(x + i, y, c); }
   void drawRect(int, int, int, int, uint8_t) {}
   void fillRect(int x, int y, int w, int h, uint8_t c) { for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) drawPixel(x + i, y + j, c); }
-  int cx = 0, cy = 0, ts = 1, tc = 1;
-  void setTextSize(int s) { ts = s; } void setCursor(int x, int y) { cx = x; cy = y; } void setTextColor(int c) { tc = c; }
-  void print(const char* p) { for (; *p; p++) { if (*p != ' ') fillRect(cx, cy, 5 * ts, 7 * ts, tc); cx += 6 * ts; } }   // a block per character
+  int cx = 0, cy = 0, ts = 1, th = 1, tc = 1;
+  void setTextSize(int s) { ts = th = s; } void setTextSize(int sx, int sy) { ts = sx; th = sy; }
+  void setCursor(int x, int y) { cx = x; cy = y; } void setTextColor(int c) { tc = c; }
+  void print(const char* p) {                                        // a block per character, or real letters when a font is given (for pictures)
+    for (; *p; p++, cx += 6 * ts) {
+      if (*p == ' ') continue;
+      if (!font) { fillRect(cx, cy, 5 * ts, 7 * th, tc); continue; }
+      for (int c = 0; c < 5; c++) for (int r = 0; r < 8; r++) if (font[(uint8_t)*p * 5 + c] >> r & 1) fillRect(cx + c * ts, cy + r * th, ts, th, tc);
+    }
+  }
+  const uint8_t* font = nullptr;                                     // Adafruit GFX's 5 x 7 letters, five columns each
   void print(const String& s) { print(s.c_str()); } void cp437(bool) {} void setTextWrap(bool) {}
 };
 struct EspT { int restarts = 0; void restart() { restarts++; } uint32_t getFreeHeap() { return 150000; } uint32_t getMinFreeHeap() { return 120000; } uint32_t getMaxAllocHeap() { return 90000; } }; inline EspT ESP;
