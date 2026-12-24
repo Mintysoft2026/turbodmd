@@ -274,7 +274,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.9.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.9.1" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -286,7 +286,7 @@ void familytests() {
       size_t on = nav.find(" class=on>"); if (on != std::string::npos) { size_t h = nav.rfind("href=", on); lit = nav.substr(h + 5, on - h - 5); } CHECK(nav.find(" class=on", on + 1) == std::string::npos); }
     CHECK(names == "Home|Settings|Firmware<br>update|About|" && lit == tabOf(p));
     if (names != "Home|Settings|Firmware<br>update|About|" || lit != tabOf(p)) std::cout << "  menu on " << p << ": " << names << " " << lit << "\n";
-    CHECK(has(b, "href=/family.css") && has(b, "src=/logo.png") && has(b, "<footer>TurboDMD v" FW_VERSION " &middot; TD-A3A4A5") && has(b, "Sign out") == (std::string(p) == "/diag"));   // 2.4.0: Sign out on Diagnostics only
+    CHECK(has(b, "href='/family.css?v=" FW_VERSION "'") && has(b, "src='/tabs.js?v=" FW_VERSION "'") && has(b, "<a class=brand href=/><img src='/logo.png?v=" FW_VERSION "' width=480 height=120 style='aspect-ratio:4/1'") && has(b, "<footer>TurboDMD v" FW_VERSION " &middot; TD-A3A4A5") && has(b, "Sign out") == (std::string(p) == "/diag"));   // 2.4.0: Sign out on Diagnostics only
     CHECK(has(b, "<body class=one>"));
     CHECK(!has(b, "Runboard") && !has(b, "runboard") && !has(b, "RUNBOARD") && !has(b, "coreboard") && !has(b, "corekeeper"));
     if (has(b, "unboard")) std::cout << "  old name on " << p << "\n";
@@ -326,7 +326,7 @@ void familytests() {
   { bool found = false; for (auto& p : diagProblems()) if (p.indexOf("starting password") >= 0) found = true; CHECK(found); }
   adminPass = "something-else"; updAvail = true; updLatest = "2.6";
   server.page("GET", "/"); CHECK(!has(server.lastBody, "Change the password") && has(server.lastBody, "Version 2.6 is available"));
-  otaPending = true; server.page("GET", "/"); CHECK(has(server.lastBody, "is on trial")); otaPending = false; updAvail = false; updLatest = "";
+  otaPending = true; server.page("GET", "/"); CHECK(!has(server.lastBody, "trial") && !has(server.lastBody, "is available")); otaPending = false; updAvail = false; updLatest = "";
   brightness = 128; applyBrightness(true); CHECK(dma->bright == 128);
   server.page("POST", "/system", {{"a","pause"}}); CHECK(displayPaused && dma->bright == 0 && showingText() == "paused (panel dark)");
   noteText("STILL DARK"); tick(1500); CHECK(dma->bright == 0);                    // a message doesn't light a paused panel
@@ -696,7 +696,7 @@ void v23tests(bool upgraded) {
   // --- every page answers, with the two tabs, and uses the "one screen" layout ---
   for (auto p : {"/", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system"}) {
     server.page("GET", p); const std::string& b = server.lastBody;
-    CHECK(server.lastCode == 200 && has(b, "<body class=one>") && has(b, "<span>About</span></a></nav>") && has(b, "<div id=splash><img src=/logo.png") && has(b, "Version " FW_VERSION "</div>") && has(b, "},3000)"));
+    CHECK(server.lastCode == 200 && has(b, "<body class=one>") && has(b, "<span>About</span></a></nav>") && has(b, "<div id=splash><img src='/logo.png") && has(b, "Version " FW_VERSION "</div>") && has(b, "},3000)"));
     server.page("GET", "/diag"); CHECK(server.lastCode == 200 && has(server.lastBody, "action=/logout><button class=alt>Sign out"));   // 2.4.0: Sign out on Diagnostics only
     for (const char* q : {"/", "/files", "/settings", "/feeds", "/wifi", "/diag/report"}) { server.page("GET", q); CHECK(server.lastCode == 200 && !has(server.lastBody, "Sign out")); }
     if (server.lastCode != 200) std::cout << "  page " << p << "\n";
@@ -1394,7 +1394,7 @@ void v29tests(bool upgraded) {
     t = t0; n = n0; loadSettings(); }
   // ---- Firmware update: no claim before it has looked, or after a failed look ----
   { updErr = ""; updAvail = false; updLatest = ""; std::string b = page("/updates");
-    CHECK(has(b, "<div class=title>Firmware update</div>") && has(b, "Firmware version <b>2.9.0</b> installed") && !has(b, "latest firmware version"));
+    CHECK(has(b, "<div class=title>Firmware update</div>") && has(b, "Firmware version <b>" FW_VERSION "</b> installed") && !has(b, "latest firmware version"));
     updLatest = FW_VERSION; CHECK(has(page("/updates"), "Your board is running the latest firmware version"));
     updErr = "no answer"; b = page("/updates"); CHECK(has(b, "no answer") && !has(b, "latest firmware version")); updErr = ""; updLatest = ""; }
   // ---- /revert: hidden, behind the sign-in, and it does nothing it is not asked to ----
@@ -1411,6 +1411,39 @@ void v29tests(bool upgraded) {
     server.page("POST", "/display", {{"bright","40"},{"dark","1"},{"dark_on","1"},{"dark_from","21:00"},{"dark_to","05:30"}});
     CHECK(server.sent["Location"] == "/settings" && brightnessPct() == 40 && darkOn && darkFrom == 1260 && darkTo == 330 && has(page("/settings"), "Brightness 40% &middot; Dark period 21:00 to 05:30"));
     brightness = b0; darkFrom = f; darkTo = to; darkOn = on; saveSettings(); }
+  std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
+}
+
+// ---------------- 2.9.1: the phone keeps the logo, the style and the tab script; nothing says "on trial".
+// On a new board and on one with what 2.9.0 stored ----------------
+void v291tests(bool upgraded) {
+  std::cout << (upgraded ? "2.9.1 on a board upgraded from 2.9.0\n" : "2.9.1 on a new board\n");
+  int before = fails;
+  auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); wmWaiting.clear();
+  if (upgraded) {
+    n["setv"] = 29; n["bright"] = 178; n["darkOn"] = 1; n["darkFrom"] = 1380; n["darkTo"] = 420; n["clkCol"] = 1; n["clkFont"] = 1; n["clkSize"] = 15; n["clock24"] = 0; n["fWx"] = 1;
+    t["order"] = "c20,a30,c45,b60,c120,a180,c300,b45"; t["apass"] = "pauls-own-pass"; t["host"] = "gamesroom"; t["wssid"] = "HomeNet"; t["wpass"] = "wifi-pass";
+  }
+  loadSettings(); loadFeatures(); loadWaiting();
+  server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; applyBrightness(true); updAvail = false; updLatest = "";
+  auto page = [&](const char* p) { server.sent.clear(); server.page("GET", p); return server.lastBody; };
+  if (upgraded) CHECK(ordText() == "c20,a30,c45,b60,c120,a180,c300,b45" && brightnessPct() == 70 && darkOn && darkFrom == 1380 && darkTo == 420 && clockFont == 1 && clockSize == 15 && !clock24 && featWeather && adminPass == "pauls-own-pass" && hostName == "gamesroom" && wifiSsid == "HomeNet" && wifiPass == "wifi-pass");
+  else CHECK(ordText() == "c45,a45" && brightnessPct() == 80);
+  // ---- kept on the phone until the next version; no password needed ----
+  server.authOk = false;
+  for (const char* p : {"/family.css", "/logo.png", "/tabs.js"}) {
+    server.page("GET", p, {{"v", FW_VERSION}}); CHECK(server.lastCode == 200 && server.sent["Cache-Control"] == "max-age=31536000, immutable");
+    server.args.clear(); page(p); CHECK(server.lastCode == 200 && server.sent["Cache-Control"] == "max-age=3600");
+  }
+  CHECK(has(page("/tabs.js"), "pointerdown") && !has(server.lastBody, "/*"));
+  server.authOk = true;
+  // ---- a version not yet confirmed: no message, and /revert says to wait ----
+  otaPending = true; Update.canRoll = false; updAvail = true; updLatest = "9.9.9";
+  for (const char* p : {"/", "/settings", "/updates", "/revert", "/info", "/diag"}) CHECK(!has(page(p), "on trial"));
+  CHECK(has(page("/revert"), "Try again in a minute") && !has(page("/"), "is available"));
+  otaPending = false; CHECK(has(page("/"), "Version 9.9.9 is available") && has(page("/revert"), "There is no previous version on this board"));
+  updAvail = false; updLatest = "";
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }
 
@@ -1525,6 +1558,8 @@ int main() {
   v28tests(true);      // a board upgraded from 2.7.0, with the settings that version saved
   v29tests(false);     // a brand-new board
   v29tests(true);      // a board upgraded from 2.8.0, with the settings that version saved
+  v291tests(false);    // a brand-new board
+  v291tests(true);     // a board upgraded from 2.9.0, with the settings that version saved
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
@@ -1572,7 +1607,7 @@ int main() {
     server.authOk = false; server.page("GET", "/login"); put("login.html", server.lastBody);
     server.page("POST", "/login", {{"password","nope"}}); put("login-wrong.html", server.lastBody);
     apMode = true; server.page("GET", "/setup"); put("setup.html", server.lastBody); apMode = false; server.authOk = true;    sendInstalling("2.2.1"); put("installing.html", server.lastBody);
-    server.page("GET", "/family.css"); put("family.css", server.lastBody); server.page("GET", "/logo.png"); put("logo.png", server.lastBody);
+    server.page("GET", "/family.css"); put("family.css", server.lastBody); server.page("GET", "/tabs.js"); put("tabs.js", server.lastBody); server.page("GET", "/logo.png"); put("logo.png", server.lastBody);
     server.page("GET", "/icon-192.png"); put("icon-192.png", server.lastBody);
   }
   std::cout << (fails ? "FAILURES: " : "ALL PASSED ") << fails << "\n";

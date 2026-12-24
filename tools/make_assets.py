@@ -2,6 +2,7 @@
 """Makes the files the firmware compiles in from the files people edit.
 
   firmware/TurboDMD/family.css            -> family_css.h   (the shared TurboDMD Family page style)
+  firmware/TurboDMD/tabs.js              -> tabs_js.h      (changes tabs without loading the whole page; shared too)
   firmware/TurboDMD/assets/logo-480x120.png  -> logo.h         (the logo at the top of every web page)
   firmware/TurboDMD/assets/splash-128x32.png -> logo.h         (the logo on the LED panel at start-up)
   firmware/TurboDMD/assets/icon-180.png      -> icons.h        (home-screen icon, iPhone)
@@ -49,6 +50,14 @@ def family_css_h():
     return ("// Made by tools/make_assets.py from family.css. Do not edit by hand.\n"
             "// SHA-256 of family.css: %s\n"
             "const char FAMILY_CSS[] PROGMEM =\n%s;\n" % (hashlib.sha256(css).hexdigest(), c_string(small)))
+
+
+def tabs_js_h():
+    js = open(os.path.join(SKETCH, "tabs.js"), "rb").read()
+    import re
+    small = re.sub(r"/\*.*?\*/\s*", "", js.decode("utf-8"), flags=re.S)
+    return ("// Made by tools/make_assets.py from tabs.js. Do not edit by hand.\n"
+            "const char TABS_JS[] PROGMEM =\n%s;\n" % c_string("\n".join(ln.strip() for ln in small.splitlines() if ln.strip())))
 
 
 def logo_h():
@@ -170,23 +179,26 @@ def fonts_h():
     return out + clock_tables()
 
 
-# family.css is shared with TurboDMD Colour and must be the same file, byte for byte, in both
-# repositories. When it changes, change it in both and put the new SHA-256 here and in
+# family.css and tabs.js are shared with TurboDMD Colour and must be the same files, byte for byte, in both
+# repositories. When one changes, change it in both and put the new SHA-256 here and in
 # turbodmd-colour/tests/test_family.py.
 FAMILY_CSS_SHA256 = "dcd4d3f459a044e1ab3c7abdb95c50729d9f090626d43f9e3ee9dbd9307b82ad"
+
+TABS_JS_SHA256 = "3d5c5e44b33f98a5de89b43d10b4d7624bd8dfd6ecec840e7ab47dd64422853f"
 
 
 def main():
     check = "--check" in sys.argv
     bad = 0
     import hashlib
-    got = hashlib.sha256(open(os.path.join(SKETCH, "family.css"), "rb").read()).hexdigest()
-    if got != FAMILY_CSS_SHA256:
-        print("family.css: NOT the shared family file (SHA-256 %s)" % got)
-        bad = 1
-    else:
-        print("family.css: same as the shared family file")
-    for name, make in (("family_css.h", family_css_h), ("logo.h", logo_h), ("icons.h", icons_h), ("fonts.h", fonts_h)):
+    for name, sha in (("family.css", FAMILY_CSS_SHA256), ("tabs.js", TABS_JS_SHA256)):
+        got = hashlib.sha256(open(os.path.join(SKETCH, name), "rb").read()).hexdigest()
+        if got != sha:
+            print("%s: NOT the shared family file (SHA-256 %s)" % (name, got))
+            bad = 1
+        else:
+            print("%s: same as the shared family file" % name)
+    for name, make in (("family_css.h", family_css_h), ("tabs_js.h", tabs_js_h), ("logo.h", logo_h), ("icons.h", icons_h), ("fonts.h", fonts_h)):
         path = os.path.join(SKETCH, name)
         want = make()
         have = open(path).read() if os.path.exists(path) else ""
