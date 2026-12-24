@@ -128,7 +128,10 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.8.0 = two tabs, Home and Settings, and every other page a row on one of them; Diagnostics and
 //         Wi-Fi settings as short pages; the Display order is the only switch for animations; the
 //         panel shows the Wi-Fi set-up one step at a time and then the address to open.
-#define FW_VERSION "2.8.0"
+// 2.9.0 = four tabs at the bottom of the screen (Home, Settings, Firmware update, About); Clock setup and
+//         Board setup under Settings, the dark period on the Board setup page; the clock has no off switch;
+//         up to eight steps in the Display order; Revert on the hidden /revert page.
+#define FW_VERSION "2.9.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -199,20 +202,20 @@ bool invertData;      // some HUB08 panels light on a LOW data line
 bool swapPanels;      // if the left and right halves come out swapped
 int  animEveryMin;    // random animation every N minutes while the clock shows (0 = off)
 int  animSpeedPct;    // always 100 since 2.7.0 (the Speed setting went): durations as stored on the card
-// ---- Display order (2.7.0): what the panel shows when nothing else owns it. Up to six steps, each one
+// ---- Display order (2.7.0): what the panel shows when nothing else owns it. Up to eight steps, each one
 // thing for a set time, round and round, never the same thing twice running (the last and the first
 // count as neighbours). Stored as text, one letter and the seconds for each step: "c45,a45,b45".
 //   c clock   a animations   b built-in feeds   m Mintyserver feeds   h Home Assistant feeds
 // animEveryMin above 0 = animations allowed. Nothing on the pages switches it by itself any more (2.8.0):
 // saving a Display order with Animations in it turns it on, and so does Home Assistant's switch.
-const int ORD_MAX = 6, ORD_SECS_N = 7, ORD_DEFAULT_SECS = 45;
+const int ORD_MAX = 8, ORD_SECS_N = 7, ORD_DEFAULT_SECS = 45;
 const int ORD_SECS[ORD_SECS_N] = {20, 30, 45, 60, 120, 180, 300};
 const char* const ORD_KINDS = "cabmh";
 const char* const ORD_NAMES[5] = {"Clock", "Animations", "Built-in feeds", "Mintyserver feeds", "Home Assistant feeds"};
 char ordKind[ORD_MAX]; int ordSecs[ORD_MAX]; int ordN = 0;
 int ordKindIndex(char k) { const char* p = k ? strchr(ORD_KINDS, k) : nullptr; return p ? (int)(p - ORD_KINDS) : -1; }
 String ordSecsName(int v) { return v < 60 ? String(v) + " seconds" : v == 60 ? String("1 minute") : String(v / 60) + " minutes"; }
-// The list as it may be stored: known things, offered times, six at most, no neighbours the same.
+// The list as it may be stored: known things, offered times, eight at most, no neighbours the same.
 void ordParse(const String& text) {
   ordN = 0;
   int at = 0;
@@ -249,7 +252,6 @@ int playFor = 0;          // the Home drop-down: 0 until the music stops, 1 30 m
 String urgentDone;        // the version an "urgent" mark was last obeyed for: it is forced once only
 bool clock24;
 // 2.5.0: the Clock page and the dark period
-bool clockOn = true;      // Show clock
 int  clockFont = 0;       // 0 Run, 1 Bold, 2 Arcade, 3 Silkscreen, 4 Terminal
 int  clockSize = 18;      // lights high: Run and Bold 15 or 18; Arcade and Silkscreen 8, 16 or 24; Terminal 16 or 32
 int  clockCol = 0;        // 0 Red, 1 Green, 2 Amber, 3 Fire, 4 Traffic lights, 5 Meadow
@@ -299,7 +301,6 @@ void loadSettings() {
   clkMHz       = prefs.getInt("clkmhz", 8);
   clkPhase     = prefs.getBool("clkphase", true);
   latBlank     = prefs.getInt("latblank", 4);
-  clockOn      = prefs.getBool("clkOn", true);
   clockFont    = constrain(prefs.getInt("clkFont", 0), 0, 4);
   clockSize    = prefs.getInt("clkSize", 18);
   clockCol     = constrain(prefs.getInt("clkCol", 0), 0, 5);
@@ -323,12 +324,13 @@ void loadSettings() {
   int ha = prefs.getInt("useHa", -1);
   bool usedFeed = prefs.getBool("fFeed", false) || ha > 0 || (ha < 0 && prefs.getBool("fMqtt", false));
   if (prefs.getInt("fdLearn", 0) == -1) feedLearn = -1;
-  bool oldKey = prefs.isKey("key");
+  bool oldKey = prefs.isKey("key"), oldClk = prefs.isKey("clkOn");
   prefs.end();
   if (oldKey) { prefs.begin("runboard", false); prefs.remove("key"); prefs.end(); }   // the Local API key: the service was removed in 2.6.0
+  if (oldClk) { prefs.begin("runboard", false); prefs.remove("clkOn"); prefs.end(); }   // Show clock: the Display order alone decides since 2.9.0
   clockSize = clockNearestSize(clockFont, clockSize);
   if (old) upgradeTo25(oldSchedOn, oldPeriods, usedFeed);
-  else if (setv < 28) saveSettings();
+  else if (setv < 29) saveSettings();
 }
 void saveSettings() {
   prefs.begin("runboard", false);
@@ -348,10 +350,10 @@ void saveSettings() {
   prefs.putInt("clkmhz", clkMHz);
   prefs.putBool("clkphase", clkPhase);
   prefs.putInt("latblank", latBlank);
-  prefs.putBool("clkOn", clockOn); prefs.putInt("clkFont", clockFont); prefs.putInt("clkSize", clockSize); prefs.putInt("clkCol", clockCol);
+  prefs.putInt("clkFont", clockFont); prefs.putInt("clkSize", clockSize); prefs.putInt("clkCol", clockCol);
   prefs.putBool("darkOn", darkOn); prefs.putInt("darkFrom", darkFrom); prefs.putInt("darkTo", darkTo);
   prefs.putString("order", ordText()); prefs.putInt("playFor", playFor);
-  prefs.putInt("setv", 28); prefs.putInt("fdLearn", feedLearn);
+  prefs.putInt("setv", 29); prefs.putInt("fdLearn", feedLearn);
   prefs.end();
 }
 
@@ -799,7 +801,6 @@ void drawClock() {
     canvas.print(WiFi.isConnected() ? "GETTING TIME..." : "WIFI...");
     present(false); return;
   }
-  if (!clockOn) { present(false); return; }                     // Show clock unticked: the panel is dark between everything else
   clockPaint(nullptr, clockText(clock24).c_str(), clockFont, clockSize, clockCol, time(nullptr) % 2);   // the colon blinks, keeping its place
 }
 
@@ -2243,7 +2244,7 @@ bool ordStartPage() {         // the next screen of a feeds step; false when the
 bool ordBegin(int i) {
   char k = ordKind[i];
   ordMs = (unsigned long)ordSecs[i] * 1000UL; ordStart = millis(); ordPageN = ordPageI = 0; ordSrc = 0;
-  if (k == 'c') { if (!clockOn) return false; lastClockDraw = millis(); drawClock(); }
+  if (k == 'c') { lastClockDraw = millis(); drawClock(); }
   else if (k == 'a') { if (!ordStartAnim()) return false; }
   else if (k == 'b') {
     for (int p = 0; p < IP_FEED; p++) if (infoAvailable(p)) ordPages[ordPageN++] = p;
@@ -2260,10 +2261,10 @@ bool ordBegin(int i) {
 }
 void serviceOrder() {
   unsigned long now = millis();
-  if (ordNow == 'c' && clockOn && now - ordStart < ordMs) { if (now - lastClockDraw >= 500) { lastClockDraw = now; drawClock(); } return; }
+  if (ordNow == 'c' && now - ordStart < ordMs) { if (now - lastClockDraw >= 500) { lastClockDraw = now; drawClock(); } return; }
   if (ordNow == 'a' && now - ordStart < ordMs && ordStartAnim()) return;          // time left: another animation
   if ((ordNow == 'b' || ordNow == 'm' || ordNow == 'h') && ordStartPage()) return;
-  if (!ordNow && ordTried && now - ordTried < 500) {                              // nothing could show a moment ago: the clock, or a dark panel
+  if (!ordNow && ordTried && now - ordTried < 500) {                              // nothing could show a moment ago: the clock
     if (now - lastClockDraw >= 500) { lastClockDraw = now; drawClock(); }
     return;
   }
@@ -3203,7 +3204,7 @@ void upgradeTo25(bool oldSchedOn, const String& oldPeriods, bool usedFeed) {
       if (a != b && len > best) { best = len; darkOn = true; darkFrom = a; darkTo = b; }
     }
   }
-  clockOn = true; clockFont = 0; clockSize = 18; clockCol = 0;
+  clockFont = 0; clockSize = 18; clockCol = 0;
   if (usedFeed) feedLearn = -1;          // the readings it already shows stay as they are
   saveSettings();
 }
@@ -3301,8 +3302,11 @@ void serviceStartup() {
 //  The look comes from family.css, which both products share; this product adds only
 //  its own logo and accent colour.
 // =====================================================================
+// 2.9.0: four tabs at the bottom of the screen; everything else is a row on Home or Settings
 struct NavItem { const char* href; const char* name; };
-const NavItem NAV[] = {{"/", "Home"}, {"/settings", "Settings"}};      // 2.8.0: everything else is a row on one of the two
+const NavItem NAV[] = {{"/", "Home"}, {"/settings", "Settings"}, {"/updates", "Firmware<br>update"}, {"/info", "About"}};
+extern const char* const IC_HOME; extern const char* const IC_COG; extern const char* const IC_DOWN; extern const char* const IC_INFO;
+String svgIcon(const char* paths);
 // Black, the logo across nine tenths of the screen, the version at the bottom. Shown once each time
 // the web app is opened (the browser remembers it until the app is closed), not from page to page.
 String splashHtml() {
@@ -3318,13 +3322,14 @@ String pageHead(const char* title, const char* active = "", bool menu = true, co
                "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=icon type=image/png sizes=192x192 href=/icon-192.png>"
                "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href=/family.css><style>:root{--accent:#ffb300}</style>");
   h += extraHead;
-  h += "<title>" + String(title) + " &middot; " PRODUCT_NAME "</title></head><body" + String(one ? " class=one" : "") + ">" + splashHtml() + "<header><a class=brand href=/><img src=/logo.png alt='" PRODUCT_NAME "'></a>";
+  h += "<title>" + String(title) + " &middot; " PRODUCT_NAME "</title></head><body" + String(one ? " class=one" : "") + ">" + splashHtml() + "<header><a class=brand href=/><img src=/logo.png alt='" PRODUCT_NAME "'></a></header>";
   if (menu) {
+    const char* const icons[] = {IC_HOME, IC_COG, IC_DOWN, IC_INFO}; int i = 0;
     h += "<nav>";
-    for (auto& n : NAV) h += String("<a href=") + n.href + (strcmp(n.href, active) ? "" : " class=on") + ">" + n.name + "</a>";
+    for (auto& n : NAV) h += String("<a href=") + n.href + (strcmp(n.href, active) ? "" : " class=on") + ">" + svgIcon(icons[i++]) + "<span>" + n.name + "</span></a>";
     h += "</nav>";
   }
-  h += "</header><main>";
+  h += "<main>";
   if (heading) h += "<h1>" + String(title) + "</h1>";
   return h;
 }
@@ -3513,19 +3518,19 @@ void sendInstalling(const String& version) {
   for (size_t i = 0; i < version.length() && v.length() < 20; i++) { char ch = version[i]; if (isalnum((unsigned char)ch) || ch == '.' || ch == '-') v += ch; }
   String b = "<p id=ust>Installing version " + v + "...</p><progress id=ubar max=100 value=0 style='width:100%;height:1.6em'></progress>"
     "<p><small id=uhint>The panel shows the same progress. The board restarts by itself when the new version is in place, and this page then says so. Leave it open.</small></p>"
-    "<noscript><p>Open the <a href=/updates>Updates page</a> again in a minute.</p></noscript>"
+    "<noscript><p>Open the <a href=/updates>Firmware update page</a> again in a minute.</p></noscript>"
     "<script>(function(){var from='" FW_VERSION "',v='" + v + "',st=document.getElementById('ust'),bar=document.getElementById('ubar'),gone=false,stop=false;"
     "function end(t,c){stop=true;st.textContent=t;st.className=c;bar.value=100;setTimeout(function(){location='/updates'},4000)}"
     "function tick(){if(stop)return;"
     "fetch('/api/update',{cache:'no-store'}).then(function(r){if(r.status==401){location='/updates';stop=true;throw 0}if(!r.ok)throw 1;return r.json()}).then(function(d){"
     "if(d.version!=from)return end('Version '+d.version+' is installed and running.','ok');"
-    "if(gone&&!d.busy)return end('The board restarted and is still on version '+d.version+'. The Updates page says why.','bad-t');"
+    "if(gone&&!d.busy)return end('The board restarted and is still on version '+d.version+'. The Firmware update page says why.','bad-t');"
     "if(d.busy){if(d.pct!=null)bar.value=d.pct;st.textContent=d.step=='RESTARTING'?'Restarting...':'Downloading version '+v+': '+(d.pct||0)+'%'}"
     "else if(d.error){stop=true;st.textContent='The update did not install: '+d.error;st.className='bad-t';bar.value=0;"
-    "document.getElementById('uhint').innerHTML='Nothing has changed on the board. <a href=/updates>Back to Updates</a>'}"
+    "document.getElementById('uhint').innerHTML='Nothing has changed on the board. <a href=/updates>Back to Firmware update</a>'}"
     "}).catch(function(e){if(stop||e===1)return;gone=true;bar.removeAttribute('value');st.textContent='Restarting. This takes about half a minute...'})}"
     "setInterval(tick,1000);tick()})()</script>";
-  server.send(200, "text/html", pageHead("Installing", "/settings", !apMode) + b + pageFoot(!apMode));
+  server.send(200, "text/html", pageHead("Installing", "/updates", !apMode) + b + pageFoot(!apMode));
 }
 
 // ---------------- Home ----------------
@@ -3610,30 +3615,37 @@ String timeSelect(const char* name, int cur) {       // every half hour of the d
 extern const char* const IC_LIST; extern const char* const IC_BIN; extern const char* const IC_CHIP;
 String oneHead(const String& title, const char* active, const char* backHref = nullptr, const String& backName = "", const String& msg = "", bool heading = true);
 String clockSummary() {
-  if (!clockOn) return "Off";
   return String(CLOCK_FONT_NAME[clockFont]) + " " + String(clockNearestSize(clockFont, clockSize)) + " &middot; " + CLOCK_COL_NAME[clockCol] + " &middot; " + (clock24 ? "24h" : "12h");
 }
-void handleDisplayPage() {       // Home > Board setup
+void handleDisplayPage() {       // Settings > Board setup: brightness and the dark period
   if (!adminOk()) return;
-  String h = oneHead("Board setup", "/", "/", "Home") + "<form method=post action=/display class=dform><div class=drow><b>Brightness</b><select name=bright>";
+  String h = oneHead("Board setup", "/settings", "/settings", "Settings") + "<form method=post action=/display class=dform><div class=drow><b>Display brightness</b><select name=bright>";
   { int cur = brightnessPct();
     if (cur <= 0) h += "<option value=0 selected>Off</option>";
     for (int v = 1; v <= 100; v++) if (v % 10 == 0 || v == cur) h += "<option value=" + String(v) + (v == cur ? " selected>" : ">") + String(v) + "%</option>"; }
   h += "</select></div>";
-  h += navRow(IC_CLOCK, "Clock setup", clockSummary(), "/display/clock", "");
-  h += navRow(IC_MOON, "Dark period", darkOn ? fmtHHMM(darkFrom) + " to " + fmtHHMM(darkTo) : String("Off"), "/display/dark", "");     // 2.6.0: its own page
-  h += "<div class=dsave><button class=send>Save</button></div></form>";
+  h += "<label class=drow><b>Dark period</b><input type=hidden name=dark value=1><input type=checkbox name=dark_on value=1 id=dk" + String(darkOn ? " checked" : "") + "></label>"
+       "<div class=dnote id=dk0>Screen stays on all the time</div>"
+       "<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>" + timeSelect("dark_from", darkFrom) + "<span>and</span>" + timeSelect("dark_to", darkTo) + "</div></div>"
+       "<div class=actbar><button class=send>Save</button></div></form>"
+       "<script>(function(){var c=document.getElementById('dk');function f(){document.getElementById('dk0').hidden=c.checked;"
+       "document.getElementById('dk1').hidden=!c.checked}c.onchange=f;f()})()</script>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleDisplaySave() {
   if (!adminOk()) return;
   if (server.hasArg("bright")) brightness = pctToBrightness((int)server.arg("bright").toInt());
-  // (the clock and the dark period have pages of their own)
+  if (server.arg("dark") == "1") {                 // not sent by a page still open from before 2.9.0
+    darkOn = server.hasArg("dark_on");
+    int a = parseHHMM(server.arg("dark_from")), b = parseHHMM(server.arg("dark_to"));
+    if (a >= 0 && a < 1440 && a % 30 == 0) darkFrom = a;
+    if (b >= 0 && b < 1440 && b % 30 == 0) darkTo = b;
+  }
   saveSettings();
   applyBrightness(true);
   if (!player.active && !testActive) showCurrent();
   mqttStateChanged();
-  redirectTo("/");
+  redirectTo("/settings");
 }
 
 // ---------------- Feeds (2.2.0) ----------------
@@ -3897,7 +3909,7 @@ const int GAUGE_PER_PAGE = 5;
 String feedsGauge() {
   int n = feedShownCount(); bool full = n >= FEED_SHOWN_MAX;
   String h = "<div class=gauge>";
-  if (server.hasArg("full")) h += F("<div class=fullmsg>No more space. Switch off one or more readings before trying to add more.</div>");
+  if (server.hasArg("full")) h += F("<style>.srow{min-height:50px;padding:2px 0}</style><div class=fullmsg>No more space. Switch off one or more readings before trying to add more.</div>");
   h += "<div class=gcap><b>" + String(n) + " of " + String(FEED_SHOWN_MAX) + "</b> readings chosen</div><div class=gsq>";
   for (int i = 0; i < FEED_SHOWN_MAX; i++) h += i < n ? (full ? "<i class='f full'></i>" : "<i class=f></i>") : "<i></i>";
   return h + "</div></div>";
@@ -4058,11 +4070,11 @@ template <class Fn> void eachAnimation(Fn fn) {
 // ---------------- Home, Send a message, Settings (2.3.0; since 2.8.0 every page is a row on Home or Settings) ----------------
 // Like the Feeds pages, each one fits a phone screen with no scrolling, and the button that finishes
 // a page sits at the bottom of the screen.
-//   /                     the panel's picture; Send a message, Display order, Feeds, Board setup   /preview.bmp   that picture
-//   /display              Board setup: brightness, Clock setup, Dark period
-//   /message              Send a message (?edit=<id> changes a waiting one)   /message/preview.bmp
+//   /                     the panel's picture; Display order, Feeds, Display a custom message   /preview.bmp   that picture
+//   /message              Display a custom message (?edit=<id> changes a waiting one)   /message/preview.bmp
 //   /message/scheduled    the messages waiting, each with Edit and Cancel
-//   /settings             Animation and font manager, Wi-Fi settings, Updates, Diagnostics, Splash screen, About
+//   /settings             Clock setup, Board setup, Animation and font manager, Wi-Fi settings, Diagnostics, Splash screen
+//   /display/clock        Clock setup        /display   Board setup: brightness and the dark period
 //   /files  /files/animations  /files/fonts      /wifi  /wifi/network  /wifi/password  /wifi/name  /wifi/timezone
 //   /diag   /settings/tests  /diag/report  /settings/panel  /settings/system
 const char* const IC_BOLT = "<path d='M13 2L4 14h7l-1 8 9-12h-7z'/>";
@@ -4112,36 +4124,12 @@ void handlePreviewBmp() {       // the panel as it is now, at full brightness wh
   sendLevelsBmp(shadow);
 }
 String selOpts(const char* name, const char* const* keys, const char* const* names, int n, int cur);
-// ---- Clock setup (2.5.0): Home > Board setup > Clock setup. One screen, the picture follows the choices, Save at the bottom ----
-// ---- Dark period (2.6.0: its own page, reached from its row on Board setup) ----
-void handleDarkPage() {
-  if (!adminOk()) return;
-  String h = pageHead("Dark period", "/", true, "", true);
-  h += "<a class=back href=/display>&lsaquo; Board setup</a><div class=title>Dark period</div>"
-       "<form method=post action=/display/dark class='f cform'>"
-       "<label class=drow><b>Dark period</b><input type=checkbox name=dark_on value=1 id=dk" + String(darkOn ? " checked" : "") + "></label>"
-       "<div class=dnote id=dk0>Screen stays on all the time</div>"
-       "<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>" + timeSelect("dark_from", darkFrom) + "<span>and</span>" + timeSelect("dark_to", darkTo) + "</div></div>"
-       "<div class=actbar><button class=send>Save</button></div></form>"
-       "<script>(function(){var c=document.getElementById('dk');function f(){document.getElementById('dk0').hidden=c.checked;"
-       "document.getElementById('dk1').hidden=!c.checked}c.onchange=f;f()})()</script>";
-  server.send(200, "text/html", h + pageFoot());
-}
-void handleDarkSave() {
-  if (!adminOk()) return;
-  darkOn = server.hasArg("dark_on");
-  { int a = parseHHMM(server.arg("dark_from")), b = parseHHMM(server.arg("dark_to"));
-    if (a >= 0 && a < 1440 && a % 30 == 0) darkFrom = a;
-    if (b >= 0 && b < 1440 && b % 30 == 0) darkTo = b; }
-  saveSettings(); applyBrightness(true); mqttStateChanged();
-  redirectTo("/display");
-}
+// ---- Clock setup (2.5.0): Settings > Clock setup. One screen, the picture follows the choices, Save at the bottom ----
 void handleClockPage() {
   if (!adminOk()) return;
   int size = clockNearestSize(clockFont, clockSize);
-  String h = oneHead("Clock setup", "/", "/display", "Board setup");
+  String h = oneHead("Clock setup", "/settings", "/settings", "Settings");
   h += "<form method=post action=/display/clock class='f cform' id=cf>"
-       "<label class=drow><b>Show clock</b><input type=checkbox name=clock_on value=1 id=co" + String(clockOn ? " checked" : "") + "></label><div id=cbody>"
        "<div class=mled style='aspect-ratio:128/32'><img id=cp alt='The clock as it is set up'></div>"
        "<div class=cap>Time format</div><div class=rad><label><input type=radio name=h24 value=0" + String(clock24 ? "" : " checked") + "> 12h clock</label>"
        "<label><input type=radio name=h24 value=1" + String(clock24 ? " checked" : "") + "> 24h clock</label></div>"
@@ -4150,8 +4138,8 @@ void handleClockPage() {
   for (int i = 0; i < CLOCK_COL_N; i++) h += String("<button type=button data-v=") + CLOCK_COL_KEY[i] + " data-c='" + CLOCK_COL_CSS[i] + "'><i style='background:" + CLOCK_COL_CSS[i] + "'></i>" + CLOCK_COL_NAME[i] + "</button>";
   h += "</div></div></label><div class=two><label><span>Font</span>" + selOpts("font", CLOCK_FONT_KEY, CLOCK_FONT_NAME, CLOCK_FONT_N, clockFont) + "</label><label><span>Size</span><select name=size>";
   for (int i = 0; i < 3; i++) { int v = CLOCK_SIZES[clockFont][i]; if (v) h += "<option" + String(v == size ? " selected>" : ">") + String(v) + "</option>"; }
-  h += "</select></label></div></div><div class=actbar><button class=send>Save</button></div></form>";
-  h += F("<script>(function(){var f=document.getElementById('cf'),img=document.getElementById('cp'),co=document.getElementById('co'),\nsizes={");
+  h += "</select></label></div><div class=actbar><button class=send>Save</button></div></form>";
+  h += F("<script>(function(){var f=document.getElementById('cf'),img=document.getElementById('cp'),\nsizes={");
   for (int k = 0; k < CLOCK_FONT_N; k++) {
     h += String(k ? "," : "") + CLOCK_FONT_KEY[k] + ":[";
     for (int i = 0; i < 3; i++) if (CLOCK_SIZES[k][i]) h += String(i ? "," : "") + String(CLOCK_SIZES[k][i]);
@@ -4160,22 +4148,20 @@ void handleClockPage() {
   h += F("},fs=f.elements.font,zs=f.elements.size,cb=document.getElementById('cb'),cm=document.getElementById('cm');"
          "function q(n){return encodeURIComponent(f.elements[n].value)}"
          "function draw(){img.src='/display/clock/preview.bmp?h='+q('h24')+'&c='+q('colour')+'&f='+q('font')+'&z='+q('size')+'&t='+Date.now()}"
-         "function show(){document.getElementById('cbody').hidden=!co.checked}"
          "function fill(){var want=+zs.value,l=sizes[fs.value]||[18],best=l[0];zs.innerHTML='';"
          "l.forEach(function(v){var o=document.createElement('option');o.value=v;o.textContent=v;zs.appendChild(o);"
          "if(Math.abs(v-want)<Math.abs(best-want))best=v});zs.value=best}"
-         "co.onchange=show;fs.onchange=function(){fill();draw()};zs.onchange=draw;"
+         "fs.onchange=function(){fill();draw()};zs.onchange=draw;"
          "Array.prototype.forEach.call(f.elements.h24,function(r){r.onchange=draw});"
          "cb.onclick=function(){cm.hidden=!cm.hidden};"
          "Array.prototype.forEach.call(cm.children,function(o){o.onclick=function(){f.elements.colour.value=o.dataset.v;"
          "cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}});"
-         "setInterval(function(){if(!document.hidden&&co.checked)draw()},10000);show();draw()})()</script>");
+         "setInterval(function(){if(!document.hidden)draw()},10000);draw()})()</script>");
   server.send(200, "text/html", h + pageFoot());
 }
 void handleClockSave() {
   if (!adminOk()) return;
-  clockOn = server.hasArg("clock_on");
-  if (server.hasArg("h24")) {                       // the rest is on the page only while the box is ticked
+  if (server.hasArg("h24")) {
     clock24 = server.arg("h24") == "1";
     clockCol = wmIndex(server.arg("colour"), CLOCK_COL_KEY, CLOCK_COL_N, clockCol);
     int font = wmIndex(server.arg("font"), CLOCK_FONT_KEY, CLOCK_FONT_N, -1);
@@ -4184,7 +4170,7 @@ void handleClockSave() {
   saveSettings();
   if (!player.active && !testActive) showCurrent();
   mqttStateChanged();
-  redirectTo("/display");
+  redirectTo("/settings");
 }
 void handleClockPreview() {       // the clock with the choices on the page, before they are saved
   if (!adminOk()) return;
@@ -4291,12 +4277,17 @@ void handlePanelSave() {
 void handlePlaying() {
   if (!adminOk()) return;
   if (server.arg("a") == "stop") stopPlaying();
-  else {
-    int how = constrain((int)server.arg("how").toInt(), 0, 4);
+  else if (server.arg("a") == "show" || (server.arg("a") == "how" && playMode)) {     // the button always starts as "Until the music stops"
+    int how = server.arg("a") == "show" ? 0 : constrain((int)server.arg("how").toInt(), 0, 4);
     if (how != playFor) { playFor = how; saveSettings(); }
     showPlaying(how);
   }
   redirectHome();
+}
+void handleApiPlaying() {       // Home asks every few seconds, so its Spotify button and drop-down follow the panel
+  if (!adminOk()) return;
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", String("{\"on\":") + (playMode ? "true" : "false") + ",\"can\":" + (spotAvailable() ? "true" : "false") + "}");
 }
 String feedsSummary() {
   int on = 0; for (int i = 0; i < BI_N; i++) if (biState(i) == 1) on++;
@@ -4311,26 +4302,28 @@ String feedsSummary() {
 }
 void handleHome() {
   if (!adminOk()) return;
-  String h = oneHead("Home", "/", nullptr, "", "", false) + "<style>.one main{padding-bottom:6px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>";
+  String h = oneHead("Home", "/", nullptr, "", "", false) + "<style>.one main{padding-bottom:78px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>";
   if (homeMsg.length()) { h += String("<div class='banner") + (homeMsgBad ? " warn" : "") + "'><b>" + esc(homeMsg) + "</b></div>"; homeMsg = ""; }
   h += banners();
   h += F("<img id=pv class=hpv style='aspect-ratio:128/32' src=/preview.bmp alt='What the panel shows'>"
          "<script>setInterval(function(){var i=document.getElementById('pv');if(i&&!document.hidden)i.src='/preview.bmp?'+Date.now()},1000)</script><div class=stack>");
-  h += wrapRow(IC_NEWS, "Send a message to your " PRODUCT_NAME, wmWaiting.size() ? String((int)wmWaiting.size()) + " waiting" : String(""), "/message");
   h += wrapRow(IC_LIST, "Display order", ordSummary(), "/display/order");
   h += wrapRow(IC_GRID, "Feeds", feedsSummary(), "/feeds");
-  h += wrapRow(IC_COG, "Board setup", "Brightness " + String(brightnessPct()) + "% &middot; Dark period " + (darkOn ? fmtHHMM(darkFrom) + " to " + fmtHHMM(darkTo) : String("off")), "/display");
+  h += wrapRow(IC_NEWS, "Display a custom message", wmWaiting.size() ? String((int)wmWaiting.size()) + " waiting" : String(""), "/message");
   h += "</div>";
   if (noteMode) h += F("<form method=post action=/mode class=acts><input type=hidden name=m value=dmd><button>Remove message now</button></form>");   // a command, so a button
-  if (playMode) h += F("<form method=post action=/playing class=acts><input type=hidden name=a value=stop><button>Stop showing Spotify</button></form>");
-  else if (spotAvailable()) {      // 2.7.0: only when Mintyserver or Home Assistant sends what is playing
-    h += F("<form method=post action=/playing class=hplay><input type=hidden name=a value=show><select name=how aria-label='For how long'>");
+  bool can = spotAvailable();          // only when Mintyserver or Home Assistant sends what is playing
+  if (playMode) {                      // the drop-down is there only while the panel shows Spotify; a choice counts at once
+    h += F("<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button>Stop showing Spotify</button></form>"
+           "<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label><select name=how id=how onchange='this.form.submit()'>");
     for (int i = 0; i < 5; i++) h += "<option value=" + String(i) + (i == playFor ? " selected>" : ">") + PLAY_NAMES[i] + "</option>";
-    h += F("</select><button>Show what's playing</button></form>");
-  }
+    h += F("</select></form></div>");
+  } else if (can) h += F("<form method=post action=/playing class=hplay><input type=hidden name=a value=show><button>Show what's playing on Spotify now</button></form>");
+  h += String("<script>setInterval(function(){if(!document.hidden)fetch('/api/playing',{cache:'no-store'}).then(function(r){return r.json()})"
+              ".then(function(d){if(d.on!=") + (playMode ? "true" : "false") + "||d.can!=" + (can ? "true" : "false") + ")location.reload()}).catch(function(){})},4000)</script>";
   server.send(200, "text/html", h + pageFoot());
 }
-// ---- Send a message ----
+// ---- Display a custom message ----
 String selOpts(const char* name, const char* const* keys, const char* const* names, int n, int cur) {
   String h = String("<select name=") + name + ">";
   for (int i = 0; i < n; i++) h += String("<option value=") + keys[i] + (i == cur ? " selected>" : ">") + names[i] + "</option>";
@@ -4369,8 +4362,9 @@ void handleMessagePage() {
   static const char* const WHEN_KEY[2] = {"in", "now"}; static const char* const WHEN_NAME[2] = {"In", "Now"};
   const char* label = e >= 0 ? "Schedule" : "Send";
   String msg = server.hasArg("full") ? "Five messages are already waiting" : server.hasArg("clock") ? "The board does not have the time yet" : "";
-  String h = oneHead("Send a message to your " PRODUCT_NAME, "/", "/", "Home", msg);
-  h += "<form method=post action=/message class='f mform' id=mf><input type=hidden name=edit value='" + editId + "'>"
+  String h = oneHead("Display a custom message", "/", "/", "Home", msg);
+  h += "<style>.mform:has([value=vesta]:checked) textarea{height:46px}#vb .drow{min-height:36px;padding:0}</style>"      // the Vestaboard choices have a row more
+       "<form method=post action=/message class='f mform' id=mf><input type=hidden name=edit value='" + editId + "'>"
        "<textarea name=text id=mt rows=2 maxlength=255 required>" + esc(text) + "</textarea>"
        "<div class=rad><span>Send as</span><label><input type=radio name=as value=dmd" + (vesta ? "" : " checked") + "> DMD</label>"
        "<label><input type=radio name=as value=vesta" + (vesta ? " checked" : "") + "> Vestaboard</label></div>"
@@ -4505,7 +4499,7 @@ String holdText(uint32_t holdS) {
 }
 void handleScheduledPage() {
   if (!adminOk()) return;
-  String h = oneHead("Scheduled messages", "/", "/message", "Send a message");
+  String h = oneHead("Scheduled messages", "/", "/message", "Display a custom message");
   for (auto& m : wmWaiting) {
     String q = m.as ? "as=vesta&t=" + urlEncode(m.text) + "&c=" + VB_COL_KEY[m.vcol]
                     : "t=" + urlEncode(m.text) + "&f=" + WM_FONT_KEY[m.font] + "&z=" + WM_SIZE_KEY[m.size] + "&c=" + WM_COL_KEY[m.col] + "&crop=1";
@@ -4527,12 +4521,12 @@ const int INST_FONT_N = 6;
 void handleSettingsPage() {
   if (!adminOk()) return;
   String h = oneHead("Settings", "/settings") + "<div class=stack>" +
+             wrapRow(IC_CLOCK, "Clock setup", clockSummary(), "/display/clock") +
+             wrapRow(IC_COG, "Board setup", "Brightness " + String(brightnessPct()) + "% &middot; Dark period " + (darkOn ? fmtHHMM(darkFrom) + " to " + fmtHHMM(darkTo) : String("off")), "/display") +
              wrapRow(IC_FILM, "Animation and font manager", String(animTotal) + " animations &middot; " + String(INST_FONT_N) + " fonts", "/files") +
              wrapRow(IC_LINK, "Wi-Fi settings", wifiUp() ? "Connected" : "Not connected", "/wifi") +
-             wrapRow(IC_DOWN, "Updates", updAvail ? "Version " + esc(updLatest) + " is available" : updLatest.length() ? String("You have the latest version") : String("Version " FW_VERSION), "/updates") +
              wrapRow(IC_PULSE, "Diagnostics", displayPaused ? String("Paused") : thingsToLookAt(diagProblems().size()), "/diag") +
-             wrapRow(IC_SUN, "Splash screen", splashOn ? String(splashSecs) + (splashSecs == 1 ? " second" : " seconds") : String("Off"), "/settings/splash") +
-             wrapRow(IC_INFO, "About", "Version " FW_VERSION, "/info") + "</div>";
+             wrapRow(IC_SUN, "Splash screen", splashOn ? String(splashSecs) + (splashSecs == 1 ? " second" : " seconds") : String("Off"), "/settings/splash") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleSplashPage() {
@@ -4623,7 +4617,7 @@ void handleAnimationsPage() {
     });
     int pages = (matches + ANIMS_PER_PAGE - 1) / ANIMS_PER_PAGE;
     if (matches && page >= pages) { redirectTo(("/files/animations?p=" + String(pages - 1) + "&q=" + qUrl).c_str()); return; }
-    h += "<form method=get action=/files/animations class=row style='flex-wrap:nowrap;margin-bottom:6px'><input name=q placeholder='Part of a name' value=\"" + esc(q) + "\" style='flex:1 1 auto;min-width:0'>"
+    h += "<style>.one main{padding-bottom:78px}</style><form method=get action=/files/animations class=row style='flex-wrap:nowrap;margin-bottom:6px'><input name=q placeholder='Part of a name' value=\"" + esc(q) + "\" style='flex:1 1 auto;min-width:0'>"
          "<button class=alt style='margin:0'>Search</button></form>";
     if (!matches) h += q.length() ? "<p>No animation has \"" + esc(q) + "\" in its name.</p>" : String("<p>No animations could be read from the card.</p>");
     else {
@@ -4805,9 +4799,8 @@ bool updSummary(const String& notes, std::vector<String>& lines) {
 }
 void handleUpdatesPage() {
   if (!adminOk()) return;
-  String h = pageHead("Updates", "/settings", true, "", true, false);
-  h += "<a class=back href=/settings>&lsaquo; Settings</a>";
-  h += "<div class=urow>This board runs version <b>" FW_VERSION "</b></div>";
+  String h = pageHead("Firmware update", "/updates", true, "", true, false);
+  h += "<div class=title>Firmware update</div><div class=urow>Firmware version <b>" FW_VERSION "</b> installed</div>";
   if (updErr.length()) h += "<div class='urow bad-t'>" + esc(updErr) + "</div>";
   bool avail = updLatest.length() && !updErr.length() && updAvail;
   if (avail) {
@@ -4816,12 +4809,7 @@ void handleUpdatesPage() {
     if (lines.size()) { h += "<ul class=ulist>"; for (auto& ln : lines) h += "<li>" + esc(ln) + "</li>"; h += "</ul>"; }
     if (more) h += "<div class=umore>and other changes</div>";
     h += "</div>";
-  } else if (updLatest.length() && !updErr.length()) h += "<div class=urow>You have the latest version</div>";
-  if (canSwitchBack()) {
-    String prev = fwPrev.length() ? "version " + esc(fwPrev) : String("the previous version");
-    h += "<div class=urow><form method=post action=/updates onsubmit=\"return confirm('Revert to " + prev + " and restart?')\">"
-         "<button class=wide name=a value=rollback>Revert to " + prev + "</button></form></div>";
-  }
+  } else if (updLatest.length() && !updErr.length()) h += "<div class=uok>Your board is running the latest firmware version</div>";
   h += "<form method=post action=/updates class=actbar><button class=send name=a value=" + (avail ? "install>Install version " + esc(updLatest) : String("check>Check for updates")) + "</button></form>";
   server.send(200, "text/html", h + pageFoot());
 }
@@ -4829,18 +4817,33 @@ void handleUpdatesDo() {
   if (!adminOk()) return;
   String a = server.arg("a");
   if (a == "check") checkForUpdate();
-  else if (a == "rollback") {
-    if (switchBack()) {
-      sendMsg("Reverting", "<p>Going back to the previous version and restarting...</p>", 20, "/updates");
-      restartPending = true; restartAt = millis() + 1000; return;
-    }
-  }
   else if (a == "install" && updAvail) {
     sendInstalling(updLatest);
     pendingBin = updBin; pendingMd5 = updMd5; pendingSha = updSha; if (skipVer == updLatest) setSkipVer("");
     installPending = true; installAt = millis() + 500; return;
   }
   redirectTo("/updates");
+}
+
+// ---------------- Go back to earlier software: /revert ----------------
+// Linked from nowhere; the website's help gives the address. The other version is still on the board.
+void handleRevertPage() {
+  if (!adminOk()) return;
+  String h = oneHead("Go back to earlier software", "") + "<form method=post action=/revert class='card rcard'><b>Previous version</b>";
+  if (canSwitchBack()) {
+    String prev = fwPrev.length() ? "version " + esc(fwPrev) : String("the previous version");
+    h += "<div class=dim>Keeps your settings.</div><button class=bad name=a value=rollback onclick=\"return confirm('Revert to " + prev + " and restart?')\">Revert to " + prev + "</button>";
+  } else h += otaPending ? "<div class=dim>This version is still on trial</div>" : "<div class=dim>There is no previous version on this board</div>";
+  h += "</form><div class='card rcard'><b>Install a file by hand</b><div class=dim>For when an update can't be reached the usual way.</div><a class='btn alt' href=/update>Choose an update file</a></div>";
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleRevertDo() {
+  if (!adminOk()) return;
+  if (server.arg("a") == "rollback" && canSwitchBack() && switchBack()) {
+    sendMsg("Reverting", "<p>Going back to the previous version and restarting...</p>", 20, "/updates");
+    restartPending = true; restartAt = millis() + 1000; return;
+  }
+  redirectTo("/revert");
 }
 
 // ---------------- Diagnostics ----------------
@@ -4879,8 +4882,8 @@ void handleDiagTxt() {
 // ---------------- About (Info before 2.8.0) ----------------
 void handleInfoPage() {
   if (!adminOk()) return;
-  String h = oneHead("About", "/settings", "/settings", "Settings");
-  h += "<style>.one main{padding-bottom:10px}</style><div class='card about'><p><b>" PRODUCT_NAME " v" FW_VERSION "</b> &middot; board " + boardId() + " &middot; ESP32</p>"
+  String h = oneHead("About", "/info");
+  h += "<style>.one main{padding-bottom:82px}</style><div class='card about'><p><b>" PRODUCT_NAME " v" FW_VERSION "</b> &middot; board " + boardId() + " &middot; ESP32</p>"
        "<p>Red and green LED display for the ESP32: clock, Vestaboard Note messages, feeds, Home Assistant and the original Run-DMD pinball animations. "
        "<a href=\"https://github.com/Mintysoft2026/turbodmd\">Source code on GitHub</a>.</p>"
        "<p>Its full-colour sister is TurboDMD Colour (Raspberry Pi). Both share this menu and look.</p>"
@@ -4959,8 +4962,7 @@ void setup() {
   server.on("/", HTTP_GET, handleHome);
   server.on("/display", HTTP_GET, handleDisplayPage);
   server.on("/display", HTTP_POST, handleDisplaySave);
-  server.on("/display/dark", HTTP_GET, handleDarkPage);
-  server.on("/display/dark", HTTP_POST, handleDarkSave);
+  server.on("/display/dark", HTTP_GET, []() { redirectTo("/display"); });      // on Board setup since 2.9.0
   server.on("/display/clock", HTTP_GET, handleClockPage);
   server.on("/display/clock", HTTP_POST, handleClockSave);
   server.on("/display/clock/preview.bmp", HTTP_GET, handleClockPreview);
@@ -4991,6 +4993,7 @@ void setup() {
   server.on("/settings/panel", HTTP_GET, handlePanelPage);
   server.on("/settings/panel", HTTP_POST, handlePanelSave);
   server.on("/playing", HTTP_POST, handlePlaying);
+  server.on("/api/playing", HTTP_GET, handleApiPlaying);
   server.on("/feeds/setup", HTTP_GET, handleFeedsSetupPage);
   server.on("/feeds/setup", HTTP_POST, handleFeedsSetupSave);
   server.on("/feeds/connection", HTTP_GET, handleFeedsConnectionPage);
@@ -5010,6 +5013,8 @@ void setup() {
   server.on("/setup", HTTP_POST, handleSetupSave);
   server.on("/updates", HTTP_GET, handleUpdatesPage);
   server.on("/updates", HTTP_POST, handleUpdatesDo);
+  server.on("/revert", HTTP_GET, handleRevertPage);
+  server.on("/revert", HTTP_POST, handleRevertDo);
   server.on("/diag", HTTP_GET, handleDiagPage);
   server.on("/diag/report", HTTP_GET, handleReportPage);
   server.on("/diag.txt", HTTP_GET, handleDiagTxt);

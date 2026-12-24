@@ -136,16 +136,18 @@ The firmware version is in `FW_VERSION` near the top of `TurboDMD.ino` and goes 
 - **2.2.0**: The Features page became the **Feeds** pages: a short menu where every page fits one phone screen. Each built-in feed has a cog for its settings and an ON/OFF button (green ON, red OFF, grey OFF until it is set up). Readings sent by Mintyserver or Home Assistant are switched on and off by group and one by one. Every switched-on feed is shown each time the feeds are due. Each built-in feed has a shortest gap and a daily allowance for its requests that no setting can get round (trains are asked every 10 minutes). Timers were removed. A small red clock can stay at the top right while feeds and animations show (*Feeds setup*: Always show clock, Clock size).
 - **2.3.0**: A splash screen when the web app opens, and a new **Settings** tab for its options, the panel tests and the system buttons. **Home** is a bright picture of the panel and two rows. **Send a message** has four fonts (Classic, Arcade, Silkscreen, Terminal), three sizes and four colours, shows the message before it is sent, scrolls a message that does not fit, and can schedule up to five messages. The clock is drawn in **Run 18** and the date is gone. The readings pages show 24 squares, one for each reading switched on; the board lists up to 48 readings.
 - **2.8.0**: Two tabs, **Home** and **Settings**, with every other page a row on one of them. The Display order is the only switch for animations. Diagnostics and Wi-Fi settings are short pages. The panel shows the Wi-Fi set-up one step at a time and then the address to open. Not yet tried on a real board.
+- **2.9.0**: Four tabs at the bottom of the screen: **Home**, **Settings**, **Firmware update** and **About**. Clock setup and Board setup moved to Settings, with the dark period on the Board setup page. The clock has no switch of its own: the Display order, now up to eight steps, decides. One button on Home shows what's playing on Spotify. Revert moved to `/revert`. Not yet tried on a real board.
 
 ## The web pages (http://turbodmd.local)
-Every page has the same two tabs, **Home** and **Settings**, and fits one phone screen. The first page opened shows the logo and the version for a few seconds (the splash screen). The footer shows the version and the board ID.
+Every page has the same four tabs at the bottom, **Home**, **Settings**, **Firmware update** and **About**, and fits one phone screen. The first page opened shows the logo and the version for a few seconds (the splash screen). The footer shows the version and the board ID.
 
 - **Signing in**: the board has its own sign-in page. The user name is **admin**. **Show** lets you see what you type, and a wrong password says so. With *Keep me signed in on this device* ticked, that phone or computer is remembered for a year (up to 5 devices). A phone can save the password and fill it in with Face ID or a fingerprint. Changing the password signs every device out. Five wrong tries mean a minute's wait. Programs can still sign in with HTTP Basic.
-- **Home**: a picture of what the panel shows (always at full brightness), then **Send a message to your TurboDMD** **Display order**, **Feeds** and **Board setup**. While a message shows there is also a **Remove message now** button. It warns while the starting password is still in use and when a new version is available.
-- **Send a message**: type the message, choose the font, text size, colour and how long it stays (minutes, hours, or until you change it), and press **Send** at the bottom. The picture shows it as the panel will; a message too long for the panel scrolls along one line. Hold **Send** for half a second and it becomes **Schedule**: let go and choose when. **Scheduled messages** lists up to five waiting, each with Edit and Cancel.
-- **Settings**: Animation and font manager, Wi-Fi settings, Updates, Diagnostics, Splash screen (on or off, 1 to 10 seconds) and About.
-- **Display order**: up to six steps (clock, animations, feeds), each for a set time, round and round. Take Animations out of the list to stop them.
-- **Board setup**: Brightness, Clock setup (font, size, colour, 12 or 24 hours) and Dark period.
+- **Home**: a picture of what the panel shows (always at full brightness), then **Display order**, **Feeds** and **Display a custom message**. While a message shows there is also a **Remove message now** button. While music plays on Spotify, **Show what's playing on Spotify now** shows it until the music stops; a drop-down then offers a set time, and **Stop showing Spotify** ends it. It warns while the starting password is still in use and when a new version is available.
+- **Display a custom message**: type the message, choose the font, text size, colour and how long it stays (minutes, hours, or until you change it), and press **Send** at the bottom. The picture shows it as the panel will; a message too long for the panel scrolls along one line. Hold **Send** for half a second and it becomes **Schedule**: let go and choose when. **Scheduled messages** lists up to five waiting, each with Edit and Cancel.
+- **Settings**: Clock setup, Board setup, Animation and font manager, Wi-Fi settings, Diagnostics and Splash screen (on or off, 1 to 10 seconds).
+- **Display order**: up to eight steps (clock, animations, feeds), each for a set time, round and round. Take Clock or Animations out of the list to stop them. If nothing in the list has anything to show, the clock shows.
+- **Clock setup**: font, size, colour, and 12 or 24 hours.
+- **Board setup**: Display brightness and, below it, the Dark period.
 - **Feeds**: a short menu. *Built-in feeds* lists each feed with a cog for its settings and an ON/OFF button; *Feeds setup* holds Always show clock, Clock size and the colour of the feeds; the last row is the connection to Home Assistant.
   - *Weather*: Open-Meteo, no key needed. Enter your latitude and longitude.
   - *News*: any RSS feed. It starts on BBC News.
@@ -163,11 +165,11 @@ Every page has the same two tabs, **Home** and **Settings**, and fits one phone 
   - The full status and the last 40 events can be downloaded, copied, or sent by email with **Send report by email**. That opens the phone's email app addressed to support@mintysoft.com (`SUPPORT_EMAIL` in the code), with the subject "TurboDMD TD-xxxxxx vX.Y.Z" and the report in the body. The report contains no passwords or keys.
   - *Display panel hardware* holds the panel settings, *Pause or restart* the system buttons, and **Sign out** is at the bottom.
 - **About**: version, board ID (TD- plus the last 6 digits of the ESP32's MAC address) and credits.
-- **Updates**:
+- **Firmware update**: the version installed, and whether it is the latest.
   - **Check for updates** reads the update address. It starts on `https://mintysoft2026.github.io/turbodmd/latest.json` and you can change it. (From v1.2.4, a board still set to the old `/runboard/` address is moved to the new one automatically.)
   - **Install** downloads the new version with a progress bar on the panel. The download is checked (SHA-256) before the board switches to it, and a file made for a different product is refused.
   - With *Install updates automatically* ticked (the default), a release installs by itself once its `auto_install_after` date has passed (30 days after release, or sooner once the release has been confirmed as good). It installs between 3 and 5 am, and never during a timer or a held message. A release that is on hold never installs by itself.
-  - **Switch back** boots the previous version, which is still in the other app slot, so nothing is downloaded. The board then won't auto-install the version you left.
+  - **Revert** is on its own page, `http://turbodmd.local/revert`, which no menu shows. It boots the previous version, which is still in the other app slot, so nothing is downloaded. The board then won't auto-install the version you left.
   - **Or download** installs any earlier release listed on the update site.
   - A new version starts on trial. If it restarts before it has run for a minute with Wi-Fi, or can't get on Wi-Fi within 5 minutes, the ESP32 goes back to the previous version by itself.
 
@@ -191,7 +193,7 @@ Every page has the same two tabs, **Home** and **Settings**, and fits one phone 
 
 From 2.6.0 the TurboDMD takes only the **data feed** from Mintyserver (readings over MQTT, set up on the Feeds tab). It no longer takes Vestaboard messages: the Local API on port 7000 and its key are gone, so there is nothing to add to Mintyserver's board list.
 
-A message in the style of a Vestaboard is sent from the board's own page: **Home → Send a message**, **Send as Vestaboard**. It is drawn as before: 8 × 10 pixel tiles (3 rows of 15), the same 5 × 7 font as `vesta_emu.py`, in green, red or amber, with optional flap flips and the transitions `column`, `reverse-column`, `edges-to-center`, `row`, `diagonal` and `random`.
+A message in the style of a Vestaboard is sent from the board's own page: **Home → Display a custom message**, **Send as Vestaboard**. It is drawn as before: 8 × 10 pixel tiles (3 rows of 15), the same 5 × 7 font as `vesta_emu.py`, in green, red or amber, with optional flap flips and the transitions `column`, `reverse-column`, `edges-to-center`, `row`, `diagonal` and `random`.
 
 ## Stray dots or a fuzzy picture
 
