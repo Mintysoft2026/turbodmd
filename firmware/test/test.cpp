@@ -1679,6 +1679,9 @@ void v2101tests(bool upgraded) {
     g_web[url("%5EDJI")] = {500, ""}; quotes[3] = Quote(); quotes[3].code = "^DJI";
     for (int i = 0; i < 5; i++) { uint32_t t = sat + 3600 + i * 900; round(t); CHECK(g_asked.size() == 1 && stNext == t + (i < 3 ? 900 : 6 * 3600)); }
     CHECK(stockLines(sat + 7200).size() == 3); featStocks = false; quotes.clear(); }
+  // ---- the name beside the mini clock: LEXUS BATTERY was shown as LEXU ----
+  CHECK(fitName("LEXUS BATTERY", "LEXU", 13) == "LEXUS BATTERY" && fitName("LEXUS ODOMETER", "LEXU", 11) == "LEXUS ODOME" && fitName("LEXUS BATTERY", "LEXU", 8) == "LEXUS");
+  CHECK(fitName("LEXUS BATTERY", "LEX", 4) == "LEX" && fitName("POWERWALL", "POWE", 6) == "POWERW" && fitName("LEXUS", "LEXU", 0) == "" && fitName("LEXUS", "LEXU", -3) == "");
   haForget(); feedClear();
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }

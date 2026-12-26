@@ -2332,6 +2332,15 @@ void presentFeed() {                        // the canvas in the feed's colours,
   for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { uint8_t r, g; feedColour(buf[y * W + x], r, g); cornerAt(x, y, r, g); putPixel(x, y, r, g); }
   dma->flipDMABuffer();
 }
+// A reading's name in at most room letters. The sender's short form has four letters at most (LEXUS becomes
+// LEXU), so it is used only where no more than that fits.
+String fitName(const String& label, const String& brief, int room) {
+  if ((int)label.length() <= room) return label;
+  if (room <= 4) return brief.substring(0, max(0, room));
+  String s = label.substring(0, room); int gap = s.lastIndexOf(' ');
+  if (gap > 0 && room - gap - 1 < 3 && label[room] != ' ') s = s.substring(0, gap);      // one or two letters of a word say nothing
+  s.trim(); return s;
+}
 void drawFeed() {
   canvas.fillScreen(0);
   int pages = feedPages();
@@ -2347,9 +2356,8 @@ void drawFeed() {
       uint8_t dimmer = feedStale(p) ? 8 : 0;
       uint8_t col = (p.level ? 2 + p.level : 2) | dimmer;
       int lost = y < cornerH ? cornerW : 0;                 // the always-on clock takes the end of this row
-      int room = FEED_COLS - (lost + 5) / 6 - (int)p.text.length() - 1;
-      String name = (int)p.label.length() <= room ? p.label : p.shortName;
-      if ((int)name.length() > room) name = name.substring(0, max(0, room));
+      int room = max(0, (W - lost - ((int)p.text.length() * 6 - 1) - 2) / 6);      // a letter and its gap are six lights
+      String name = fitName(p.label, p.shortName, room);
       if (name.length()) { canvas.setTextColor(1 | dimmer); canvas.setCursor(0, y); canvas.print(name); }
       canvas.setTextColor(col); canvas.setCursor(W - lost - ((int)p.text.length() * 6 - 1), y); canvas.print(p.text);
       if (p.bar >= 0 && y + 9 < H) {
