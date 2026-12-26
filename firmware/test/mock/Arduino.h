@@ -75,7 +75,7 @@ struct SerialT { std::string in, out; void begin(int) {} template <class... A> v
   int available() { return in.size(); } int read() { if (in.empty()) return -1; int c = (uint8_t)in[0]; in.erase(0, 1); return c; }
   size_t write(const uint8_t* p, size_t n) { out.append((const char*)p, n); return n; } };
 extern SerialT Serial;
-struct IPAddress { String toString() const { return "1.2.3.4"; } };
+struct IPAddress { std::string s = "1.2.3.4"; String toString() const { return s; } };
 struct WiFiT { bool connected = true; std::string lastSsid; int apOn = 0;
   void mode(int) {} void setHostname(const char*) {} void begin(const char* a, const char*) { lastSsid = a; } void begin() {}
   bool isConnected() { return connected; } IPAddress localIP() { return {}; } void reconnect() {}
@@ -105,8 +105,12 @@ struct WebServer {
   void send(int c) { lastCode = c; lastBody = ""; }
   // one page request, as a browser makes it: clears the last reply first
   HTTPMethod curMethod = HTTP_GET; HTTPMethod method() { return curMethod; }
-  void page(const char* method, const char* path, std::map<std::string, std::string> a = {}) { curMethod = std::string(method) == "GET" ? HTTP_GET : HTTP_POST; args = a; sent.clear(); lastCode = 0; lastBody = ""; auto it = routes.find(std::string(method) + " " + path); if (it != routes.end()) it->second(); else nf(); }
-  String arg(const char* n) { return String(args[n]); }
+  void page(const char* method, const char* address, std::map<std::string, std::string> a = {}) {      // "/feeds/set?f=2" fills in the arguments too
+    std::string path = address; size_t qm = path.find('?');
+    if (qm != std::string::npos) { std::string q = path.substr(qm + 1); path = path.substr(0, qm);
+      for (size_t i = 0; i < q.size();) { size_t e = q.find('&', i); if (e == std::string::npos) e = q.size(); std::string kv = q.substr(i, e - i); size_t eq = kv.find('='); a[kv.substr(0, eq)] = eq == std::string::npos ? "" : kv.substr(eq + 1); i = e + 1; } }
+    curMethod = std::string(method) == "GET" ? HTTP_GET : HTTP_POST; args = a; sent.clear(); lastCode = 0; lastBody = ""; auto it = routes.find(std::string(method) + " " + path); if (it != routes.end()) it->second(); else nf(); }
+  String arg(const char* n) { auto it = args.find(n); return it == args.end() ? String("") : String(it->second); }
   bool hasArg(const char* n) { return args.count(n); }
   String header(const char* n) { return String(headers[n]); }
   void onNotFound_dummy() {}
@@ -126,7 +130,7 @@ struct WebServer {
   }
 };
 struct HTTPUpdateServer { void setup(WebServer*, const char*, const char*, const char*) {} };
-struct MDNST { void begin(const char*) {} void addService(const char*, const char*, int) {} };
+struct MDNST { std::string found = "0.0.0.0", asked; IPAddress queryHost(const char* h, uint32_t = 2000) { asked = h; return {found}; } void begin(const char*) {} void addService(const char*, const char*, int) {} };
 extern MDNST MDNS;
 inline std::map<std::string, std::string>& prefStrOverride() { static std::map<std::string, std::string> m; return m; }   // test hook: stored strings
 inline std::map<std::string, int>& prefIntOverride() { static std::map<std::string, int> m; return m; }   // test hook: stored numbers and switches (as an older version left them)
@@ -148,6 +152,7 @@ struct Stream {
   std::string data; size_t pos = 0;
   void setTimeout(unsigned long) {}
   int read() { return pos < data.size() ? (uint8_t)data[pos++] : -1; }
+  int available() { return (int)(data.size() - pos); }
   size_t readBytes(char* b, size_t n) { size_t k = 0; while (k < n && pos < data.size()) b[k++] = data[pos++]; return k; }
   size_t readBytes(uint8_t* b, size_t n) { return readBytes((char*)b, n); }
 };
@@ -156,15 +161,17 @@ struct WiFiClientSecure { void setInsecure() {} void setCACert(const char*) {} }
 inline std::map<std::string, std::pair<int, std::string>> g_web;   // url -> (code, body)
 inline std::map<std::string, std::string> g_lastHeaders;
 #define HTTPC_STRICT_FOLLOW_REDIRECTS 1
+#define HTTPC_DISABLE_FOLLOW_REDIRECTS 0
+inline std::vector<std::string> g_asked;   // test hook: every address asked for
 inline std::string g_lastPostUrl, g_lastPostBody;   // test hook: the last POST (the daily check-in)
 inline bool g_httpNoSize = false;   // test hook: the server did not say how big the file is
 struct HTTPClient {
   std::string url; Stream st;
-  void setTimeout(int) {} void useHTTP10(bool) {} void setFollowRedirects(int) {} void setUserAgent(const char*) {}
+  void setTimeout(int) {} void setConnectTimeout(int) {} void useHTTP10(bool) {} void setFollowRedirects(int) {} void setUserAgent(const char*) {}
   bool begin(WiFiClient&, const String& u) { url = u.s; return true; } bool begin(WiFiClientSecure&, const String& u) { url = u.s; return true; }
   void addHeader(const char* n, const String& v) { g_lastHeaders[n] = v.s; }
   int POST(const String& body) { g_lastPostUrl = url; g_lastPostBody = body.s; auto it = g_web.find(url); return it == g_web.end() ? -1 : it->second.first; }
-  int GET() { auto it = g_web.find(url); if (it == g_web.end()) return -1; st.data = it->second.second; st.pos = 0; return it->second.first; }
+  int GET() { g_asked.push_back(url); auto it = g_web.find(url); if (it == g_web.end()) return -1; st.data = it->second.second; st.pos = 0; return it->second.first; }
   Stream& getStream() { return st; } int getSize() { return g_httpNoSize ? -1 : (int)st.data.size(); } void end() {}
   bool connected() { return st.pos < st.data.size(); }
 };
@@ -184,7 +191,7 @@ struct PubSubClient {
   bool connected() { return conn; } void disconnect() { conn = false; } bool loop() { return true; } int state() { return 0; }
   std::vector<std::string> subs; bool subscribe(const char* t) { subs.push_back(t); return true; }
   bool publish(const char* t, const char* p, bool = false) { pub[t] = p; return true; }
-  void inject(const std::string& t, const std::string& p) { std::string tt = t; cb((char*)tt.c_str(), (uint8_t*)p.data(), p.size()); }
+  void inject(const std::string& t, const std::string& p) { if (!cb) return; std::string tt = t; cb((char*)tt.c_str(), (uint8_t*)p.data(), p.size()); }
 };
 struct SPIT { void begin(int, int, int, int) {} }; extern SPIT SPI;
 struct File { explicit operator bool() const { return false; } void close() {} bool available() { return false; } String readStringUntil(char) { return ""; }
