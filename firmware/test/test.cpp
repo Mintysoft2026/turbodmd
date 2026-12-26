@@ -247,7 +247,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.10.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.10.1" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -1455,7 +1455,7 @@ void v210tests(bool upgraded) {
     auto url = [](const char* c) { return std::string("https://query1.finance.yahoo.com/v8/finance/chart/") + c + "?range=1d&interval=1d"; };
     stIndices = "^FTSE,^DJI"; stShares = "VOD.L"; CHECK(stockCodes().size() == 3 && stockShort("^DJI") == "DOW" && stockShort("VOD.L") == "VOD");
     g_web[url("%5EFTSE")] = {200, quoteJson(9875.44, 9800, open, shut)}; g_web[url("%5EDJI")] = {200, quoteJson(48123.7, 48500, open + 21600, shut + 21600)}; g_web[url("VOD.L")] = {200, quoteJson(98.76, 98.76, open, shut)};
-    auto round = [&](uint32_t now) { stockStart(); int k = 0; while (stAt >= 0 && k++ < 9) stockAsk(now); return k; };
+    auto round = [&](uint32_t now) { for (auto& q : quotes) q.at = 0; stockStart(now); int k = 0; while (stAt >= 0 && k++ < 9) stockAsk(now); return k; };
     CHECK(round(noon) == 3 && errStock.startsWith("ok") && g_lastHeaders.count("Accept"));
     CHECK(linesText(stockLines(noon)) == "FTSE|9875 +0.8%;DOW|48124 -0.8%;VOD|98.76 +0.0%;");
     CHECK(stockLines(noon)[0].rc == 3 && stockLines(noon)[1].rc == 5 && stockLines(noon)[2].rc == 2);
@@ -1468,7 +1468,7 @@ void v210tests(bool upgraded) {
     // not found
     g_web[url("VOD.L")] = {404, "{}"}; featStocks = true; round(noon + 1800); { bool bad; CHECK(biStatus(BI_STOCKS, bad) == "VOD.L not found" && bad); }
     // asked to wait: the round stops at once, and nothing is asked for half an hour
-    g_web[url("%5EFTSE")] = {429, ""}; g_asked.clear(); round(noon + 2700); CHECK(g_asked.size() == 1 && stNext == noon + 2700 + 1800 && has(errStock.s, "asked to wait"));
+    g_web[url("%5EFTSE")] = {429, ""}; g_asked.clear(); round(noon + 2700); CHECK(g_asked.size() == 2 && stNext == noon + 2700 + 1800 && has(errStock.s, "asked to wait"));
     // everything fails, for good: "Not available", and nothing on the panel once a day has passed
     g_web[url("%5EFTSE")] = {200, "<html>changed</html>"}; round(noon + 4500); CHECK(errStock == "HTTP 404" || errStock == "unexpected reply" || errStock == "HTTP 500");
     { bool bad; CHECK(biStatus(BI_STOCKS, bad) == "VOD.L not found" || bad); }
@@ -1627,6 +1627,62 @@ void v210tests(bool upgraded) {
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }
 
+// ---------------- 2.10.1: the page says how an ON/OFF button should stand, so a press that arrives twice changes
+// nothing. On a new board and on one with what 2.10.0 stored ----------------
+void v2101tests(bool upgraded) {
+  std::cout << (upgraded ? "2.10.1 on a board upgraded from 2.10.0\n" : "2.10.1 on a new board\n");
+  int before = fails;
+  auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); g_web.clear(); g_asked.clear();
+  if (upgraded) {
+    n["setv"] = 29; n["bltOn"] = 1; n["fWx"] = 1; n["fFeed"] = 1; n["useHa"] = 1; n["haLinked"] = 1; n["cLarge"] = 1; n["aClock"] = 0; n["splOn"] = 0;
+    t["haUrl"] = "http://192.168.1.50:8123"; t["haToken"] = "TOKEN-1"; t["haOn"] = "\nsensor.hall\n"; t["fdGOff"] = "\nm:fiat\n"; t["wxPlace"] = "LEEDS"; t["fbTeams"] = "LIV"; t["mqHost"] = "192.168.1.103"; t["apass"] = "pauls-own-pass";
+  }
+  loadSettings(); loadFeatures(); loadWaiting();
+  server.headers.clear(); server.authOk = true; apMode = false; WiFi.connected = true; feedClear();
+  CHECK(String(FW_VERSION) == "2.10.1");
+  if (upgraded) CHECK(featWeather && featFeed && useHa && haLinked && haToken == "TOKEN-1" && haOn == "\nsensor.hall\n" && feedGroupsOff == "\nm:fiat\n" && wxPlace == "LEEDS" && fbTeams == "LIV" && !alwaysClock && !splashOn && clockLarge && adminPass == "pauls-own-pass");
+  auto press = [&](const char* url, const char* k, const char* back, const char* on) {
+    if (on) server.page("POST", url, {{"k",k},{"back",back},{"on",on}}); else server.page("POST", url, {{"k",k},{"back",back}});
+    return server.sent["Location"]; };
+  wxPlace = "LEEDS"; builtinOn = true; featFeed = true; useHa = true; haLinked = true; haUrl = "http://192.168.1.50:8123"; haToken = "TOKEN-1"; haOn = "\nsensor.hall\n"; feedGroupsOff = feedItemsOff = "\n";
+  auto each = [&](const char* url, const char* k, std::function<bool()> now) {
+    for (const char* on : {"1", "1", "0", "0", "1", "0", "1"}) { press(url, k, "/feeds", on); if (now() != (*on == '1')) std::cout << "  " << k << " " << on << "\n"; CHECK(now() == (*on == '1')); }
+    press(url, k, "/feeds", nullptr); CHECK(!now()); press(url, k, "/feeds", nullptr); CHECK(now());      // a page from before 2.10.1 only says "change"
+  };
+  each("/feeds/toggle", "builtin", [] { return builtinOn; });
+  each("/feeds/toggle", "b:0", [] { return featWeather; });
+  each("/feeds/toggle", "mintyserver", [] { return featFeed; });
+  each("/feeds/toggle", "g:m:lexus", [] { return !feedListHas(feedGroupsOff, "m:lexus"); });
+  each("/feeds/toggle", "i:m:lexus.odometer", [] { return !feedListHas(feedItemsOff, "m:lexus.odometer"); });
+  each("/settings/miniclock", "clock", [] { return alwaysClock; });
+  each("/settings/splash", "splash", [] { return splashOn; });
+  { HaItem it; it.id = "sensor.hall"; it.full = "Hall"; it.text = "20"; it.kind = 0; haPut(it, 0); String g = String("g:h:") + HA_KIND[0][0];
+    each("/feeds/toggle", g.c_str(), [&] { return !feedListHas(feedGroupsOff, g.substring(2)); });
+    press("/feeds/toggle", "i:h:sensor.hall", "/feeds", "0"); CHECK(haOn == "\n"); press("/feeds/toggle", "i:h:sensor.hall", "/feeds", "0"); CHECK(haOn == "\n");
+    CHECK(press("/feeds/toggle", g.c_str(), "/feeds", "1").rfind("/feeds/readings?src=h&g=", 0) == 0 && press("/feeds/toggle", g.c_str(), "/feeds", "0") == "/feeds"); }      // nothing chosen: its own page opens
+  each("/feeds/toggle", "ha", [] { return useHa; });
+  CHECK(press("/feeds/toggle", "ha", "/feeds", "1") == "/feeds/source?src=h");
+  CHECK(press("/settings/miniclock", "clock", "", "1") == "/settings/miniclock" && press("/settings/splash", "splash", "", "1") == "/settings/splash");
+  // ---- only the first index answered, on a Saturday: the others are asked for again soon, and named ----
+  { const uint32_t open = 1798185600, shut = open + 30600, sat = open + 86400;
+    auto url = [](const char* c) { return std::string("https://query1.finance.yahoo.com/v8/finance/chart/") + c + "?range=1d&interval=1d"; };
+    auto round = [&](uint32_t now) { g_asked.clear(); stockStart(now); int k = 0; while (stAt >= 0 && k++ < 9) stockAsk(now); };
+    stIndices = "^FTSE,^FTMC,^IXIC,^DJI"; stShares = ""; featStocks = true; builtinOn = true; quotes.clear(); errStock = "";
+    for (auto c : {"%5EFTSE", "%5EFTMC", "%5EIXIC", "%5EDJI"}) g_web[url(c)] = {429, ""};
+    g_web[url("%5EFTSE")] = {200, quoteJson(9000, 9000, open, shut)};
+    round(sat); CHECK(g_asked.size() == 2 && linesText(stockLines(sat)) == "FTSE|9000 +0.0%;" && stNext == sat + 1800);
+    { bool bad; CHECK(biStatus(BI_STOCKS, bad) == "FTSE250, NASDAQ, DOW not available" && bad); }
+    for (auto c : {"%5EFTMC", "%5EIXIC", "%5EDJI"}) g_web[url(c)] = {200, quoteJson(9000, 9000, open, shut)};
+    round(sat + 1800); CHECK(g_asked.size() == 3 && stockLines(sat + 1800).size() == 4 && stNext == open + 3 * 86400 + 60);
+    { bool bad; CHECK(biStatus(BI_STOCKS, bad) == "FTSE, FTSE250, NASDAQ, DOW" && !bad); }
+    g_web[url("%5EDJI")] = {500, ""}; quotes[3] = Quote(); quotes[3].code = "^DJI";
+    for (int i = 0; i < 5; i++) { uint32_t t = sat + 3600 + i * 900; round(t); CHECK(g_asked.size() == 1 && stNext == t + (i < 3 ? 900 : 6 * 3600)); }
+    CHECK(stockLines(sat + 7200).size() == 3); featStocks = false; quotes.clear(); }
+  haForget(); feedClear();
+  std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
+}
+
 int main() {
   std::cout << std::unitbuf;
   setup();
@@ -1742,6 +1798,8 @@ int main() {
   v291tests(true);     // a board upgraded from 2.9.0, with the settings that version saved
   v210tests(false);    // a brand-new board
   v210tests(true);     // a board upgraded from 2.9.1, with the settings that version saved
+  v2101tests(false);   // a brand-new board
+  v2101tests(true);    // a board upgraded from 2.10.0, with the settings that version saved
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)

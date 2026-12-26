@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: e8ea6df81db95873b31755d683a36f3ed1484ea9bad5a6f80aef7061016d6fa0
+// SHA-256 of family.css: df58d1de2e422599615358550baef0bcd30cc4d01a810ee27c828951ceb456d5
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -62,7 +62,7 @@ const char FAMILY_CSS[] PROGMEM =
   ".srow form{margin:0;flex:0 0 auto}\n"
   ".cogb{flex:0 0 44px;height:44px;border-radius:8px;background:var(--alt);color:var(--text);display:flex;align-items:center;justify-content:center}\n"
   ".cogb.na{background:#20232d;color:#5a6070}\n"
-  "button.oo{flex:0 0 64px;width:64px;height:44px;min-height:44px;margin:0;padding:0;border-radius:8px;font-weight:700;font-size:15px}\n"
+  "button.oo{flex:0 0 64px;width:64px;height:44px;min-height:44px;margin:0;padding:0;border-radius:8px;font-weight:700;font-size:15px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}\n"
   "button.oo.on{background:#1f8a3b;color:#fff}button.oo.off{background:#b3261e;color:#fff}\n"
   "button.oo.na{background:#2a2e3a;color:#6d7384;cursor:default}\n"
   ".st-ok{color:var(--ok)!important}.st-bad{color:var(--bad)!important}\n"

@@ -135,7 +135,8 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 //         Assistant's readings read directly from its address with an access token (it no longer controls
 //         the board), Mini clock setup under Settings, the feeds always in mixed colours, and a Firmware
 //         update page that looks for a new version by itself.
-#define FW_VERSION "2.10.0"
+// 2.10.1 = ON/OFF buttons change the moment they are touched; a stock index that did not answer is asked again soon.
+#define FW_VERSION "2.10.1"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -183,7 +184,7 @@ struct NetReader {
   size_t readBytes(char* b, size_t want) { size_t k = 0; int c; while (k < want && (c = read()) >= 0) b[k++] = (char)c; return k; }
 };
 // One index or share, as the stock market last gave it (0 = not known)
-struct Quote { String code; bool have = false, hasPct = false, missing = false; double level = 0, pct = 0; uint32_t opens = 0, closes = 0, bad = 0; };
+struct Quote { String code; bool have = false, hasPct = false, missing = false; double level = 0, pct = 0; uint32_t opens = 0, closes = 0, bad = 0, at = 0; int tries = 0; };
 // One football match. state: u to come, l being played, h half time, f finished
 struct Match { uint32_t id = 0, ko = 0, hid = 0, aid = 0; char state = 'u'; char comp[5] = "", h[5] = "", a[5] = ""; uint8_t hs = 0, as = 0, hr = 0, ar = 0; };
 struct Goal { bool red; Match m; bool home; };
@@ -1501,7 +1502,8 @@ void footNews(const std::vector<Match>& old, const std::vector<Match>& now) {
 // REPLACE THIS SOURCE BEFORE BOARDS ARE SOLD: it is not an official service, Yahoo gives no permission
 // for its use in a product, and it can change or stop without notice.
 // Asked every 15 minutes while a chosen market is open and for 20 minutes after it closes, then not
-// until the next opening time.
+// until the next opening time. One that did not answer is asked again, before the others, at the next
+// quarter of an hour, whatever its market is doing.
 const int ST_N = 8, ST_MAX = 4, ST_SHARES = 2;
 const char* const ST_INDEX[ST_N][3] = {{"^FTSE", "FTSE 100", "FTSE"}, {"^FTMC", "FTSE 250", "FTSE250"}, {"^IXIC", "Nasdaq", "NASDAQ"}, {"^DJI", "Dow Jones", "DOW"},
   {"^GSPC", "S&P 500", "S&P 500"}, {"^GDAXI", "DAX", "DAX"}, {"^FCHI", "CAC 40", "CAC 40"}, {"^N225", "Nikkei 225", "NIKKEI"}};
@@ -1509,7 +1511,8 @@ const uint32_t ST_EVERY_S = 900, ST_SETTLE_S = 1200, ST_REFUSED_S = 1800, ST_SLO
 // the service turns away anything that does not look like a browser
 const char* const ST_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 std::vector<Quote> quotes;
-uint32_t stNext = 0; int stAt = -1, stGood = 0, stFails = 0; String stLast;   // the round in progress: the number being asked, how many answered
+std::vector<int> stAsk;                  // the ones to ask in this round, as places in quotes
+uint32_t stNext = 0; int stAt = -1, stGood = 0, stFails = 0; String stLast, stSome;   // the round in progress: the number being asked, how many answered
 std::vector<String> stockShares() { return listOf(stShares, ST_SHARES, ".-^="); }
 std::vector<String> stockCodes() {
   std::vector<String> l;
@@ -1526,7 +1529,7 @@ String stockShort(const String& code) {
 bool parseQuote(JsonDocument& d, Quote& q) {
   JsonVariantConst m = d["chart"]["result"][0]["meta"];
   if (!m["regularMarketPrice"].is<double>()) return false;
-  q.level = m["regularMarketPrice"].as<double>(); q.have = true; q.missing = false; q.bad = 0;
+  q.level = m["regularMarketPrice"].as<double>(); q.have = true; q.missing = false; q.bad = 0; q.tries = 0;
   double prev = m["chartPreviousClose"] | (m["previousClose"] | 0.0);
   q.hasPct = prev != 0; q.pct = q.hasPct ? (q.level - prev) / prev * 100 : 0;
   q.opens = m["currentTradingPeriod"]["regular"]["start"] | 0UL; q.closes = m["currentTradingPeriod"]["regular"]["end"] | 0UL;
@@ -1545,15 +1548,17 @@ std::vector<ListLine> stockLines(uint32_t now) {
   }
   return out;
 }
+bool stockFailing(const Quote& q) { return (q.bad || !q.have) && !q.missing; }     // it did not answer last time
+uint32_t stockNextOf(const Quote& q, uint32_t now) {
+  if (stockFailing(q)) return now + (q.tries < 4 ? ST_EVERY_S : ST_SLOW_S);
+  if (!q.opens || !q.closes) return now + ST_SLOW_S;
+  if (now >= q.opens && now < q.closes + ST_SETTLE_S) return now + ST_EVERY_S;
+  uint32_t t = q.opens; while (t <= now || (t / 86400 + 4) % 7 % 6 == 0) t += 86400;      // the next weekday, same time (day 0 was a Thursday)
+  return t + 60;
+}
 uint32_t stockNextAsk(uint32_t now) {
   uint32_t at = 0;
-  for (auto& q : quotes) {
-    uint32_t t;
-    if (!q.opens || !q.closes) t = now + ST_SLOW_S;
-    else if (now >= q.opens && now < q.closes + ST_SETTLE_S) t = now + ST_EVERY_S;
-    else { t = q.opens; while (t <= now || (t / 86400 + 4) % 7 % 6 == 0) t += 86400; t += 60; }      // the next weekday, same time (day 0 was a Thursday)
-    if (!at || t < at) at = t;
-  }
+  for (auto& q : quotes) { uint32_t t = stockNextOf(q, now); if (!at || t < at) at = t; }
   return at ? at : now + ST_SLOW_S;
 }
 // RSS: collect the <title> of each <item>. readByte() returns -1 at the end.
@@ -1998,33 +2003,43 @@ bool fetchFootball(uint32_t now) {
 }
 // One index or share at a time, so the panel never waits for a whole round. One that fails keeps its
 // last figures and never holds up the others.
-void stockStart() {
+// Those that did not answer last time go first, so that the same ones never lose out each time the service has
+// had enough. A closed market is left alone.
+void stockStart(uint32_t utc) {
   std::vector<Quote> now;
   for (auto& c : stockCodes()) { Quote q; q.code = c; for (auto& o : quotes) if (o.code == c) q = o; now.push_back(q); }
-  quotes.swap(now); stAt = 0; stGood = 0; stLast = "";
+  quotes.swap(now); stAt = 0; stGood = 0; stLast = ""; stAsk.clear();
+  for (int pass = 0; pass < 3; pass++) for (size_t i = 0; i < quotes.size(); i++) {
+    const Quote& q = quotes[i];
+    if (pass == (q.missing ? 2 : stockFailing(q) ? 0 : 1) && (pass != 1 || !q.at || utc + 120 >= stockNextOf(q, q.at))) stAsk.push_back(i);
+  }
 }
 void stockAsk(uint32_t now) {
   bool refused = false;
-  if (stAt < (int)quotes.size()) {
-    Quote& q = quotes[stAt];
+  if (stAt < (int)stAsk.size()) {
+    Quote& q = quotes[stAsk[stAt]];
     JsonDocument f; JsonObject m = f["chart"]["result"][0]["meta"].to<JsonObject>();
     for (const char* k : {"regularMarketPrice", "chartPreviousClose", "previousClose"}) m[k] = true;
     m["currentTradingPeriod"]["regular"] = true;
     bool ok = false; GetOpts o; o.redirect = false; o.agent = ST_AGENT; o.accept = "application/json";
     int code = httpGet("https://query1.finance.yahoo.com/v8/finance/chart/" + urlEncode(q.code) + "?range=1d&interval=1d", [&](HTTPClient& h) {
       NetReader r(h); JsonDocument d; if (!deserializeJson(d, r, DeserializationOption::Filter(f))) ok = parseQuote(d, q); }, nullptr, "", false, o);
-    if (ok) stGood++;
+    if (ok) { stGood++; q.at = now; }
     else {
       if (!q.bad) q.bad = now;
+      q.tries++;
       q.missing = code == 404; refused = code == 429;
       stLast = code == 200 ? String("unexpected reply") : refused ? String("asked to wait: showing saved levels") : httpErr(code);
-      if (refused) for (size_t i = stAt + 1; i < quotes.size(); i++) if (!quotes[i].bad) quotes[i].bad = now;      // leave the rest of this round
+      if (refused) for (size_t i = stAt + 1; i < stAsk.size(); i++) if (!quotes[stAsk[i]].bad) quotes[stAsk[i]].bad = now;      // leave the rest of this round
     }
     stAt++;
   }
-  if (!refused && stAt < (int)quotes.size()) return;
+  if (!refused && stAt < (int)stAsk.size()) return;
   stAt = -1;                                                                 // the round is over
-  if (stGood) { stFails = 0; errStock = "ok at " + nowText(); stNext = max(stockNextAsk(now), refused ? now + ST_REFUSED_S : now); return; }
+  bool fresh = stGood > 0; for (auto& q : quotes) if (q.have && !q.bad) fresh = true;
+  if (fresh) {
+    if (stLast.length() && stLast != stSome) logEvent("Stock market, some did not answer: " + stLast);
+    stSome = stLast; stFails = 0; errStock = "ok at " + nowText(); stNext = max(stockNextAsk(now), refused ? now + ST_REFUSED_S : now); return; }
   stFails++;
   if (errStock != stLast) logEvent("Stock market: " + stLast);
   errStock = stLast.length() ? stLast : String("nothing chosen");
@@ -2074,7 +2089,7 @@ void serviceLiveFetch() {
   if (featureOn(featNews) && (long)(now - nextNews) >= 0 && mayAsk(1))         { countAsk(1); fetchNews();     note("News", errNews);     nextNews  = millis() + (headlines.size() ? 20UL : 5UL) * 60000UL; return; }
   uint32_t utc = (uint32_t)time(nullptr);
   if (featureOn(featStocks)) {
-    if (stAt < 0 && utc >= stNext && mayAsk(2)) { stockStart(); askLast[2] = millis(); askedYet[2] = true; }
+    if (stAt < 0 && utc >= stNext && mayAsk(2)) { stockStart(utc); askLast[2] = millis(); askedYet[2] = true; }
     if (stAt >= 0) {
       if (askDay[2] == askToday() && askCount[2] >= ASK_DAY_MAX[2]) { stAt = -1; stNext = utc + ST_SLOW_S; }
       else { askCount[2]++; stockAsk(utc); return; }
@@ -4152,6 +4167,8 @@ String biStatus(int i, bool& bad) {
       bad = true;
       if (failing && !stockAny()) return "Not available";
       if (gone.length()) return gone + " not found";
+      for (auto& q : quotes) if (!q.missing && !stockShown(q, time(nullptr)) && (q.bad || q.tries)) { if (gone.length()) gone += ", "; gone += stockShort(q.code); }
+      if (gone.length()) return gone + " not available";
       if (failing) return "Not available: showing the last levels";
       bad = false;
     } else if (failing) {
@@ -4324,7 +4341,7 @@ void handleFeedSetSave() {
     case BI_NEWS: s("newsUrl", newsUrl); break;
     case BI_STOCKS: {
       stIndices = picked("ix", ST_MAX, ST_INDEX); stShares = server.arg("stShr"); stShares = joinList(stockShares(), ", ");
-      stockStart(); stAt = -1; break; }                   // what is known already shows at once
+      stockStart((uint32_t)time(nullptr)); stAt = -1; break; }                   // what is known already shows at once
     case BI_FOOT:
       readSecret("fbKey", fbKey);
       fbComps = server.arg("fc0").length() ? picked("fc", FB_MAX_COMPS, FB_COMPS) : String("");
@@ -4500,9 +4517,25 @@ String haFlip(char what, const String& key) {
   if (orderAddHa()) { saveSettings(); orderChanged(); }
   return "";
 }
+// How an ON/OFF button on the Feeds pages shows now: 1, 0, or -1 for one that isn't known
+int feedStands(const String& k) {
+  if (k == "builtin") return builtinOn;
+  if (k == "ha") return useHa;
+  if (k == "mintyserver") return featFeed;
+  if (k.startsWith("b:") && k.length() == 3 && k[2] >= '0' && k[2] < '0' + BI_N) return biState(k[2] - '0') == 1;
+  if (k.startsWith("g:h:")) return !feedListHas(feedGroupsOff, k.substring(2)) && feedPickedIn(k.substring(2)) > 0;
+  if (k.startsWith("i:h:")) return feedListHas(haOn, k.substring(4));
+  if (k.startsWith("g:m:")) return !feedListHas(feedGroupsOff, k.substring(2, 82));
+  if (k.startsWith("i:m:")) return !feedListHas(feedItemsOff, k.substring(2, 82));
+  return -1;
+}
+// The page says how the button should stand, so a press that arrives twice changes nothing
+bool already(int now) { return server.hasArg("on") && now == (server.arg("on") == "1" ? 1 : 0); }
 void handleFeedsToggle() {
   if (!adminOk()) return;
   String k = server.arg("k"), back = safeBack(), full = back + (back.indexOf('?') >= 0 ? "&" : "?") + "full=1";
+  if (k == "ha") back = "/feeds/source?src=h";
+  if (already(feedStands(k))) { redirectTo(back.c_str()); return; }
   if (k == "builtin") builtinOn = !builtinOn;
   else if (k.startsWith("b:") && k.length() == 3 && k[2] >= '0' && k[2] < '0' + BI_N) {
     int i = k[2] - '0';
@@ -4518,7 +4551,7 @@ void handleFeedsToggle() {
     if (feedListHas(list, key) && !feedRoomFor(k[0], key)) { redirectTo(full.c_str()); return; }          // switching on, and the 24 squares are taken
     feedListFlip(list, key);
   }
-  else if (k == "ha") { useHa = !useHa; if (!useHa) haForget(); else haRetryAt = millis(); back = "/feeds/source?src=h"; }
+  else if (k == "ha") { useHa = !useHa; if (!useHa) haForget(); else haRetryAt = millis(); }
   else if (k == "mintyserver") { featFeed = !featFeed; mqttReconnect = true; }
   feedsChanged();
   redirectTo(back.c_str());
@@ -5102,6 +5135,7 @@ void handleMiniClockPage() {
 void handleMiniClockSave() {
   if (!adminOk()) return;
   bool flip = server.arg("k") == "clock";
+  if (flip && already(alwaysClock)) { redirectTo("/settings/miniclock"); return; }
   if (flip) alwaysClock = !alwaysClock; else if (server.hasArg("size")) clockLarge = server.arg("size") == "1";
   feedsChanged();
   redirectTo(flip ? "/settings/miniclock" : "/settings");
@@ -5117,7 +5151,7 @@ void handleSplashPage() {
 }
 void handleSplashSave() {
   if (!adminOk()) return;
-  if (server.arg("k") == "splash") { splashOn = !splashOn; saveFeatures(); redirectTo("/settings/splash"); return; }
+  if (server.arg("k") == "splash") { if (!already(splashOn)) { splashOn = !splashOn; saveFeatures(); } redirectTo("/settings/splash"); return; }
   splashSecs = constrain((int)server.arg("splash_secs").toInt(), 1, 10); saveFeatures();
   redirectTo("/settings");
 }

@@ -1,11 +1,13 @@
 /* Shared by TurboDMD Colour and TurboDMD: the same file, byte for byte, in both repositories.
    A tab or a row changes only the content between the logo and the tabs, so nothing else is
    loaded or drawn again. The new page starts loading when the finger touches the link.
+   An ON/OFF button changes the moment it is touched, and the board is told behind the scenes.
    Whenever anything is out of the ordinary, the link opens the usual way. */
 (function () {
   if (!window.fetch || !window.DOMParser || !history.pushState) return;
   var LINKS = 'nav a,a.srow,a.back,a.slim,a.cogb,a.btn,.banner a', KEEP = 3000, WAIT = 6000;
   var timeout = window.setTimeout, timers = [], early = null, turn = 0;
+  var asked = {}, sending = null, held = null, swap = null, lifted = 0, from = 0;
 
   /* What a page's own scripts start must stop when that page goes. */
   ['setInterval', 'setTimeout'].forEach(function (n) {
@@ -17,11 +19,14 @@
     var a = e.target.closest && e.target.closest(LINKS);
     return a && a.origin === location.origin && !a.target && !a.hasAttribute('download') ? a : null;
   }
+  function read(r) {
+    if (!r.ok || !/text\/html/.test(r.headers.get('Content-Type') || '')) throw 0;
+    return r.text().then(function (t) { return { url: r.url, doc: new DOMParser().parseFromString(t, 'text/html') }; });
+  }
   function load(url) {
-    var p = fetch(url, { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
-      if (!r.ok || !/text\/html/.test(r.headers.get('Content-Type') || '')) throw 0;
-      return r.text().then(function (t) { return { url: r.url, doc: new DOMParser().parseFromString(t, 'text/html') }; });
-    });
+    /* a page is asked for only after the board knows about every button pressed before it */
+    function get() { return fetch(url, { cache: 'no-store', credentials: 'same-origin' }).then(read); }
+    var p = sending ? sending.then(get) : get();
     p.catch(function () {});
     return p;
   }
@@ -30,12 +35,13 @@
       return e.getAttribute('src') || e.getAttribute('href');
     }).join();
   }
-  function show(got, push) {
+  function show(got, push, stay) {
     var d = got.doc, main = d.querySelector('main'), nav = d.querySelector('nav');
     /* the sign-in page, a page that moves on by itself, or a board that has just been updated */
     if (!main || !nav || !document.querySelector('nav') || d.querySelector('meta[http-equiv]') || assets(d) !== assets(document)) throw 0;
     timers.forEach(function (id) { clearInterval(id); clearTimeout(id); });
     timers = [];
+    held = swap = null;
     if (push) history.pushState(null, '', got.url);
     document.title = d.title;
     document.body.className = d.body.className;
@@ -43,7 +49,7 @@
     if (splash) splash.parentNode.removeChild(splash);
     document.querySelector('nav').replaceWith(nav);
     document.querySelector('main').replaceWith(main);
-    scrollTo(0, 0);
+    if (!stay) scrollTo(0, 0);
     [].forEach.call(main.querySelectorAll('script'), function (s) {      /* these don't run by themselves */
       var n = document.createElement('script');
       n.textContent = s.textContent;
@@ -59,7 +65,83 @@
     p.then(function (got) { if (!over && mine === turn) { show(got, push); over = true; } }).catch(usual);
   }
 
+  /* ---- ON/OFF buttons ----
+     The board is told which way the button now stands, not just "change", so quick presses can't end up
+     the wrong way round. One message at a time; of several presses on one button only the last is sent. */
+  function button(e) {
+    var b = e.target.closest && e.target.closest('button.oo');
+    return b && !b.disabled && b.form ? b : null;
+  }
+  function post(m) {
+    return fetch(m.url, { method: 'POST', body: m.body, cache: 'no-store', credentials: 'same-origin', keepalive: true,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+  }
+  function next() { for (var k in asked) { var m = asked[k]; delete asked[k]; return m; } }
+  function press(b) {
+    var on = !b.classList.contains('on'), q = new URLSearchParams();
+    b.classList.toggle('on', on);
+    b.classList.toggle('off', !on);
+    b.textContent = on ? 'ON' : 'OFF';
+    [].forEach.call(b.form.querySelectorAll('input[name]'), function (i) { q.append(i.name, i.value); });
+    q.append('on', on ? '1' : '0');
+    var url = b.form.getAttribute('action'), key = url + ' ' + q.get('k');
+    delete asked[key];
+    asked[key] = { url: url, body: q.toString() };
+    swap = null;
+    from = turn;
+    if (!sending) send();
+  }
+  function send() {
+    var late;
+    function all(got) {
+      var m = next();
+      return m ? post(m).then(read).then(all) : got;
+    }
+    function done() { clearTimeout(late); sending = null; }
+    sending = new Promise(function (ok, no) {
+      late = timeout(no, 2 * WAIT);      /* no answer at all */
+      all().then(ok, no);
+    }).then(function (got) {
+      done();
+      if (from === turn) { swap = got; settle(); }
+    }, function () {                     /* the page as the board has it */
+      done(); asked = {};
+      if (from === turn) location.reload();
+    });
+  }
+  /* The board's answer can change more than the button: other rows, the squares, a message. It is shown
+     once nothing is being pressed, and not at all when the page already says the same. */
+  function settle() {
+    if (!swap || held) return;
+    var got = swap, here = location.href, main = got.doc.querySelector('main');
+    swap = null;
+    if (main && got.url === here && main.innerHTML === document.querySelector('main').innerHTML) return;
+    try {
+      var same = got.url.split('?')[0] === here.split('?')[0];
+      show(got, !same, same);
+      if (same) history.replaceState(null, '', got.url);
+    } catch (x) { location.reload(); }
+  }
+  function lift(e) {
+    if (!held || !e.isPrimary) return;
+    var b = held;
+    held = null; lifted = Date.now();
+    if (e.type === 'pointercancel') press(b);      /* it was a scroll, not a press */
+    settle();
+  }
+  document.addEventListener('pointerup', lift);
+  document.addEventListener('pointercancel', lift);
+  document.addEventListener('submit', function (e) {
+    var b = e.target.querySelector('button.oo');
+    if (!b || e.defaultPrevented) return;
+    e.preventDefault();
+    if (!held && Date.now() - lifted > 700) press(b);      /* the keyboard; a finger was dealt with when it touched */
+  });
+  addEventListener('pagehide', function () { for (var m; (m = next());) post(m).catch(function () {}); });
+
   document.addEventListener('pointerdown', function (e) {
+    var b = e.isPrimary && !e.button && button(e);
+    if (b) { held = b; press(b); return; }
     var a = e.isPrimary && !e.button && link(e);
     if (a) early = { url: a.href, at: Date.now(), p: load(a.href) };
   });

@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 9.
+/* TurboDMD Family web style, version 10.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -65,7 +65,7 @@ footer button{font-size:13px;padding:6px 12px}
 .srow form{margin:0;flex:0 0 auto}
 .cogb{flex:0 0 44px;height:44px;border-radius:8px;background:var(--alt);color:var(--text);display:flex;align-items:center;justify-content:center}
 .cogb.na{background:#20232d;color:#5a6070}
-button.oo{flex:0 0 64px;width:64px;height:44px;min-height:44px;margin:0;padding:0;border-radius:8px;font-weight:700;font-size:15px}
+button.oo{flex:0 0 64px;width:64px;height:44px;min-height:44px;margin:0;padding:0;border-radius:8px;font-weight:700;font-size:15px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 button.oo.on{background:#1f8a3b;color:#fff}button.oo.off{background:#b3261e;color:#fff}
 button.oo.na{background:#2a2e3a;color:#6d7384;cursor:default}
 .st-ok{color:var(--ok)!important}.st-bad{color:var(--bad)!important}
