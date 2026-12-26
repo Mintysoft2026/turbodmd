@@ -2262,8 +2262,8 @@ void drawNews() {
 // Returns where the next word goes.
 int drawScore(const Match& m, int x, int y, bool playing, uint8_t dim = 0) {
   String score = String((int)m.hs) + "-" + String((int)m.as);
-  auto word = [&](const String& w, uint8_t c) { infoText(w, x, y, c | dim); x += ((int)w.length() + 1) * 6; };
-  word(m.h, 5); word(score, playing ? 3 : 2); word(m.a, 5);
+  auto put = [&](const String& w, uint8_t c) { infoText(w, x, y, c | dim); x += ((int)w.length() + 1) * 6; };
+  put(m.h, 5); put(score, playing ? 3 : 2); put(m.a, 5);
   return x;
 }
 // Every match being played, three at a time and round again; after the last one, the results
