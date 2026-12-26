@@ -1478,9 +1478,9 @@ void v210tests(bool upgraded) {
     { std::string b = page("/feeds/builtin"); CHECK(has(b, "<span class='st-bad'>Not available</span>")); }
     // drawn: name on the left, figure on the right in green or red
     quotes.clear(); for (auto x : {std::make_pair("^FTSE", 1.2), {"^IXIC", -0.4}}) { Quote q; q.code = x.first; q.level = 23456; q.pct = x.second; q.have = q.hasPct = true; quotes.push_back(q); }
-    alwaysClock = false; infoPage = IP_STOCKS; infoStart = infoBegan = millis(); infoPageMs = 10000; drawInfo();
-    { int gr = 0, rd = 0; for (int y = 0; y < 32; y++) for (int x = 64; x < 128; x++) { if (dma->G[y][x] == 255 && !dma->R[y][x]) gr++; if (dma->R[y][x] == 255 && !dma->G[y][x]) rd++; } CHECK(gr > 40 && rd > 40); }
-    alwaysClock = true; clockLarge = true; drawInfo(); CHECK(litPixels() > 150); clockLarge = false; drawInfo(); endInfo();
+    alwaysClock = false; infoPage = IP_STOCKS; infoStart = infoBegan = millis(); infoPageMs = 10000; drawInfo(); CHECK(litPixels() == 0); g_millis += 3300; drawInfo();
+    { int gr = 0, rd = 0; for (int k = 0; k < 12; k++, g_millis += 500, drawInfo()) for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { if (dma->G[y][x] == 255 && !dma->R[y][x]) gr++; if (dma->R[y][x] == 255 && !dma->G[y][x]) rd++; } CHECK(gr > 40 && rd > 40); }
+    alwaysClock = true; clockLarge = true; infoBegan = millis() - 3300; drawInfo(); CHECK(litPixels() > 150); clockLarge = false; drawInfo(); endInfo();
     // the page: four drop-downs without repeats, up to two shares
     server.page("POST", "/feeds/set", {{"f","2"},{"ix0","^DJI"},{"ix1","^DJI"},{"ix2",""},{"ix3","^FTSE"},{"stShr","vod.l, aapl, tsla"}}); CHECK(stIndices == "^DJI,^FTSE" && stShares == "VOD.L, AAPL" && featStocks && server.sent["Location"] == "/feeds/builtin");
     CHECK(has(page("/feeds/set?f=2"), "<option value=\"^DJI\" selected>Dow Jones</option>") && has(server.lastBody, "value=\"VOD.L, AAPL\""));
@@ -1682,6 +1682,25 @@ void v2101tests(bool upgraded) {
   // ---- the name beside the mini clock: LEXUS BATTERY was shown as LEXU ----
   CHECK(fitName("LEXUS BATTERY", "LEXU", 13) == "LEXUS BATTERY" && fitName("LEXUS ODOMETER", "LEXU", 11) == "LEXUS ODOME" && fitName("LEXUS BATTERY", "LEXU", 8) == "LEXUS");
   CHECK(fitName("LEXUS BATTERY", "LEX", 4) == "LEX" && fitName("POWERWALL", "POWE", 6) == "POWERW" && fitName("LEXUS", "LEXU", 0) == "" && fitName("LEXUS", "LEXU", -3) == "");
+  // ---- the stock market as a ticker: all four go by in the feed's time, or it carries on next time ----
+  { std::vector<ListLine> four; for (auto x : {"FTSE", "FTSE250", "NASDAQ", "DOW"}) four.push_back({String(x), 1, "10938 +0.3%", 3});
+    int next = -1; CHECK(tickerPlan(four, 0, 30000, next) == 60 && next == 0);
+    CHECK(tickerPlan(four, 0, 14000, next) > 60 && next == 0);
+    CHECK(tickerPlan(four, 0, 5000, next) == 90 && next == 1 && tickerPlan(four, 3, 5000, next) == 90 && next == 0);
+    CHECK(tickerPlan({}, 0, 5000, next) == 60 && next == 0);
+    alwaysClock = true; clockLarge = false; infoPage = IP_STOCKS; infoPageMs = 30000; infoBegan = infoStart = millis(); tkNext = 0;
+    drawInfo(); g_millis += 200; drawTicker(four); CHECK(canvas.getBuffer()[16 * W + 60] == 0);
+    int gaps = 0; for (int k = 0; k < 280; k++) { g_millis += 100; drawTicker(four); int lit = 0; for (int x = 0; x < W * H; x++) lit += canvas.getBuffer()[x] != 0; if (lit < 60) gaps++; }
+    CHECK(gaps < 15); CHECK(liveBusyScreen()); endInfo(); CHECK(!liveBusyScreen()); }
+  // ---- Spotify's readings show only while music is playing ----
+  { feedClear(); featFeed = true; builtinOn = true; feedGroupsOff = feedItemsOff = "\n"; feedServer = 1; feedOnly = 0;
+    auto put = [&](const char* id, const char* js) { feedUpdate(String(id), (const uint8_t*)js, strlen(js)); };
+    put("lexus.battery", "{\"label\":\"LEXUS BATTERY\",\"text\":\"96%\",\"value\":96,\"order\":1}");
+    auto play = [&](const char* w, int v) { char b[120]; snprintf(b, sizeof(b), "{\"label\":\"PLAYING\",\"text\":\"%s\",\"value\":%d,\"order\":902}", w, v); put("spotify.playing", b); };
+    put("spotify.track", "{\"label\":\"TRACK\",\"text\":\"BLUE MONDAY\",\"order\":900}"); put("spotify.art", "{\"label\":\"ALBUM PICTURE\",\"text\":\"--\",\"order\":904}");
+    play("PLAYING", 1); feedItemsOff = "\n"; CHECK(feedShownCount() == 4 && feedDrawCount() == 3);      // the picture's address never
+    for (auto w : {"PAUSED", "STOPPED"}) { play(w, 0); CHECK(feedShownCount() == 4 && feedDrawCount() == 1 && feedDrawAt(0)->id == "lexus.battery" && !feedDrawAt(1)); drawFeed(); }
+    feedItemsOff = "\nm:lexus.battery\n"; CHECK(!infoAvailable(IP_FEED)); play("PLAYING", 1); CHECK(infoAvailable(IP_FEED)); feedServer = 0; CHECK(!infoAvailable(IP_FEED)); feedServer = -1; feedItemsOff = "\n"; }
   haForget(); feedClear();
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }

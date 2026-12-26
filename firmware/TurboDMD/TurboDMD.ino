@@ -135,7 +135,8 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 //         Assistant's readings read directly from its address with an access token (it no longer controls
 //         the board), Mini clock setup under Settings, the feeds always in mixed colours, and a Firmware
 //         update page that looks for a new version by itself.
-// 2.10.1 = ON/OFF buttons change the moment they are touched; a stock index that did not answer is asked again soon.
+// 2.10.1 = ON/OFF buttons change the moment they are touched; the stock market as a ticker; Spotify's readings only
+//         while music plays; fuller names beside the mini clock; a stock index that did not answer is asked again soon.
 #define FW_VERSION "2.10.1"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
@@ -2220,8 +2221,18 @@ bool feedRoomFor(char kind, const String& key) {
 // The n-th reading the panel shows (only the ones switched on), or nullptr
 const FeedPiece* feedShownAt(int n) { if (n >= FEED_SHOWN_MAX) return nullptr; for (auto& p : feedPieces) if (feedIsOn(p) && n-- == 0) return &p; return nullptr; }
 // The same for the panel, where a step of the Display order may show one source only (feedOnly)
-int feedDrawCount() { int n = 0, all = 0; for (auto& p : feedPieces) if (feedIsOn(p)) { if (all++ >= FEED_SHOWN_MAX) break; if (!feedOnly || p.src == feedOnly) n++; } return n; }
-const FeedPiece* feedDrawAt(int n) { int all = 0; for (auto& p : feedPieces) if (feedIsOn(p)) { if (all++ >= FEED_SHOWN_MAX) break; if ((!feedOnly || p.src == feedOnly) && n-- == 0) return &p; } return nullptr; }
+// and Spotify's readings show only while music is playing: paused or stopped they say nothing. The album
+// picture's is a web address, so never.
+bool feedStale(const FeedPiece& p); bool spotStale(const Spot& s);
+bool feedWorth(const FeedPiece& p) {
+  if (p.src == 'h') return !(p.id.startsWith("media_player.") && p.id.indexOf("spotify") > 0) || p.text == "PLAYING";
+  if (!p.id.startsWith("spotify.")) return true;
+  if (p.id == "spotify.art") return false;
+  if (!spot[0].have) return p.text != "--" && !feedStale(p);          // "playing" was not ticked in Mintyserver: go by this one
+  return spot[0].playing && !spotStale(spot[0]) && feedServer != 0;
+}
+int feedDrawCount() { int n = 0, all = 0; for (auto& p : feedPieces) if (feedIsOn(p)) { if (all++ >= FEED_SHOWN_MAX) break; if ((!feedOnly || p.src == feedOnly) && feedWorth(p)) n++; } return n; }
+const FeedPiece* feedDrawAt(int n) { int all = 0; for (auto& p : feedPieces) if (feedIsOn(p)) { if (all++ >= FEED_SHOWN_MAX) break; if ((!feedOnly || p.src == feedOnly) && feedWorth(p) && n-- == 0) return &p; } return nullptr; }
 // Mintyserver's first, each source lowest "order" first
 void feedInsert(const FeedPiece& p) {
   size_t at = 0;
@@ -2345,13 +2356,14 @@ void drawFeed() {
   canvas.fillScreen(0);
   int pages = feedPages();
   int page = min(pages - 1, (int)((millis() - infoStart) / max(1UL, infoPageMs)));
-  int first = page * FEED_ROWS, n = min(FEED_ROWS, feedDrawCount() - first);
+  const FeedPiece* row[FEED_ROWS]; int n = 0;
+  while (n < FEED_ROWS && (row[n] = feedDrawAt(page * FEED_ROWS + n))) n++;
   if (n > 0) {
-    int lastH = feedDrawAt(first + n - 1)->bar >= 0 ? 10 : 7;
+    int lastH = row[n - 1]->bar >= 0 ? 10 : 7;
     int top = max(0, (H - (FEED_PITCH * (n - 1) + lastH)) / 2);
     canvas.setTextSize(1);
     for (int i = 0; i < n; i++) {
-      const FeedPiece& p = *feedDrawAt(first + i);
+      const FeedPiece& p = *row[i];
       int y = top + i * FEED_PITCH;
       uint8_t dimmer = feedStale(p) ? 8 : 0;
       uint8_t col = (p.level ? 2 + p.level : 2) | dimmer;
@@ -2393,7 +2405,7 @@ bool infoAvailable(int p) {
   }
   return false;
 }
-bool liveBusyScreen() { return infoPage == IP_NEWS || timerOnScreen() || timerAlarmOn(); }
+bool liveBusyScreen() { return infoPage == IP_NEWS || infoPage == IP_STOCKS || timerOnScreen() || timerAlarmOn(); }
 
 void drawWeather() {
   canvas.fillScreen(0);
@@ -2421,10 +2433,44 @@ void drawNews() {
     newsIdx++; newsShown++; infoStart = millis();
   }
 }
-// Short lines, three to a page like the readings: words on the left, a figure on the right. Beside the
-// mini clock a long name gets its short form, and the figure loses its % sign if there is still no room.
+// The stock market as a ticker, as in Times Square: each index or share, its level and the change on the day in
+// green or red, moving right to left one after another for as long as the feed is shown. It goes faster, up to a
+// limit, when that lets them all go by, and carries on where a short turn stopped.
+const int TK_GAP = 36, TK_SPEED = 60, TK_FASTEST = 90;      // lights
+int tkFrom = 0, tkNext = 0; unsigned long tkBegan = 0;
+int tickerWidth(const ListLine& l) { return (int)(l.left.length() + l.right.length() + 1) * 12 - 2 + TK_GAP; }
+int tickerPlan(const std::vector<ListLine>& rows, int from, unsigned long ms, int& next) {      // lights a second, and where the next turn starts
+  int n = rows.size(), end = W / 2, done = 0; if (!n) { next = 0; return TK_SPEED; }
+  for (auto& l : rows) end += tickerWidth(l);
+  int speed = constrain((int)((end * 1000UL + ms - 1) / max(1UL, ms)), TK_SPEED, TK_FASTEST);
+  end = W / 2;
+  for (int k = 0; k < n; k++) { end += tickerWidth(rows[(from + k) % n]); if (end * 1000UL <= speed * ms) done++; }
+  next = done >= n ? 0 : (from + max(1, done)) % n;
+  return speed;
+}
+void drawTicker(const std::vector<ListLine>& rows) {
+  canvas.fillScreen(0);
+  int n = rows.size(), total = 0; for (auto& l : rows) total += tickerWidth(l);
+  if (n) {
+    if (tkBegan != infoBegan) { tkBegan = infoBegan; tkFrom = tkNext; }
+    int from = tkFrom % n, speed = tickerPlan(rows, from, infoPageMs, tkNext);
+    long x = W - (long)((millis() - infoBegan) * (unsigned long)speed / 1000UL);
+    if (x < -total) x += -x / total * total;                 // round and round
+    int y = max(cornerH + 1, (H - 14) / 2);
+    canvas.setTextSize(2);
+    for (int k = 0; x < W; k++) {
+      const ListLine& l = rows[(from + k) % n]; int w = tickerWidth(l);
+      if (x + w > 0) {
+        canvas.setTextColor(l.lc); canvas.setCursor(x, y); canvas.print(l.left);
+        canvas.setTextColor(l.rc); canvas.setCursor(x + ((int)l.left.length() + 1) * 12, y); canvas.print(l.right);
+      }
+      x += w;
+    }
+  }
+  presentFeed();
+}
+// Short lines, three to a page like the readings: words on the left, a figure on the right.
 void drawList(const std::vector<ListLine>& rows) {
-  static const char* const SHORT[][2] = {{"FTSE250", "F250"}, {"NASDAQ", "NDAQ"}, {"S&P 500", "S&P"}, {"CAC 40", "CAC"}, {"NIKKEI", "NIKK"}};
   canvas.fillScreen(0); canvas.setTextSize(1);
   int pages = max(1, ((int)rows.size() + FEED_ROWS - 1) / FEED_ROWS);
   int page = min(pages - 1, (int)((millis() - infoBegan) * (unsigned long)pages / max(1UL, infoPageMs)));
@@ -2433,10 +2479,6 @@ void drawList(const std::vector<ListLine>& rows) {
     const ListLine& l = rows[first + i];
     int y = top + i * FEED_PITCH, lost = y < cornerH ? cornerW : 0, space = (W - lost + 1) / 6;
     String left = l.left, right = l.right;
-    if ((int)(left.length() + right.length()) + 1 > space) {
-      for (auto& s : SHORT) if (left == s[0]) left = s[1];
-      if ((int)(left.length() + right.length()) + 1 > space && right.endsWith("%")) right = right.substring(0, right.length() - 1);
-    }
     int room = space - (right.length() ? (int)right.length() + 1 : 0);
     if ((int)left.length() > room) left = left.substring(0, max(0, room));
     canvas.setTextColor(l.lc); canvas.setCursor(0, y); canvas.print(left);
@@ -2480,7 +2522,7 @@ void drawInfo() {
   switch (infoPage) {
     case IP_WEATHER: drawWeather(); break;
     case IP_NEWS: drawNews(); break;
-    case IP_STOCKS: drawList(stockLines(time(nullptr))); break;
+    case IP_STOCKS: drawTicker(stockLines(time(nullptr))); break;
     case IP_FOOT: drawList(footLines(time(nullptr))); break;
     case IP_COUNTDOWN: drawCountdown(); break;
     case IP_FEED: drawFeed(); break;
@@ -2518,7 +2560,7 @@ bool serviceInfo() {
     if (!infoOrdered && infoQueue > 0) { infoQueue--; if (startNextInfo()) return true; }
     endInfo(); return false;
   }
-  if (infoPage == IP_NEWS ? millis() - lastInfoDraw >= 30 : millis() - lastInfoDraw >= 1000) drawInfo();
+  if (infoPage == IP_NEWS || infoPage == IP_STOCKS ? millis() - lastInfoDraw >= 30 : millis() - lastInfoDraw >= 1000) drawInfo();
   return true;
 }
 
