@@ -1124,13 +1124,13 @@ void v27tests(bool upgraded) {
     CHECK(feedShownCount() == 0 || !feedIsOn(*std::find_if(feedPieces.begin(), feedPieces.end(), [](const FeedPiece& p) { return p.id == "spotify.track"; })));
     // Home: a button, only now that a source sends it; the drop-down comes once Spotify shows (2.9.0)
     { std::string b = page("/");
-      CHECK(has(b, "<button>Show Spotify now playing</button>") && has(b, "action=/playing") && !has(b, "Stop showing Spotify") && !has(b, "Until the music stops") && page("/api/playing") == "{\"on\":false,\"can\":true}"); }
+      CHECK(has(b, "<button>Show Spotify now playing</button>") && has(b, "action=/playing") && !has(b, "Stop Spotify now playing") && !has(b, "Until the music stops") && page("/api/playing") == "{\"on\":false,\"can\":true}"); }
     server.page("POST", "/playing", {{"a","how"},{"how","2"}}); CHECK(playMode == 0);                    // a choice from an old page starts nothing
     playFor = 3; server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode == 1 && playFor == 0 && page("/api/playing") == "{\"on\":true,\"can\":true}");
     { std::string b = page("/"); CHECK(has(b, "<option value=0 selected>Until the music stops") && !has(b, "Show what's playing"));
       for (auto n : {"30 minutes", "1 hour", "2 hours", "Until I stop it"}) CHECK(has(b, n)); }
     server.page("POST", "/playing", {{"a","how"},{"how","2"}});
-    CHECK(server.lastCode == 303 && playMode == 2 && playFor == 2 && prefPutInt()["playFor"] == 2 && has(page("/"), "<button class=alt>Stop showing Spotify</button>") && has(page("/"), "preview.bmp"));
+    CHECK(server.lastCode == 303 && playMode == 2 && playFor == 2 && prefPutInt()["playFor"] == 2 && has(page("/"), "<button class=alt>Stop Spotify now playing</button>") && has(page("/"), "preview.bmp"));
     tick(600);
     { int green = 0, lit = 0; for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { if (dma->R[y][x] || dma->G[y][x]) lit++; if (y >= 26 && y <= 28 && dma->G[y][x] == 255 && dma->R[y][x] == 0) green++; }
       CHECK(lit > 150 && green >= 3 * 15 && green < 3 * 40);                                             // the bar, about a fifth of the way along
@@ -1142,7 +1142,7 @@ void v27tests(bool upgraded) {
     tick(61000); CHECK(playMode == 0);                                                                   // two minutes of nothing does
     music(1, 10); showPlaying(4); music(0, 10); tick(600000); CHECK(playMode == 3);                      // until I stop it
     noteText("HELLO"); CHECK(noteMode && playMode == 3); exitNote(); tick(600); CHECK(playMode == 3);    // a message interrupts, then it is back
-    server.page("POST", "/playing", {{"a","stop"}}); CHECK(playMode == 0 && !has(page("/"), "Stop showing Spotify"));
+    server.page("POST", "/playing", {{"a","stop"}}); CHECK(playMode == 0 && !has(page("/"), "Stop Spotify now playing"));
     // Home Assistant can supply it when Mintyserver does not; Mintyserver comes first when both do
     feedClear(); useHa = haLinked = true; haUrl = "http://10.0.0.9:8123"; haToken = "t"; CHECK(!spotAvailable()); music(1, 5, 'h'); CHECK(spotSrc() == 1 && has(page("/"), "Show Spotify now playing"));
     music(1, 5, 'm'); CHECK(spotSrc() == 0);
@@ -1513,9 +1513,9 @@ void v210tests(bool upgraded) {
     g_web[ha + "/api/states"] = {200, all}; g_web[ha + "/api/states/media_player.spotify_paul"] = {200, haState("media_player.spotify_paul", "idle", "")};
     link("192.168.1.50", " TOKEN\n-1 "); CHECK(server.sent["Location"] == S && haLinked && haToken == "TOKEN-1" && g_lastHeaders["Authorization"] == "Bearer TOKEN-1" && prefPut()["haToken"] == "TOKEN-1" && haConnected && haMusic == "media_player.spotify_paul"); }
   // ---- everything starts off; groups, readings, values ----
-  { CHECK(haCount[HK_TEMP] == 2 && haCount[HK_BATT] == 1 && haCount[HK_DOORS] == 1 && haCount[HK_HEAT] == 1 && haCount[HK_WX] == 1 && haCount[HK_ENERGY] == 1 && haCount[HK_OTHER] == 1 && haCount[HK_MUSIC] == 1 && feedPieces.empty() && feedShownCount() == 0);
+  { CHECK(haCount[HK_TEMP] == 2 && haCount[HK_BATT] == 1 && haCount[HK_DOORS] == 1 && haCount[HK_HEAT] == 1 && haCount[HK_WX] == 1 && haCount[HK_ENERGY] == 1 && haCount[HK_OTHER] == 1 && haCount[HK_MUSIC] == 0 && feedPieces.empty() && feedShownCount() == 0);
     std::string b = page(S); CHECK(has(b, "<b>Temperatures</b>") && has(b, "0 of 2 shown") && has(b, "href=\"/feeds/connection?src=h\">Connection information") && has(b, "class='cogb binb'") && !has(b, "TOKEN-1"));
-    CHECK(has(page("/feeds"), "Linked &middot; 0 of 9 on") && !has(server.lastBody, "srow grey"));
+    CHECK(has(page("/feeds"), "Linked &middot; 0 of 8 on") && !has(server.lastBody, "srow grey"));
     const char* T = "/feeds/readings?src=h&g=temperature"; b = page(T);
     CHECK(has(b, "<b>Hall temperature</b>") && has(b, "19.5C") && has(b, "Attic &lt;b>") && b.find("Attic") < b.find("Hall") && has(b, "0 of 24") && has(b, "/feeds/reading?i=sensor.hall_temperature"));
     CHECK(press("g:h:temperature", S.c_str()) == T);                                                 // a group with nothing chosen opens its page
@@ -1637,15 +1637,15 @@ void v2101tests(bool upgraded) {
   { bool clk = alwaysClock; alwaysClock = false; headlines.clear(); for (int i = 0; i < 8; i++) headlines.push_back("HEADLINE"); infoPage = IP_NEWS; infoStart = infoBegan = millis(); drawInfo();
     int word = 0, rest = 0; for (int y = 0; y < 10; y++) for (int x = 0; x < W; x++) if (canvas.getBuffer()[y * W + x]) (x < 24 ? word : rest)++;
     CHECK(word > 0 && rest == 0); endInfo(); headlines.clear(); alwaysClock = clk; }
-  // ---- Spotify's readings show only while music is playing ----
-  { feedClear(); featFeed = true; builtinOn = true; feedGroupsOff = feedItemsOff = "\n"; feedServer = 1; feedOnly = 0;
+  // ---- Spotify is never among the readings, playing or not: only its button shows it ----
+  { feedClear(); featFeed = true; mqHost = "broker"; builtinOn = true; feedGroupsOff = feedItemsOff = "\n"; feedServer = 1; feedOnly = 0;
     auto put = [&](const char* id, const char* js) { feedUpdate(String(id), (const uint8_t*)js, strlen(js)); };
-    put("lexus.battery", "{\"label\":\"LEXUS BATTERY\",\"text\":\"96%\",\"value\":96,\"order\":1}");
-    auto play = [&](const char* w, int v) { char b[120]; snprintf(b, sizeof(b), "{\"label\":\"PLAYING\",\"text\":\"%s\",\"value\":%d,\"order\":902}", w, v); put("spotify.playing", b); };
-    put("spotify.track", "{\"label\":\"TRACK\",\"text\":\"BLUE MONDAY\",\"order\":900}"); put("spotify.art", "{\"label\":\"ALBUM PICTURE\",\"text\":\"--\",\"order\":904}");
-    play("PLAYING", 1); feedItemsOff = "\n"; CHECK(feedShownCount() == 4 && feedDrawCount() == 3);      // the picture's address never
-    for (auto w : {"PAUSED", "STOPPED"}) { play(w, 0); CHECK(feedShownCount() == 4 && feedDrawCount() == 1 && feedDrawAt(0)->id == "lexus.battery" && !feedDrawAt(1)); drawFeed(); }
-    feedItemsOff = "\nm:lexus.battery\n"; CHECK(!infoAvailable(IP_FEED)); play("PLAYING", 1); CHECK(infoAvailable(IP_FEED)); feedServer = 0; CHECK(!infoAvailable(IP_FEED)); feedServer = -1; feedItemsOff = "\n"; }
+    put("spotify.playing", "{\"label\":\"PLAYING\",\"text\":\"PLAYING\",\"value\":1,\"order\":1}"); put("spotify.track", "{\"label\":\"TRACK\",\"text\":\"BLUE MONDAY\",\"order\":2}");
+    CHECK(feedPieces.empty() && !infoAvailable(IP_FEED) && spotAvailable() && spot[0].track == "BLUE MONDAY");
+    put("lexus.battery", "{\"label\":\"LEXUS BATTERY\",\"text\":\"96%\",\"value\":96,\"order\":1}"); feedItemsOff = "\n"; CHECK(feedShownCount() == 1 && feedDrawCount() == 1);
+    server.page("GET", "/feeds/source", {{"src","m"}}); CHECK(has(server.lastBody, "Lexus") && !has(server.lastBody, "potify"));
+    server.page("GET", "/"); CHECK(has(server.lastBody, "Show Spotify now playing")); server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode); server.page("GET", "/"); CHECK(has(server.lastBody, "Stop Spotify now playing"));
+    server.page("POST", "/playing", {{"a","stop"}}); CHECK(!playMode); feedServer = -1; mqHost = ""; }
   haForget(); feedClear();
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }

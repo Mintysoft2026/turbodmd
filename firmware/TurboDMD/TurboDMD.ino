@@ -136,7 +136,7 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 //         the board), Mini clock setup under Settings, the feeds always in mixed colours, and a Firmware
 //         update page that looks for a new version by itself.
 // 2.10.1 = ON/OFF buttons change the moment they are touched; the stock market feed went (no dependable source);
-//         Spotify's readings only while music plays; fuller names beside the mini clock; no counter on the news.
+//         Spotify only by its button on Home; fuller names beside the mini clock; no counter on the news.
 #define FW_VERSION "2.10.1"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
@@ -2103,18 +2103,8 @@ bool feedRoomFor(char kind, const String& key) {
 // The n-th reading the panel shows (only the ones switched on), or nullptr
 const FeedPiece* feedShownAt(int n) { if (n >= FEED_SHOWN_MAX) return nullptr; for (auto& p : feedPieces) if (feedIsOn(p) && n-- == 0) return &p; return nullptr; }
 // The same for the panel, where a step of the Display order may show one source only (feedOnly)
-// and Spotify's readings show only while music is playing: paused or stopped they say nothing. The album
-// picture's is a web address, so never.
-bool feedStale(const FeedPiece& p); bool spotStale(const Spot& s);
-bool feedWorth(const FeedPiece& p) {
-  if (p.src == 'h') return !(p.id.startsWith("media_player.") && p.id.indexOf("spotify") > 0) || p.text == "PLAYING";
-  if (!p.id.startsWith("spotify.")) return true;
-  if (p.id == "spotify.art") return false;
-  if (!spot[0].have) return p.text != "--" && !feedStale(p);          // "playing" was not ticked in Mintyserver: go by this one
-  return spot[0].playing && !spotStale(spot[0]) && feedServer != 0;
-}
-int feedDrawCount() { int n = 0, all = 0; for (auto& p : feedPieces) if (feedIsOn(p)) { if (all++ >= FEED_SHOWN_MAX) break; if ((!feedOnly || p.src == feedOnly) && feedWorth(p)) n++; } return n; }
-const FeedPiece* feedDrawAt(int n) { int all = 0; for (auto& p : feedPieces) if (feedIsOn(p)) { if (all++ >= FEED_SHOWN_MAX) break; if ((!feedOnly || p.src == feedOnly) && feedWorth(p) && n-- == 0) return &p; } return nullptr; }
+int feedDrawCount() { int n = 0, all = 0; for (auto& p : feedPieces) if (feedIsOn(p)) { if (all++ >= FEED_SHOWN_MAX) break; if ((!feedOnly || p.src == feedOnly)) n++; } return n; }
+const FeedPiece* feedDrawAt(int n) { int all = 0; for (auto& p : feedPieces) if (feedIsOn(p)) { if (all++ >= FEED_SHOWN_MAX) break; if ((!feedOnly || p.src == feedOnly) && n-- == 0) return &p; } return nullptr; }
 // Mintyserver's first, each source lowest "order" first
 void feedInsert(const FeedPiece& p) {
   size_t at = 0;
@@ -2134,7 +2124,7 @@ void feedUpdate(const String& id, const uint8_t* payload, unsigned len) {
   if (len > FEED_MAX_BYTES) { feedIgnored++; return; }
   JsonDocument d;
   if (deserializeJson(d, payload, len) || !d.is<JsonObject>()) { feedIgnored++; return; }
-  if (id.startsWith("spotify.")) spotTake(id, d);      // Show what's playing uses these whether or not they are switched on as readings
+  if (id.startsWith("spotify.")) { spotTake(id, d); return; }      // never a reading: Spotify shows only when its button on Home is pressed
   bool known = false; for (auto& q : feedPieces) if (q.id == id && q.src == 'm') known = true;
   FeedPiece p;
   p.id = id; p.src = 'm';
@@ -2753,6 +2743,7 @@ bool haList(int kind = -1, const String& find = "") {
     HaItem it;
     if (!haItem(d, it)) return;
     if (it.id.startsWith("media_player.") && it.id.indexOf("spotify") > 0 && (!player.length() || it.id < player)) player = it.id;
+    if (it.id.startsWith("media_player.") && it.id.indexOf("spotify") > 0) return;      // not a reading, see feedUpdate
     if (haRemoved(it.id, it.kind)) return;
     count[it.kind]++;
     if (feedListHas(haOn, it.id)) { haPut(it, now); seen.push_back(it.id); }
@@ -4781,7 +4772,7 @@ void handleHome() {
   if (noteMode) h += F("<form method=post action=/mode class=acts><input type=hidden name=m value=dmd><button>Remove message now</button></form>");   // a command, so a button
   bool can = spotAvailable();          // only when Mintyserver or Home Assistant sends what is playing
   if (playMode) {                      // the drop-down is there only while the panel shows Spotify; a choice counts at once
-    h += F("<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop showing Spotify</button></form>"
+    h += F("<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop Spotify now playing</button></form>"
            "<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label><select name=how id=how onchange='this.form.submit()'>");
     for (int i = 0; i < 5; i++) h += "<option value=" + String(i) + (i == playFor ? " selected>" : ">") + PLAY_NAMES[i] + "</option>";
     h += F("</select></form></div>");
