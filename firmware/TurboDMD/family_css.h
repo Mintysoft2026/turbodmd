@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: dcd4d3f459a044e1ab3c7abdb95c50729d9f090626d43f9e3ee9dbd9307b82ad
+// SHA-256 of family.css: e8ea6df81db95873b31755d683a36f3ed1484ea9bad5a6f80aef7061016d6fa0
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -156,4 +156,19 @@ const char FAMILY_CSS[] PROGMEM =
   ".hplay label{margin:0;font-size:13px;color:var(--dim)}.hplay form{margin:0}\n"
   ".uok{color:var(--ok);font-size:15px;margin-top:-8px}\n"
   ".rcard{padding:8px 14px;margin:6px 0}.rcard .dim{font-size:14px}.rcard button,.rcard .btn{display:block;width:100%;margin:6px 0 0;min-height:42px;padding:8px;border-radius:12px;font-weight:700;font-size:17px;text-align:center}\n"
-  ".rcard .steps{font-size:14px;margin:4px 0}.rcard .steps li{margin:1px 0;line-height:1.3}\n";
+  ".rcard .steps{font-size:14px;margin:4px 0}.rcard .steps li{margin:1px 0;line-height:1.3}\n"
+  ".srow.grey{opacity:.6}\n"
+  ".actbar .lineb,.lineb{display:flex;align-items:center;justify-content:center;width:100%;height:52px;margin:0;border-radius:12px;background:var(--alt);color:var(--text);text-decoration:none;font-weight:700;font-size:17px}\n"
+  "form>.lineb{margin-top:14px}.actbar form>.lineb{margin:0}\n"
+  ".gauge.up{bottom:144px}\n"
+  "button.binb{width:44px;min-height:44px;margin:0;padding:0;border:0}\n"
+  ".srow:has(.binb){gap:8px}\n"
+  ".find{display:flex;gap:8px;margin:0 0 6px}.find input[type=search]{flex:1;min-width:0;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:44px}.find button{margin:0}\n"
+  ".f label.tk{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:15px}\n"
+  ".drop{display:flex;flex-direction:column;align-items:center;padding:34px 12px;border-style:dashed;cursor:pointer}\n"
+  "details.under{display:block;margin:0 0 8px}\n"
+  ".upmsg div{margin:6px 0;overflow-wrap:anywhere}\n"
+  ".ucheck{color:#fff;font-style:italic;font-size:15px;margin-top:-8px}\n"
+  ".f label[hidden]{display:none}\n"
+  "input[type=password]::placeholder{color:var(--text);opacity:1}\n"
+  ".one main:not(:has(.actbar,.savebar,.gauge)){padding-bottom:78px}\n";
