@@ -3391,7 +3391,7 @@ void serviceUpdateCheck() {   // every hour: note a waiting update, install it o
 // ---------------- rollback ----------------
 // The ESP32 keeps the previous version in its other app slot. A version installed over the air
 // starts "on trial": if it crashes or restarts before it is confirmed, the ESP32 goes back by itself.
-extern "C" bool verifyRollbackLater() { return true; }   // tells the core we confirm new versions ourselves
+// (verifyRollbackLater, which tells the core we confirm new versions ourselves, is the last line of the file)
 void setSkipVer(const String& v) { skipVer = v; prefs.begin("runboard", false); prefs.putString("skipVer", v); prefs.end(); }
 void checkOtaState() {
   const esp_partition_t* run = esp_ota_get_running_partition();
@@ -5649,3 +5649,5 @@ void loop() {
   static unsigned long lastWifi = 0;
   if (!WiFi.isConnected() && millis() - lastWifi > 30000) { lastWifi = millis(); WiFi.reconnect(); }
 }
+// Keep this last: the Arduino builder takes every function after such a line for a C function.
+extern "C" bool verifyRollbackLater() { return true; }   // tells the core we confirm new versions ourselves
