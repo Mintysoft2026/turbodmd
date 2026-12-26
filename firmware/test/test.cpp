@@ -1124,13 +1124,13 @@ void v27tests(bool upgraded) {
     CHECK(feedShownCount() == 0 || !feedIsOn(*std::find_if(feedPieces.begin(), feedPieces.end(), [](const FeedPiece& p) { return p.id == "spotify.track"; })));
     // Home: a button, only now that a source sends it; the drop-down comes once Spotify shows (2.9.0)
     { std::string b = page("/");
-      CHECK(has(b, "<button>Show what's playing on Spotify now</button>") && has(b, "action=/playing") && !has(b, "Stop showing Spotify") && !has(b, "Until the music stops") && page("/api/playing") == "{\"on\":false,\"can\":true}"); }
+      CHECK(has(b, "<button>Show Spotify now playing</button>") && has(b, "action=/playing") && !has(b, "Stop showing Spotify") && !has(b, "Until the music stops") && page("/api/playing") == "{\"on\":false,\"can\":true}"); }
     server.page("POST", "/playing", {{"a","how"},{"how","2"}}); CHECK(playMode == 0);                    // a choice from an old page starts nothing
     playFor = 3; server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode == 1 && playFor == 0 && page("/api/playing") == "{\"on\":true,\"can\":true}");
     { std::string b = page("/"); CHECK(has(b, "<option value=0 selected>Until the music stops") && !has(b, "Show what's playing"));
       for (auto n : {"30 minutes", "1 hour", "2 hours", "Until I stop it"}) CHECK(has(b, n)); }
     server.page("POST", "/playing", {{"a","how"},{"how","2"}});
-    CHECK(server.lastCode == 303 && playMode == 2 && playFor == 2 && prefPutInt()["playFor"] == 2 && has(page("/"), "<button>Stop showing Spotify</button>") && has(page("/"), "preview.bmp"));
+    CHECK(server.lastCode == 303 && playMode == 2 && playFor == 2 && prefPutInt()["playFor"] == 2 && has(page("/"), "<button class=alt>Stop showing Spotify</button>") && has(page("/"), "preview.bmp"));
     tick(600);
     { int green = 0, lit = 0; for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { if (dma->R[y][x] || dma->G[y][x]) lit++; if (y >= 26 && y <= 28 && dma->G[y][x] == 255 && dma->R[y][x] == 0) green++; }
       CHECK(lit > 150 && green >= 3 * 15 && green < 3 * 40);                                             // the bar, about a fifth of the way along
@@ -1144,7 +1144,7 @@ void v27tests(bool upgraded) {
     noteText("HELLO"); CHECK(noteMode && playMode == 3); exitNote(); tick(600); CHECK(playMode == 3);    // a message interrupts, then it is back
     server.page("POST", "/playing", {{"a","stop"}}); CHECK(playMode == 0 && !has(page("/"), "Stop showing Spotify"));
     // Home Assistant can supply it when Mintyserver does not; Mintyserver comes first when both do
-    feedClear(); useHa = haLinked = true; haUrl = "http://10.0.0.9:8123"; haToken = "t"; CHECK(!spotAvailable()); music(1, 5, 'h'); CHECK(spotSrc() == 1 && has(page("/"), "Show what's playing"));
+    feedClear(); useHa = haLinked = true; haUrl = "http://10.0.0.9:8123"; haToken = "t"; CHECK(!spotAvailable()); music(1, 5, 'h'); CHECK(spotSrc() == 1 && has(page("/"), "Show Spotify now playing"));
     music(1, 5, 'm'); CHECK(spotSrc() == 0);
     featFeed = false; CHECK(spotSrc() == 1); useHa = haLinked = false; haUrl = haToken = ""; CHECK(!spotAvailable() && !has(page("/"), "Show what's playing"));
     showPlaying(4); CHECK(playMode == 0);
@@ -1556,7 +1556,7 @@ void v210tests(bool upgraded) {
     { g_asked.clear(); tick(300000); CHECK(g_asked.size() <= 6); }                                  // one try a minute
     g_web = keep; tick(61000); CHECK(haConnected && haError == "");
     g_web[ha + "/api/states/media_player.spotify_paul"] = {200, haState("media_player.spotify_paul", "playing", "\"media_title\":\"Blue Monday\",\"media_artist\":\"New Order\",\"media_duration\":449,\"media_position\":83,\"media_position_updated_at\":\"2026-12-26T06:00:00+00:00\"")};
-    tick(11000); CHECK(spotSrc() == 1 && spot[1].track == "BLUE MONDAY" && spot[1].len == 449 && spot[1].pos == 83 && spot[1].pts == isoTime("2026-12-26T06:00:00Z") && has(page("/"), "Show what's playing on Spotify now"));
+    tick(11000); CHECK(spotSrc() == 1 && spot[1].track == "BLUE MONDAY" && spot[1].len == 449 && spot[1].pos == 83 && spot[1].pts == isoTime("2026-12-26T06:00:00Z") && has(page("/"), "Show Spotify now playing"));
     // the daily check-in says it is in use
     // another address that does not answer changes nothing
     server.page("POST", "/feeds/connection", {{"src","h"},{"haUrl","10.9.9.9"},{"haToken","*****"}}); CHECK(has(server.lastBody, "reach Home Assistant") && haUrl == ha.c_str() && haToken == "TOKEN-1");

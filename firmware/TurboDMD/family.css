@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 10.
+/* TurboDMD Family web style, version 11.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -148,7 +148,8 @@ button.wide{display:block;width:100%;min-height:48px;margin:0;border-radius:12px
 .oadd[hidden]{display:none}.oagain{color:var(--dim);text-align:center;font-size:13px;margin:0 0 4px}
 .f .otr{display:flex;align-items:center;gap:10px;margin:0}.f .otr select{flex:1;min-width:0;min-height:36px;padding-top:4px;padding-bottom:4px}.pform .two{margin-bottom:0}.pform label{margin:2px 12px 2px 0;white-space:nowrap}.pform input,.pform select{min-height:34px;padding-top:4px;padding-bottom:4px}
 .ptick{flex:1;min-width:0;align-self:center;font-size:14px}.pform .ptick label{margin:4px 0}
-.hplay{display:flex;flex-direction:column;gap:8px;margin:8px 0}.hplay select,.hplay button{width:100%;margin:0}
+.hplay{display:flex;flex-direction:column;gap:8px;width:244px;max-width:100%;margin:36px auto 8px}.banner~.hplay,.acts~.hplay{margin-top:14px}.hplay select,.hplay button{width:100%;margin:0}
+.hplay button{padding:10px 8px;background:#1ed760;color:#111;font-weight:700}.hplay button.alt{background:var(--alt);color:var(--text)}
 /* --- version 7: Diagnostics and Wi-Fi settings as short pages. --- */
 .signout{margin-top:14px}
 .rpage{display:flex;flex-direction:column;gap:8px;height:calc(100vh - 285px);height:calc(100dvh - 285px);min-height:220px}
