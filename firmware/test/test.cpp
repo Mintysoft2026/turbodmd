@@ -116,8 +116,8 @@ void v12tests() {
   { int r0 = ESP.restarts; g_pin0 = LOW; tick(5200); g_pin0 = HIGH; CHECK(ESP.restarts > r0 && wifiSsid == ""); }
   // features page renders and saves
   server.args = {}; server.routes["GET /feeds"](); CHECK(server.lastBody.find("Home Assistant") != std::string::npos);
-  server.args = {{"f","4"},{"cdName","Birthday"},{"cdDate","2099-01-01"}}; server.routes["POST /feeds/set"]();
-  featWeather = featNews = featFootball = featStocks = false;
+  server.args = {{"f","3"},{"cdName","Birthday"},{"cdDate","2099-01-01"}}; server.routes["POST /feeds/set"]();
+  featWeather = featNews = featFootball = false;
   CHECK(!featTimer && cdName == "BIRTHDAY");
   server.args = {}; server.routes["GET /updates"](); CHECK(server.lastBody.find("version <b>" FW_VERSION "</b>") != std::string::npos);
   server.args = {}; server.routes["GET /wifi/network"](); CHECK(server.lastBody.find("BOOT") != std::string::npos);
@@ -247,7 +247,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.10.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.10.1" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -276,7 +276,7 @@ void familytests() {
   if (clkPhase) d["clkphase"] = "1";
   restartPending = false;
   server.page("POST", "/display", d); CHECK(!restartPending);
-  server.page("POST", "/feeds/set", {{"f","3"},{"fbKey",""}}); server.page("POST", "/feeds/set", {{"f","3"},{"fbKey","*****"}});
+  server.page("POST", "/feeds/set", {{"f","2"},{"fbKey",""}}); server.page("POST", "/feeds/set", {{"f","2"},{"fbKey","*****"}});
   featFeed = true; mqHost = "broker"; server.page("POST", "/feeds/connection", {{"src","m"},{"mqPass__clear","1"}}); featFeed = false; haToken = "";
   CHECK(fbKey == "FOOTBALL-SECRET" && mqPass == "" && !featTimer);
   // --- brightness is a percentage for people, 0-255 for the panel driver; there and back is exact ---
@@ -375,7 +375,7 @@ void familytests() {
     auto piece = [](const std::string& extra) { return std::string("{\"label\":\"LEXUS BATTERY\",\"short\":\"LEX\",\"text\":\"67%\",\"value\":67,\"unit\":\"%\",\"level\":\"ok\",\"order\":10") + extra + "}"; };
     long now = (long)time(nullptr);
     server.authOk = true; exitNote(); endInfo(); testActive = false;
-    featWeather = featNews = featFootball = featStocks = featCountdown = false;
+    featWeather = featNews = featFootball = featCountdown = false;
     CHECK(feedPrefix == "mintyserver/feed/turbodmd" && !featFeed);                    // off until the owner turns it on
     mqHost = "broker"; mqtt.disconnect(); mqtt.subs.clear(); mqttRetryAt = 0; tick(100);
     CHECK(!mqtt.connected() && mqtt.subs.empty());                                   // no Mintyserver feed: no broker
@@ -468,27 +468,27 @@ void familytests() {
     featFeed = false; saveFeatures(); tick(100); feedIgnored = 0; redGain = 100; greenGain = 0; }
   // --- 2.2.0: the Feeds pages ---
   { server.authOk = true; exitNote(); endInfo(); testActive = false;
-    featWeather = featNews = featFootball = featStocks = featCountdown = featFeed = useHa = false;
+    featWeather = featNews = featFootball = featCountdown = featFeed = useHa = false;
     feedGroupsOff = "\n"; feedItemsOff = "\n"; fbKey = ""; cdDate = ""; wxLat = "51.5"; wxLon = "-0.1"; saveFeatures();
     // the menu: built-in feeds, the schedule and Home Assistant; nothing about Mintyserver; the words "live info" nowhere
     server.page("GET", "/feeds"); { const std::string& b = server.lastBody;
-      CHECK(has(b, "<body class=one>") && has(b, "Built-in feeds") && has(b, "0 of 5 switched on") && !has(b, "Feed display schedule") && has(b, "Switched off") && has(b, "Home Assistant feeds") && !has(b, "ive info")); }
+      CHECK(has(b, "<body class=one>") && has(b, "Built-in feeds") && has(b, "0 of 4 switched on") && !has(b, "Feed display schedule") && has(b, "Switched off") && has(b, "Home Assistant feeds") && !has(b, "ive info")); }
     server.page("GET", "/features"); CHECK(server.lastCode == 303 && server.sent["Location"] == "/feeds");
     server.page("GET", "/"); CHECK(!has(server.lastBody, "ive info") && !has(server.lastBody, "Timer") && has(server.lastBody, "Display order") && !has(server.lastBody, "Show the feeds now"));
     // built-in feeds: red OFF when ready, grey OFF that cannot be pressed until set up, green ON when on. One size for all three.
     server.page("GET", "/feeds/builtin"); { const std::string& b = server.lastBody;
-      CHECK(has(b, "class='oo off'>OFF") && has(b, "class='oo na' disabled>OFF") && has(b, "Needs a date") && has(b, "/feeds/set?f=0") && has(b, "Stock market") && has(b, "Football") && !has(b, "UK trains") && b.find("class='oo on'") == b.rfind("class='oo on'")); }
+      CHECK(has(b, "class='oo off'>OFF") && has(b, "class='oo na' disabled>OFF") && has(b, "Needs a date") && has(b, "/feeds/set?f=0") && !has(b, "Stock market") && has(b, "Football") && !has(b, "UK trains") && b.find("class='oo on'") == b.rfind("class='oo on'")); }
     server.page("POST", "/feeds/toggle", {{"k","b:0"},{"back","/feeds/builtin"}}); CHECK(featWeather && server.sent["Location"] == "/feeds/builtin");
     server.page("GET", "/feeds/builtin"); CHECK(has(server.lastBody, "class='oo on'>ON"));
     server.page("POST", "/feeds/toggle", {{"k","b:0"},{"back","/feeds/builtin"}}); CHECK(!featWeather);
     server.page("GET", "/feeds/builtin"); CHECK(has(server.lastBody, "Needs a football-data.org key") && has(server.lastBody, "class='oo na' disabled"));
-    server.page("POST", "/feeds/toggle", {{"k","b:3"},{"back","/feeds/builtin"}}); CHECK(!featFootball);                    // whatever is posted
-    server.page("GET", "/feeds/set", {{"f","3"}}); CHECK(has(server.lastBody, "class=actbar") && has(server.lastBody, "&lsaquo; Built-in feeds") && has(server.lastBody, "name=fbKey"));
-    server.page("POST", "/feeds/set", {{"f","3"},{"fbKey","KEY-ABC"},{"fbTeams","ars"}}); CHECK(fbKey == "KEY-ABC" && server.sent["Location"] == "/feeds/builtin");
+    server.page("POST", "/feeds/toggle", {{"k","b:2"},{"back","/feeds/builtin"}}); CHECK(!featFootball);                    // whatever is posted
+    server.page("GET", "/feeds/set", {{"f","2"}}); CHECK(has(server.lastBody, "class=actbar") && has(server.lastBody, "&lsaquo; Built-in feeds") && has(server.lastBody, "name=fbKey"));
+    server.page("POST", "/feeds/set", {{"f","2"},{"fbKey","KEY-ABC"}}); CHECK(fbKey == "KEY-ABC" && server.sent["Location"] == "/feeds/builtin");
     server.page("GET", "/feeds/builtin"); CHECK(has(server.lastBody, "class='oo off'>OFF") && !has(server.lastBody, "KEY-ABC"));
-    server.page("GET", "/feeds/set", {{"f","3"}}); CHECK(!has(server.lastBody, "KEY-ABC") && has(server.lastBody, "fbKey__clear") && has(server.lastBody, "*****"));
-    server.page("POST", "/feeds/toggle", {{"k","b:3"},{"back","/feeds/builtin"}}); CHECK(featFootball);
-    server.page("POST", "/feeds/set", {{"f","3"},{"fbKey__clear","1"}}); CHECK(!featFootball && fbKey == "");                     // key removed: grey OFF again
+    server.page("GET", "/feeds/set", {{"f","2"}}); CHECK(!has(server.lastBody, "KEY-ABC") && has(server.lastBody, "fbKey__clear") && has(server.lastBody, "*****"));
+    server.page("POST", "/feeds/toggle", {{"k","b:2"},{"back","/feeds/builtin"}}); CHECK(featFootball);
+    server.page("POST", "/feeds/set", {{"f","2"},{"fbKey__clear","1"}}); CHECK(!featFootball && fbKey == "");                     // key removed: grey OFF again
     server.page("POST", "/feeds/toggle", {{"k","x"},{"back","//evil.example/"}}); CHECK(server.sent["Location"] == "/feeds");      // never sends the browser elsewhere
     server.page("POST", "/feeds/toggle", {{"k","x"},{"back","https://evil.example/"}}); CHECK(server.sent["Location"] == "/feeds");
     // schedule
@@ -523,13 +523,13 @@ void familytests() {
     tick(20100); CHECK(infoPage < 0);
     ordParse("c45"); orderChanged();
     // request limits: a shortest gap and a daily allowance for each source, whatever the settings say
-    { for (int i = 0; i < 4; i++) { askedYet[i] = false; askCount[i] = 0; askDay[i] = -1; }
+    { for (int i = 0; i < 3; i++) { askedYet[i] = false; askCount[i] = 0; askDay[i] = -1; }
       CHECK(mayAsk(0)); countAsk(0); CHECK(!mayAsk(0));
       for (int n = 0; n < 50; n++) { refetchAllSoon(); tick(1000); CHECK(!mayAsk(0) || n * 1000UL + 1000 >= ASK_GAP_S[0] * 1000UL); }
       tick((ASK_GAP_S[0] + 1) * 1000UL); CHECK(mayAsk(0));
-      askCount[3] = ASK_DAY_MAX[3]; askDay[3] = askToday(); askedYet[3] = false; CHECK(!mayAsk(3));          // today's allowance is used
-      askDay[3] = askToday() - 1; CHECK(mayAsk(3) && askCount[3] == 0);                                        // a new day
-      for (int i = 0; i < 4; i++) { askedYet[i] = false; askCount[i] = 0; } }
+      askCount[2] = ASK_DAY_MAX[2]; askDay[2] = askToday(); askedYet[2] = false; CHECK(!mayAsk(2));          // today's allowance is used
+      askDay[2] = askToday() - 1; CHECK(mayAsk(2) && askCount[2] == 0);                                        // a new day
+      for (int i = 0; i < 3; i++) { askedYet[i] = false; askCount[i] = 0; } }
     // a board that used the broker before 2.2.0, without the Mintyserver feed, is a Home Assistant board
     { loadFeatures(); CHECK(!useHa && !featTimer && feedGroupsOff == "\n"); }       // a new board: no Home Assistant, no Timers
     feedClear(); featFeed = featCountdown = false; useHa = false; cdDate = "2026-12-25"; mqHost = ""; saveFeatures(); endInfo(); tick(100); }
@@ -1065,7 +1065,7 @@ void v27tests(bool upgraded) {
 
   // ---- what the panel does: the steps in turn, a feeds step sharing its time, steps with nothing passed over ----
   { bool wasWx = featWeather, wasFeed = featFeed, wasCd = featCountdown; String wasDate = cdDate; int wasAnim = animEveryMin;
-    featWeather = true; wx.ok = true; featCountdown = true; cdDate = "2099-01-01"; featNews = featFootball = featStocks = false;
+    featWeather = true; wx.ok = true; featCountdown = true; cdDate = "2099-01-01"; featNews = featFootball = false;
     bool card = sdOk && enabledAnims.size(); animEveryMin = 0; tick(100);
     ordParse("c20,a30,b30,m45"); orderChanged(); tick(100);
     CHECK(ordNow == 'c' && infoPage < 0 && showingText() == "clock");
@@ -1124,13 +1124,13 @@ void v27tests(bool upgraded) {
     CHECK(feedShownCount() == 0 || !feedIsOn(*std::find_if(feedPieces.begin(), feedPieces.end(), [](const FeedPiece& p) { return p.id == "spotify.track"; })));
     // Home: a button, only now that a source sends it; the drop-down comes once Spotify shows (2.9.0)
     { std::string b = page("/");
-      CHECK(has(b, "<button>Show what's playing on Spotify now</button>") && has(b, "action=/playing") && !has(b, "Stop showing Spotify") && !has(b, "Until the music stops") && page("/api/playing") == "{\"on\":false,\"can\":true}"); }
+      CHECK(has(b, "<button>Show Spotify now playing</button>") && has(b, "action=/playing") && !has(b, "Stop Spotify now playing") && !has(b, "Until the music stops") && page("/api/playing") == "{\"on\":false,\"can\":true,\"fb\":\"\"}"); }
     server.page("POST", "/playing", {{"a","how"},{"how","2"}}); CHECK(playMode == 0);                    // a choice from an old page starts nothing
-    playFor = 3; server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode == 1 && playFor == 0 && page("/api/playing") == "{\"on\":true,\"can\":true}");
+    playFor = 3; server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode == 1 && playFor == 0 && page("/api/playing") == "{\"on\":true,\"can\":true,\"fb\":\"\"}");
     { std::string b = page("/"); CHECK(has(b, "<option value=0 selected>Until the music stops") && !has(b, "Show what's playing"));
       for (auto n : {"30 minutes", "1 hour", "2 hours", "Until I stop it"}) CHECK(has(b, n)); }
     server.page("POST", "/playing", {{"a","how"},{"how","2"}});
-    CHECK(server.lastCode == 303 && playMode == 2 && playFor == 2 && prefPutInt()["playFor"] == 2 && has(page("/"), "<button>Stop showing Spotify</button>") && has(page("/"), "preview.bmp"));
+    CHECK(server.lastCode == 303 && playMode == 2 && playFor == 2 && prefPutInt()["playFor"] == 2 && has(page("/"), "<button class=alt>Stop Spotify now playing</button>") && has(page("/"), "preview.bmp"));
     tick(600);
     { int green = 0, lit = 0; for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { if (dma->R[y][x] || dma->G[y][x]) lit++; if (y >= 26 && y <= 28 && dma->G[y][x] == 255 && dma->R[y][x] == 0) green++; }
       CHECK(lit > 150 && green >= 3 * 15 && green < 3 * 40);                                             // the bar, about a fifth of the way along
@@ -1142,9 +1142,9 @@ void v27tests(bool upgraded) {
     tick(61000); CHECK(playMode == 0);                                                                   // two minutes of nothing does
     music(1, 10); showPlaying(4); music(0, 10); tick(600000); CHECK(playMode == 3);                      // until I stop it
     noteText("HELLO"); CHECK(noteMode && playMode == 3); exitNote(); tick(600); CHECK(playMode == 3);    // a message interrupts, then it is back
-    server.page("POST", "/playing", {{"a","stop"}}); CHECK(playMode == 0 && !has(page("/"), "Stop showing Spotify"));
+    server.page("POST", "/playing", {{"a","stop"}}); CHECK(playMode == 0 && !has(page("/"), "Stop Spotify now playing"));
     // Home Assistant can supply it when Mintyserver does not; Mintyserver comes first when both do
-    feedClear(); useHa = haLinked = true; haUrl = "http://10.0.0.9:8123"; haToken = "t"; CHECK(!spotAvailable()); music(1, 5, 'h'); CHECK(spotSrc() == 1 && has(page("/"), "Show what's playing"));
+    feedClear(); useHa = haLinked = true; haUrl = "http://10.0.0.9:8123"; haToken = "t"; CHECK(!spotAvailable()); music(1, 5, 'h'); spotH = false; CHECK(!spotAvailable()); spotH = true; CHECK(spotSrc() == 1 && has(page("/"), "Show Spotify now playing"));
     music(1, 5, 'm'); CHECK(spotSrc() == 0);
     featFeed = false; CHECK(spotSrc() == 1); useHa = haLinked = false; haUrl = haToken = ""; CHECK(!spotAvailable() && !has(page("/"), "Show what's playing"));
     showPlaying(4); CHECK(playMode == 0);
@@ -1401,21 +1401,16 @@ void v291tests(bool upgraded) {
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }
 
-// ---------------- 2.10.0: stock market, live football, Home Assistant read directly, the mini clock page and
+// ---------------- 2.10.0: live football, Home Assistant read directly, the mini clock page and
 // the update page that checks by itself. On a new board and on one with what 2.9.1 stored ----------------
 std::string haState(const std::string& id, const std::string& state, const std::string& attrs) {
   return "{\"entity_id\":\"" + id + "\",\"state\":\"" + state + "\",\"attributes\":{\"junk\":[1,{\"a\":\"]}\"}]" + (attrs.size() ? "," + attrs : "") + "},\"last_changed\":\"2026-12-26T06:00:00+00:00\",\"context\":{\"id\":\"01\",\"parent_id\":null}}";
-}
-std::string quoteJson(double price, double prev, uint32_t opens, uint32_t closes) {
-  return "{\"chart\":{\"result\":[{\"meta\":{\"currency\":\"GBP\",\"regularMarketPrice\":" + std::to_string(price) + ",\"chartPreviousClose\":" + std::to_string(prev) + ",\"currentTradingPeriod\":{\"pre\":{\"start\":1},\"regular\":{\"start\":" +
-         std::to_string(opens) + ",\"end\":" + std::to_string(closes) + "}}},\"timestamp\":[1,2],\"indicators\":{}}],\"error\":null}}";
 }
 std::string matchJson(int id, const char* when, const char* status, const char* h, const char* a, int hs, int as, const char* more = "") {
   std::string sc = hs < 0 ? "{\"home\":null,\"away\":null}" : "{\"home\":" + std::to_string(hs) + ",\"away\":" + std::to_string(as) + "}";
   return "{\"area\":{\"id\":2072},\"competition\":{\"code\":\"PL\"},\"id\":" + std::to_string(id) + ",\"utcDate\":\"" + when + "\",\"status\":\"" + status + "\",\"homeTeam\":{\"id\":57,\"name\":\"Home\",\"tla\":\"" + h +
          "\"},\"awayTeam\":{\"id\":64,\"name\":\"Away\",\"tla\":\"" + a + "\"},\"score\":{\"winner\":null,\"fullTime\":" + sc + ",\"halfTime\":" + sc + "}" + more + "}";
 }
-std::string linesText(const std::vector<ListLine>& l) { std::string o; for (auto& x : l) o += x.left.s + "|" + x.right.s + ";"; return o; }
 void v210tests(bool upgraded) {
   std::cout << (upgraded ? "2.10.0 on a board upgraded from 2.9.1\n" : "2.10.0 on a new board\n");
   int before = fails;
@@ -1429,103 +1424,63 @@ void v210tests(bool upgraded) {
   }
   loadSettings(); loadFeatures(); loadWaiting();
   server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; darkOn = false; applyBrightness(true); restartPending = false; WiFi.connected = true;
-  exitNote(); endInfo(); testActive = false; stopAnimation(); stopPlaying(); feedClear(); quotes.clear(); matches.clear(); goals.clear(); haForget(); orderChanged();
+  exitNote(); endInfo(); testActive = false; stopAnimation(); stopPlaying(); feedClear(); matches.clear(); goals.clear(); haForget(); orderChanged();
   auto page = [&](const std::string& p) { server.page("GET", p.c_str()); return server.lastBody; };
   auto press = [&](const char* k, const char* back) { server.page("POST", "/feeds/toggle", {{"k",k},{"back",back}}); return server.sent["Location"]; };
 
   // ---- what an upgrade keeps, and what goes ----
-  CHECK(builtinOn && fbGoals && stIndices == "^FTSE,^FTMC,^IXIC,^DJI" && !featStocks && !haLinked && haOn == "\n");
+  CHECK(builtinOn && !fbOn && !haLinked && haOn == "\n");
   if (upgraded) {
     CHECK(ordText() == "c60,b30,m45,h20" && brightnessPct() == 70 && adminPass == "pauls-own-pass" && wxPlace == "LEEDS" && hostName == "gamesroom" && wifiSsid == "HomeNet" && wifiPass == "wifi-pass" && clockLarge);
     CHECK(featWeather && featFootball && featFeed && useHa && mqHost == "192.168.1.103" && mqPort == 1884 && mqUser == "board" && mqPass == "BROKER-PW" && cdName == "HOLIDAY" && cdDate == "2027-07-01");
-    CHECK(fbKey == "FB-KEY" && fbTeams == "ARS" && fbOnly && fbComps == "");                      // the team it followed, in any competition
+    CHECK(fbKey == "FB-KEY" && footReady() && !footOn() && !prefPut().count("fbTeams"));             // the key stays; the button starts at Show
     CHECK(feedItemsOff == "\nm:lexus.odometer\n" && feedGroupsOff == "\nm:fiat\n" && feedSeen == "\nm:lexus.battery\nm:lexus.odometer\n");
     for (auto k : {"fTrain", "trKey", "trFrom", "fbTeam", "icol", "fMqtt"}) CHECK(prefRemoved().count(k));
-    CHECK(prefPut()["fbTeams"] == "ARS" && prefPutInt().count("bltOn"));
-  } else CHECK(!featWeather && !featFootball && !featFeed && !useHa && mqHost == "" && fbComps == "PL" && fbTeams == "" && !fbOnly && alwaysClock && !clockLarge);
-  { auto n0 = n; auto t0 = t; n["bltOn"] = 1; t["fbTeams"] = "LIV"; t["fbComps"] = "CL"; prefRemoved().clear(); loadFeatures(); CHECK(fbTeams == "LIV" && fbComps == "CL" && prefRemoved().empty()); n = n0; t = t0; loadFeatures(); }     // once only
+    CHECK(prefPutInt().count("bltOn"));
+  } else CHECK(!featWeather && !featFootball && !featFeed && !useHa && mqHost == "" && alwaysClock && !clockLarge);
+  { auto n0 = n; auto t0 = t; n["bltOn"] = 1; n["fbOn"] = 1; prefRemoved().clear(); loadFeatures(); CHECK(fbOn && prefRemoved().empty()); n = n0; t = t0; loadFeatures(); }     // once only
   { int a0 = animEveryMin; (void)a0; featWeather = false; wx.ok = false; featFootball = false; featFeed = false; tick(50); }
 
   // ---- helpers ----
   CHECK(isoTime("1970-01-01T00:00:00Z") == 0 && isoTime("2026-12-26T15:00:00Z") == 1798297200u && isoTime("2026-12-26T15:00:00+01:00") == 1798293600u && isoTime("2026-12-26T15:00:00.123456+00:00") == 1798297200u && isoTime("rubbish") == 0 && isoTime(nullptr) == 0);
-  CHECK(joinList(listOf(" ars, LIV;ars mci", 10), "/") == "ARS/LIV/MCI" && listOf("a,b,c", 2).size() == 2 && joinList(listOf("VOD.L,brk-b<x>", 5, ".-"), ",") == "VOD.L,BRK-BX");
 
-  // ---- stock market ----
-  { const uint32_t open = 1798185600, shut = open + 30600, noon = open + 14400;      // Friday 25 Dec 2026 08:00 to 16:30
-    auto url = [](const char* c) { return std::string("https://query1.finance.yahoo.com/v8/finance/chart/") + c + "?range=1d&interval=1d"; };
-    stIndices = "^FTSE,^DJI"; stShares = "VOD.L"; CHECK(stockCodes().size() == 3 && stockShort("^DJI") == "DOW" && stockShort("VOD.L") == "VOD");
-    g_web[url("%5EFTSE")] = {200, quoteJson(9875.44, 9800, open, shut)}; g_web[url("%5EDJI")] = {200, quoteJson(48123.7, 48500, open + 21600, shut + 21600)}; g_web[url("VOD.L")] = {200, quoteJson(98.76, 98.76, open, shut)};
-    auto round = [&](uint32_t now) { stockStart(); int k = 0; while (stAt >= 0 && k++ < 9) stockAsk(now); return k; };
-    CHECK(round(noon) == 3 && errStock.startsWith("ok") && g_lastHeaders.count("Accept"));
-    CHECK(linesText(stockLines(noon)) == "FTSE|9875 +0.8%;DOW|48124 -0.8%;VOD|98.76 +0.0%;");
-    CHECK(stockLines(noon)[0].rc == 3 && stockLines(noon)[1].rc == 5 && stockLines(noon)[2].rc == 2);
-    CHECK(stNext == noon + 900);                                                                    // every quarter of an hour while a market is open
-    CHECK(stockNextAsk(shut + 21600 + 1300) == open + 3 * 86400 + 60);                              // Friday night: not again until Monday morning
-    CHECK(stockNextAsk(open - 3600) == open + 60);
-    // one is refused: the others stay fresh, that one dims after half an hour and goes after a day
-    g_web[url("%5EDJI")] = {500, ""}; round(noon + 900); CHECK(errStock.startsWith("ok") && stockLines(noon + 900)[1].rc == 5);
-    CHECK(stockLines(noon + 900 + 1900)[1].rc == (5 | 8) && stockLines(noon + 900 + 1900)[0].rc == 3 && linesText(stockLines(noon + 900 + 86500)) == "FTSE|9875 +0.8%;VOD|98.76 +0.0%;");
-    // not found
-    g_web[url("VOD.L")] = {404, "{}"}; featStocks = true; round(noon + 1800); { bool bad; CHECK(biStatus(BI_STOCKS, bad) == "VOD.L not found" && bad); }
-    // asked to wait: the round stops at once, and nothing is asked for half an hour
-    g_web[url("%5EFTSE")] = {429, ""}; g_asked.clear(); round(noon + 2700); CHECK(g_asked.size() == 1 && stNext == noon + 2700 + 1800 && has(errStock.s, "asked to wait"));
-    // everything fails, for good: "Not available", and nothing on the panel once a day has passed
-    g_web[url("%5EFTSE")] = {200, "<html>changed</html>"}; round(noon + 4500); CHECK(errStock == "HTTP 404" || errStock == "unexpected reply" || errStock == "HTTP 500");
-    { bool bad; CHECK(biStatus(BI_STOCKS, bad) == "VOD.L not found" || bad); }
-    for (int i = 0; i < 4; i++) round(noon + 5400 + i * 900); CHECK(stNext >= noon + 8100 + 6 * 3600);
-    CHECK(stockLines(noon + 5 * 86400).empty());
-    for (auto& q : quotes) { q.bad = 1000; q.missing = false; } { bool bad; CHECK(!stockAny() && biStatus(BI_STOCKS, bad) == "Not available" && bad && !infoAvailable(IP_STOCKS)); }
-    { std::string b = page("/feeds/builtin"); CHECK(has(b, "<span class='st-bad'>Not available</span>")); }
-    // drawn: name on the left, figure on the right in green or red
-    quotes.clear(); for (auto x : {std::make_pair("^FTSE", 1.2), {"^IXIC", -0.4}}) { Quote q; q.code = x.first; q.level = 23456; q.pct = x.second; q.have = q.hasPct = true; quotes.push_back(q); }
-    alwaysClock = false; infoPage = IP_STOCKS; infoStart = infoBegan = millis(); infoPageMs = 10000; drawInfo();
-    { int gr = 0, rd = 0; for (int y = 0; y < 32; y++) for (int x = 64; x < 128; x++) { if (dma->G[y][x] == 255 && !dma->R[y][x]) gr++; if (dma->R[y][x] == 255 && !dma->G[y][x]) rd++; } CHECK(gr > 40 && rd > 40); }
-    alwaysClock = true; clockLarge = true; drawInfo(); CHECK(litPixels() > 150); clockLarge = false; drawInfo(); endInfo();
-    // the page: four drop-downs without repeats, up to two shares
-    server.page("POST", "/feeds/set", {{"f","2"},{"ix0","^DJI"},{"ix1","^DJI"},{"ix2",""},{"ix3","^FTSE"},{"stShr","vod.l, aapl, tsla"}}); CHECK(stIndices == "^DJI,^FTSE" && stShares == "VOD.L, AAPL" && featStocks && server.sent["Location"] == "/feeds/builtin");
-    CHECK(has(page("/feeds/set?f=2"), "<option value=\"^DJI\" selected>Dow Jones</option>") && has(server.lastBody, "value=\"VOD.L, AAPL\""));
-    server.page("POST", "/feeds/set", {{"f","2"},{"ix0","nonsense"}}); CHECK(stIndices == "" && !featStocks && has(page("/feeds/builtin"), "Nothing chosen"));
-    // the board asks by itself, one at a time, and keeps to its limits
-    stIndices = "^FTSE,^FTMC,^IXIC,^DJI"; stShares = ""; featStocks = true; quotes.clear(); stNext = 0; stAt = -1; for (int i = 0; i < 4; i++) { askedYet[i] = false; askCount[i] = 0; }
-    exitNote(); g_asked.clear(); tick(3000); CHECK(g_asked.size() == 4 && askCount[2] == 4); tick(60000); CHECK(g_asked.size() == 4);
-    featStocks = false; quotes.clear(); }
-
-  // ---- football ----
-  { const uint32_t noon = isoTime("2026-12-26T12:00:00Z");
-    String key0 = fbKey, teams0 = fbTeams, comps0 = fbComps; bool only0 = fbOnly;
-    fbKey = "FB-KEY"; fbTeams = "LIV"; fbComps = "PL,CL"; fbOnly = false; fbWide = ""; fbAt = 0; matches.clear();
-    auto url = [](const char* a, const char* b) { return std::string("https://api.football-data.org/v4/matches?dateFrom=") + a + "&dateTo=" + b + "&competitions=PL%2CCL"; };
+  // ---- football: what is asked, and when ----
+  { const uint32_t noon = isoTime("2026-12-26T12:00:00Z"); String key0 = fbKey; bool old = false;
+    fbKey = "FB-KEY"; fbWide = ""; fbAt = 0; matches.clear(); goals.clear(); fbOn = featFootball = true;
+    auto url = [](const char* a, const char* b) { return std::string("https://api.football-data.org/v4/matches?dateFrom=") + a + "&dateTo=" + b + "&competitions=PL"; };
     auto list = [](std::vector<std::string> v) { std::string o = "{\"filters\":{\"matches\":0},\"resultSet\":{\"count\":3},\"matches\":["; for (size_t i = 0; i < v.size(); i++) o += (i ? "," : "") + v[i]; return o + "]}"; };
+    auto panel = [&](uint32_t t) { std::string o; for (auto* m : footPanel(t, old)) o += std::string(m->h) + " " + std::to_string(m->hs) + "-" + std::to_string(m->as) + " " + m->a + " " + m->state + ";"; return o; };
     g_web[url("2026-12-26", "2027-01-01")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "TIMED", "MUN", "NEW", -1, 0), matchJson(2, "2026-12-26T15:00:00Z", "TIMED", "LIV", "ARS", -1, 0), matchJson(3, "2026-12-28T20:00:00Z", "SCHEDULED", "CHE", "TOT", -1, 0), matchJson(4, "2026-12-26T15:00:00Z", "POSTPONED", "EVE", "WHU", -1, 0)})};
-    CHECK(fetchFootball(noon) && matches.size() == 3 && g_lastHeaders["X-Auth-Token"] == "FB-KEY" && errFoot.startsWith("ok"));
-    CHECK(linesText(footLines(noon)) == "LIV V ARS|15:00;MUN V NEW|12:30;");                      // the followed team first
+    CHECK(fetchFootball(noon) && matches.size() == 3 && g_lastHeaders["X-Auth-Token"] == "FB-KEY" && errFoot.startsWith("ok") && panel(noon) == "");       // nothing is being played: the board carries on
     CHECK(footNextAsk(noon) == noon + 900);                                                         // a quarter of an hour before the first kick-off
     CHECK(footNextAsk(noon + 1000) == noon + 1860 && footNextAsk(noon + 2000) == noon + 2100);       // a minute after it, then every 100 seconds
     // the next look asks for today and tomorrow only, and keeps the days further on
     g_web[url("2026-12-26", "2026-12-27")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "IN_PLAY", "MUN", "NEW", 0, 0), matchJson(2, "2026-12-26T15:00:00Z", "TIMED", "LIV", "ARS", -1, 0)})};
-    CHECK(fetchFootball(noon + 2100) && matches.size() == 3 && linesText(footLines(noon + 2100)) == "MUN 0-0 NEW|;LIV V ARS|15:00;" && footLines(noon + 2100)[0].lc == 3);
-    // a goal and a red card: shown for half a minute each, above the Display order
+    CHECK(fetchFootball(noon + 2100) && matches.size() == 3 && panel(noon + 2100) == "MUN 0-0 NEW l;" && !old);
+    CHECK(panel(noon + 2100 + 601) == "MUN 0-0 NEW l;" && old && panel(noon + 2100 + 1801) == "");       // no news for ten minutes: dimmer; for thirty: gone
+    // a goal and a red card
     g_web[url("2026-12-26", "2026-12-27")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "IN_PLAY", "MUN", "NEW", 0, 1, ",\"bookings\":[{\"minute\":9,\"team\":{\"id\":57},\"card\":\"RED_CARD\"},{\"team\":{\"id\":57},\"card\":\"YELLOW\"}]"), matchJson(2, "2026-12-26T15:00:00Z", "TIMED", "LIV", "ARS", -1, 0)})};
     CHECK(fetchFootball(noon + 2200) && goals.size() == 2 && !goals[0].red && !goals[0].home && goals[1].red && goals[1].home);
-    exitNote(); testActive = false; tick(100); CHECK(goalOn && litPixels() > 100 && dma->G[8][64 - 10] + litPixels() > 0); tick(29000); CHECK(goalOn && goals.size() == 2); tick(2000); CHECK(goalOn && goals.size() == 1); tick(31000); CHECK(!goalOn && goals.empty());
-    // a message is never interrupted, and it ends a goal
-    goals.push_back({false, matches[0], true}); tick(100); CHECK(goalOn); noteText("HELLO"); tick(100); CHECK(noteMode && boardText() == "HELLO"); tick(1000); exitNote(); tick(100); CHECK(!goalOn && goals.empty());
-    // half time, full time, refused, wrong key, a changed service: the saved scores stay
-    g_web[url("2026-12-26", "2026-12-27")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "PAUSED", "MUN", "NEW", 1, 1), matchJson(2, "2026-12-26T15:00:00Z", "FINISHED", "LIV", "ARS", 3, 2)})};
-    fetchFootball(noon + 9000); CHECK(goals.empty() && linesText(footLines(noon + 9000)) == "MUN 1-1 NEW|HT;LIV 3-2 ARS|FT;");       // too long ago for its goals to be news
+    // one ruled out is no goal; behind a message or Spotify they are dropped
+    std::string one0 = list({matchJson(1, "2026-12-26T12:30:00Z", "IN_PLAY", "MUN", "NEW", 0, 0)}), one1 = list({matchJson(1, "2026-12-26T12:30:00Z", "IN_PLAY", "MUN", "NEW", 0, 1)});
+    goals.clear(); g_web[url("2026-12-26", "2026-12-27")] = {200, one0}; fetchFootball(noon + 2300); CHECK(goals.empty());
+    playMode = 1; g_web[url("2026-12-26", "2026-12-27")] = {200, one1}; fetchFootball(noon + 2400); CHECK(goals.empty()); playMode = 0;
+    // half time, then the final score: half an hour from the moment it was seen to end
+    g_web[url("2026-12-26", "2026-12-27")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "PAUSED", "MUN", "NEW", 1, 1), matchJson(2, "2026-12-26T15:00:00Z", "TIMED", "LIV", "ARS", -1, 0)})};
+    fetchFootball(noon + 5000); CHECK(goals.empty() && panel(noon + 5000) == "MUN 1-1 NEW h;");                  // too long ago for its goals to be news
+    g_web[url("2026-12-26", "2026-12-27")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "FINISHED", "MUN", "NEW", 2, 1), matchJson(2, "2026-12-26T15:00:00Z", "TIMED", "LIV", "ARS", -1, 0)})};
+    fetchFootball(noon + 8700); fetchFootball(noon + 9000); CHECK(panel(noon + 8700) == "MUN 2-1 NEW f;" && panel(noon + 8700 + 1799) == "MUN 2-1 NEW f;" && panel(noon + 8700 + 1800) == "");
     for (auto c : {std::make_pair(429, "asked to wait"), {403, "key refused"}, {200, "unexpected reply"}}) { g_web[url("2026-12-26", "2026-12-27")] = {c.first, "{}"}; CHECK(!fetchFootball(noon + 9100) && has(errFoot.s, c.second) && matches.size() == 3); }
-    // nothing today: the next matches; only the followed teams when that is ticked
-    CHECK(linesText(footLines(noon + 86400)) == "CHE V TOT|MON 20:00;");
-    fbOnly = true; fbWide = ""; CHECK(fetchFootball(noon) && matches.size() == 1 && String(matches[0].h) == "LIV");
-    // a Saturday with a match in every league: nine lines at most, and the memory stays small
-    fbOnly = false; fbWide = ""; { std::vector<std::string> v; for (int i = 0; i < 150; i++) v.push_back(matchJson(100 + i, "2026-12-26T15:00:00Z", "TIMED", i == 149 ? "LIV" : "AAA", "BBB", -1, 0)); g_web[url("2026-12-26", "2027-01-01")] = {200, list(v)}; }
-    CHECK(fetchFootball(noon) && matches.size() == 64 && footLines(noon).size() == 9 && footLines(noon)[0].left == "LIV V BBB");
-    // the settings page
+    // results that were final before the board looked are not brought up
+    matches.clear(); g_web[url("2026-12-26", "2026-12-27")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "FINISHED", "MUN", "NEW", 2, 1)})}; fetchFootball(noon + 9200); CHECK(matches.size() == 1 && panel(noon + 9200) == "");
+    // a long reply is cut, so the memory stays small
+    fbWide = ""; { std::vector<std::string> v; for (int i = 0; i < 150; i++) v.push_back(matchJson(100 + i, "2026-12-26T15:00:00Z", "TIMED", "AAA", "BBB", -1, 0)); g_web[url("2026-12-26", "2027-01-01")] = {200, list(v)}; }
+    CHECK(fetchFootball(noon) && matches.size() == 64);
+    // the settings page: the key and nothing else
     fbKey = ""; featFootball = false;
-    server.page("POST", "/feeds/set", {{"f","3"},{"fbKey","NEW-KEY"},{"fc0","PL"},{"fc1","CL"},{"fc2","PL"},{"fbTeams","ars liv"},{"fbGoals","1"}}); CHECK(fbKey == "NEW-KEY" && fbComps == "PL,CL" && fbTeams == "ARS, LIV" && !fbOnly && fbGoals);
-    CHECK(has(page("/feeds/set?f=3"), "placeholder='*****'") && has(server.lastBody, "name=fbKey__clear") && !has(server.lastBody, "NEW-KEY"));
-    server.page("POST", "/feeds/set", {{"f","3"},{"fc0",""},{"fc1","CL"}}); CHECK(fbComps == "" && !fbGoals && fbKey == "NEW-KEY");      // "All competitions"
-    fbKey = key0; fbTeams = teams0; fbComps = comps0; fbOnly = only0; fbGoals = true; matches.clear(); fbAt = 0; footAnyAt = 0; }
+    server.page("POST", "/feeds/set", {{"f","2"},{"fbKey","NEW-KEY"}}); CHECK(fbKey == "NEW-KEY");
+    CHECK(has(page("/feeds/set?f=2"), "placeholder='*****'") && has(server.lastBody, "name=fbKey__clear") && !has(server.lastBody, "NEW-KEY") && !has(server.lastBody, "<select") && !has(server.lastBody, "Teams to follow"));
+    fbKey = key0; fbOn = false; matches.clear(); goals.clear(); fbAt = 0; }
 
   // ---- the master switch ----
   { featWeather = true; wx.ok = true; CHECK(infoAvailable(IP_WEATHER) && press("builtin", "/feeds/builtin") == "/feeds/builtin" && !builtinOn && !infoAvailable(IP_WEATHER) && prefPutInt()["bltOn"] == 0);
@@ -1557,9 +1512,9 @@ void v210tests(bool upgraded) {
     g_web[ha + "/api/states"] = {200, all}; g_web[ha + "/api/states/media_player.spotify_paul"] = {200, haState("media_player.spotify_paul", "idle", "")};
     link("192.168.1.50", " TOKEN\n-1 "); CHECK(server.sent["Location"] == S && haLinked && haToken == "TOKEN-1" && g_lastHeaders["Authorization"] == "Bearer TOKEN-1" && prefPut()["haToken"] == "TOKEN-1" && haConnected && haMusic == "media_player.spotify_paul"); }
   // ---- everything starts off; groups, readings, values ----
-  { CHECK(haCount[HK_TEMP] == 2 && haCount[HK_BATT] == 1 && haCount[HK_DOORS] == 1 && haCount[HK_HEAT] == 1 && haCount[HK_WX] == 1 && haCount[HK_ENERGY] == 1 && haCount[HK_OTHER] == 1 && haCount[HK_MUSIC] == 1 && feedPieces.empty() && feedShownCount() == 0);
+  { CHECK(haCount[HK_TEMP] == 2 && haCount[HK_BATT] == 1 && haCount[HK_DOORS] == 1 && haCount[HK_HEAT] == 1 && haCount[HK_WX] == 1 && haCount[HK_ENERGY] == 1 && haCount[HK_OTHER] == 1 && haCount[HK_MUSIC] == 0 && feedPieces.empty() && feedShownCount() == 0);
     std::string b = page(S); CHECK(has(b, "<b>Temperatures</b>") && has(b, "0 of 2 shown") && has(b, "href=\"/feeds/connection?src=h\">Connection information") && has(b, "class='cogb binb'") && !has(b, "TOKEN-1"));
-    CHECK(has(page("/feeds"), "Linked &middot; 0 of 9 on") && !has(server.lastBody, "srow grey"));
+    CHECK(has(page("/feeds"), "Linked &middot; 0 of 8 on") && !has(server.lastBody, "srow grey"));
     const char* T = "/feeds/readings?src=h&g=temperature"; b = page(T);
     CHECK(has(b, "<b>Hall temperature</b>") && has(b, "19.5C") && has(b, "Attic &lt;b>") && b.find("Attic") < b.find("Hall") && has(b, "0 of 24") && has(b, "/feeds/reading?i=sensor.hall_temperature"));
     CHECK(press("g:h:temperature", S.c_str()) == T);                                                 // a group with nothing chosen opens its page
@@ -1600,7 +1555,8 @@ void v210tests(bool upgraded) {
     { g_asked.clear(); tick(300000); CHECK(g_asked.size() <= 6); }                                  // one try a minute
     g_web = keep; tick(61000); CHECK(haConnected && haError == "");
     g_web[ha + "/api/states/media_player.spotify_paul"] = {200, haState("media_player.spotify_paul", "playing", "\"media_title\":\"Blue Monday\",\"media_artist\":\"New Order\",\"media_duration\":449,\"media_position\":83,\"media_position_updated_at\":\"2026-12-26T06:00:00+00:00\"")};
-    tick(11000); CHECK(spotSrc() == 1 && spot[1].track == "BLUE MONDAY" && spot[1].len == 449 && spot[1].pos == 83 && spot[1].pts == isoTime("2026-12-26T06:00:00Z") && has(page("/"), "Show what's playing on Spotify now"));
+    if (!spotH) { tick(11000); CHECK(spotSrc() == -1 && has(page(S), "No button on Home")); press("s:h", S.c_str()); }
+    tick(11000); CHECK(spotSrc() == 1 && spot[1].track == "BLUE MONDAY" && spot[1].len == 449 && spot[1].pos == 83 && spot[1].pts == isoTime("2026-12-26T06:00:00Z") && has(page("/"), "Show Spotify now playing"));
     // the daily check-in says it is in use
     // another address that does not answer changes nothing
     server.page("POST", "/feeds/connection", {{"src","h"},{"haUrl","10.9.9.9"},{"haToken","*****"}}); CHECK(has(server.lastBody, "reach Home Assistant") && haUrl == ha.c_str() && haToken == "TOKEN-1");
@@ -1624,6 +1580,103 @@ void v210tests(bool upgraded) {
     server.page("POST", "/feeds/connection", {{"src","m"},{"mqPass","*****"}}); CHECK(mqPass == "SECRET-PW" && server.sent["Location"] == "/feeds/source?src=m"); server.page("POST", "/feeds/connection", {{"src","m"},{"mqPass__clear","1"}}); CHECK(mqPass == "");
     featFeed = false; mqHost = ""; page("/feeds/group?g=sport"); CHECK(server.sent["Location"] == "/feeds/builtin"); page("/feeds/setup"); CHECK(server.sent["Location"] == "/settings/miniclock"); }
   tick(200); exitNote(); endInfo();
+  std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
+}
+
+// ---------------- 2.10.1: the page says how an ON/OFF button should stand, so a press that arrives twice changes
+// nothing. On a new board and on one with what 2.10.0 stored ----------------
+void v2101tests(bool upgraded) {
+  std::cout << (upgraded ? "2.10.1 on a board upgraded from 2.10.0\n" : "2.10.1 on a new board\n");
+  int before = fails;
+  auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); g_web.clear(); g_asked.clear();
+  if (upgraded) {
+    n["setv"] = 29; n["bltOn"] = 1; n["fWx"] = 1; n["fFeed"] = 1; n["useHa"] = 1; n["haLinked"] = 1; n["cLarge"] = 1; n["aClock"] = 0; n["splOn"] = 0;
+    t["haUrl"] = "http://192.168.1.50:8123"; t["haToken"] = "TOKEN-1"; t["haOn"] = "\nsensor.hall\n"; t["fdGOff"] = "\nm:fiat\n"; t["wxPlace"] = "LEEDS"; t["fbKey"] = "FB-KEY"; n["fFoot"] = 1; t["fbTeams"] = "LIV"; t["fbComps"] = "PL,CL"; n["fbOnly"] = 1; n["fbGoals"] = 0; t["mqHost"] = "192.168.1.103"; t["apass"] = "pauls-own-pass";
+  }
+  loadSettings(); loadFeatures(); loadWaiting();
+  server.headers.clear(); server.authOk = true; apMode = false; WiFi.connected = true; feedClear();
+  CHECK(String(FW_VERSION) == "2.10.1");
+  if (upgraded) CHECK(featWeather && featFeed && useHa && haLinked && haToken == "TOKEN-1" && haOn == "\nsensor.hall\n" && feedGroupsOff == "\nm:fiat\n" && wxPlace == "LEEDS" && fbKey == "FB-KEY" && footReady() && !footOn() && prefRemoved().count("fbTeams") && prefRemoved().count("fbComps") && prefRemoved().count("fbOnly") && prefRemoved().count("fbGoals") && !alwaysClock && !splashOn && clockLarge && adminPass == "pauls-own-pass");
+  auto press = [&](const char* url, const char* k, const char* back, const char* on) {
+    if (on) server.page("POST", url, {{"k",k},{"back",back},{"on",on}}); else server.page("POST", url, {{"k",k},{"back",back}});
+    return server.sent["Location"]; };
+  wxPlace = "LEEDS"; builtinOn = true; featFeed = true; useHa = true; haLinked = true; haUrl = "http://192.168.1.50:8123"; haToken = "TOKEN-1"; haOn = "\nsensor.hall\n"; feedGroupsOff = feedItemsOff = "\n";
+  auto each = [&](const char* url, const char* k, std::function<bool()> now) {
+    for (const char* on : {"1", "1", "0", "0", "1", "0", "1"}) { press(url, k, "/feeds", on); if (now() != (*on == '1')) std::cout << "  " << k << " " << on << "\n"; CHECK(now() == (*on == '1')); }
+    press(url, k, "/feeds", nullptr); CHECK(!now()); press(url, k, "/feeds", nullptr); CHECK(now());      // a page from before 2.10.1 only says "change"
+  };
+  each("/feeds/toggle", "builtin", [] { return builtinOn; });
+  each("/feeds/toggle", "b:0", [] { return featWeather; });
+  each("/feeds/toggle", "mintyserver", [] { return featFeed; });
+  each("/feeds/toggle", "g:m:lexus", [] { return !feedListHas(feedGroupsOff, "m:lexus"); });
+  each("/feeds/toggle", "i:m:lexus.odometer", [] { return !feedListHas(feedItemsOff, "m:lexus.odometer"); });
+  each("/settings/miniclock", "clock", [] { return alwaysClock; });
+  each("/settings/splash", "splash", [] { return splashOn; });
+  { HaItem it; it.id = "sensor.hall"; it.full = "Hall"; it.text = "20"; it.kind = 0; haPut(it, 0); String g = String("g:h:") + HA_KIND[0][0];
+    each("/feeds/toggle", g.c_str(), [&] { return !feedListHas(feedGroupsOff, g.substring(2)); });
+    press("/feeds/toggle", "i:h:sensor.hall", "/feeds", "0"); CHECK(haOn == "\n"); press("/feeds/toggle", "i:h:sensor.hall", "/feeds", "0"); CHECK(haOn == "\n");
+    CHECK(press("/feeds/toggle", g.c_str(), "/feeds", "1").rfind("/feeds/readings?src=h&g=", 0) == 0 && press("/feeds/toggle", g.c_str(), "/feeds", "0") == "/feeds"); }      // nothing chosen: its own page opens
+  each("/feeds/toggle", "ha", [] { return useHa; });
+  CHECK(press("/feeds/toggle", "ha", "/feeds", "1") == "/feeds/source?src=h");
+  CHECK(press("/settings/miniclock", "clock", "", "1") == "/settings/miniclock" && press("/settings/splash", "splash", "", "1") == "/settings/splash");
+  // ---- the name beside the mini clock: LEXUS BATTERY was shown as LEXU ----
+  CHECK(fitName("LEXUS BATTERY", "LEXU", 13) == "LEXUS BATTERY" && fitName("LEXUS ODOMETER", "LEXU", 11) == "LEXUS ODOME" && fitName("LEXUS BATTERY", "LEXU", 8) == "LEXUS");
+  CHECK(fitName("LEXUS BATTERY", "LEX", 4) == "LEX" && fitName("POWERWALL", "POWE", 6) == "POWERW" && fitName("LEXUS", "LEXU", 0) == "" && fitName("LEXUS", "LEXU", -3) == "");
+  // ---- the stock market feed is gone, with what 2.10.0 stored for it ----
+  { auto& n = prefIntOverride(); auto& t = prefStrOverride(); auto n0 = n; auto t0 = t;
+    n["bltOn"] = 1; n["fStock"] = 1; n["fWx"] = 1; t["stIdx"] = "^FTSE,^DJI"; t["stShr"] = "VOD.L"; t["fbKey"] = "FB-KEY"; prefRemoved().clear(); prefPutInt().clear(); prefPut().clear(); loadFeatures();
+    for (auto k : {"fStock", "stIdx", "stShr"}) CHECK(prefRemoved().count(k));
+    CHECK(featWeather && fbKey == "FB-KEY"); saveFeatures(); CHECK(!prefPutInt().count("fStock") && !prefPut().count("stIdx") && !prefPut().count("stShr"));
+    builtinOn = true; server.page("GET", "/feeds/builtin"); std::string b = server.lastBody; CHECK(!has(b, "Stock market") && has(b, "Football") && has(b, "Countdown") && has(b, "b:3") && !has(b, "b:4"));
+    server.page("GET", "/feeds/set", {{"f","2"}}); CHECK(has(server.lastBody, "name=fbKey")); server.page("GET", "/feeds/set", {{"f","3"}}); CHECK(has(server.lastBody, "name=cdDate"));
+    server.page("GET", "/feeds/set", {{"f","4"}}); CHECK(server.sent["Location"] == "/feeds/builtin");
+    for (const char* p : {"/", "/diag", "/diag/report", "/feeds"}) { server.page("GET", p); CHECK(!has(server.lastBody, "Stock market")); }
+    n = n0; t = t0; loadFeatures(); }
+  // ---- football: the button on Home, and what the panel does ----
+  { featFootball = false; fbKey = "FB-KEY"; fbOn = false; errFoot = ""; builtinOn = true; featWeather = featNews = featCountdown = featFeed = useHa = false; exitNote(); endInfo(); testActive = false; stopAnimation(); stopPlaying(); matches.clear(); goals.clear(); bool clk = alwaysClock; alwaysClock = true;
+    auto home = [&] { server.page("GET", "/"); return server.lastBody; }; auto foot = [&](const char* on) { server.page("POST", "/football", {{"on",on}}); };
+    CHECK(!has(home(), "football scores")); foot("1"); CHECK(!fbOn);                                           // not switched on in Built-in feeds
+    server.page("GET", "/feeds/builtin"); CHECK(has(server.lastBody, "No button on Home"));
+    press("/feeds/toggle", "b:2", "/feeds/builtin", "1"); server.page("GET", "/feeds/builtin"); CHECK(featFootball && !has(server.lastBody, "No button on Home") && has(server.lastBody, "Button on Home"));
+    CHECK(has(home(), "<button class=fb>Show football scores") && !has(home(), "Stop football")); server.page("GET", "/api/playing"); CHECK(has(server.lastBody, "\"fb\":\"off\""));
+    prefPutInt().clear(); foot("1"); foot("1"); CHECK(fbOn && prefPutInt()["fbOn"] == 1 && has(home(), "<button class=alt>Stop football scores") && !footShow); tick(1000); CHECK(!footShow);       // no match on: the board carries on
+    uint32_t now = time(nullptr); const char* T[][2] = {{"ARS","BOU"},{"BHA","EVE"},{"CHE","AVL"},{"LIV","NEW"},{"SUN","NOT"}};
+    for (int i = 0; i < 5; i++) { Match m; m.id = i + 1; m.ko = now - 3000 + i; m.state = i == 1 ? 'h' : 'l'; strcpy(m.h, T[i][0]); strcpy(m.a, T[i][1]); m.hs = i; matches.push_back(m); }
+    fbAt = now; fbNext = now + 90000; tick(1000); CHECK(footShow && showingText() == "football" && infoPage < 0);
+    auto shot = [&] { std::vector<int> v; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (!(y < 8 && x > W - 46)) v.push_back((dma->R[y][x] ? 1 : 0) + (dma->G[y][x] ? 2 : 0)); return v; };
+    auto rows = [&](int y0, int y1) { int k = 0; for (int y = y0; y < y1; y++) for (int x = 0; x < 80; x++) k += dma->R[y][x] || dma->G[y][x]; return k; };
+    footStart = millis(); footDraw = 0; tick(600); auto one = shot(); CHECK(rows(0, 9) && rows(11, 20) && rows(22, 31));
+    { int red = 0, notRed = 0; for (int y = 22; y < 31; y++) for (int x = 0; x < 17; x++) if (dma->R[y][x] || dma->G[y][x]) (dma->R[y][x] && !dma->G[y][x] ? red : notRed)++; CHECK(red > 10 && !notRed); }       // the teams are red
+    { int k = 0; for (int y = 0; y < 5; y++) for (int x = W - 30; x < W; x++) k += dma->R[y][x] > 0; CHECK(k > 5); }                // the mini clock
+    tick(10000); auto two = shot(); CHECK(two != one && rows(0, 9) && rows(11, 20) && !rows(22, 31)); tick(10000); CHECK(shot() == one);
+    CHECK(!ordNow || ordNow == 'c'); CHECK(!infoAvailable(IP_NEWS) && footShow);
+    // goals: half a minute each, one after another, then the scores
+    goals.push_back({false, matches[0], true}); goals.push_back({true, matches[1], false}); tick(100); CHECK(goalOn && showingText() == "goal" && goals.size() == 2); tick(29000); CHECK(goals.size() == 2); tick(1500); CHECK(goalOn && goals.size() == 1); tick(30500); CHECK(!goalOn && goals.empty() && footShow && showingText() == "football" && shot() != two);
+    // a message is not interrupted and ends a goal; the scores come back after it
+    goals.push_back({false, matches[0], true}); tick(100); CHECK(goalOn); noteText("HELLO"); tick(100); CHECK(noteMode && boardText() == "HELLO"); tick(1000); exitNote(); tick(600); CHECK(!goalOn && goals.empty() && footShow);
+    // the last match ends: the results for half an hour, then the board as usual
+    for (auto& m : matches) { m.state = 'f'; m.ended = time(nullptr); } tick(1000); CHECK(footShow); for (auto& m : matches) m.ended = time(nullptr) - 1801; tick(1000); CHECK(!footShow && showingText() == "clock");
+    for (auto& m : matches) m.state = 'l'; fbAt = time(nullptr); tick(1000); CHECK(footShow); foot("0"); CHECK(!fbOn && !footShow && showingText() == "clock" && prefPutInt()["fbOn"] == 0);
+    foot("1"); CHECK(footShow); builtinOn = true; press("/feeds/toggle", "builtin", "/feeds", "0"); CHECK(!footShow && !has(home(), "football scores")); builtinOn = true;
+    foot("0"); featFootball = false; fbKey = ""; matches.clear(); fbAt = fbNext = 0; alwaysClock = clk; }
+  // ---- the news has no counter ----
+  { bool clk = alwaysClock; alwaysClock = false; headlines.clear(); for (int i = 0; i < 8; i++) headlines.push_back("HEADLINE"); infoPage = IP_NEWS; infoStart = infoBegan = millis(); drawInfo();
+    int word = 0, rest = 0; for (int y = 0; y < 10; y++) for (int x = 0; x < W; x++) if (canvas.getBuffer()[y * W + x]) (x < 24 ? word : rest)++;
+    CHECK(word > 0 && rest == 0); endInfo(); headlines.clear(); alwaysClock = clk; }
+  // ---- Spotify is never among the readings, playing or not: only its button shows it ----
+  { feedClear(); featFeed = true; mqHost = "broker"; builtinOn = true; feedGroupsOff = feedItemsOff = "\n"; feedServer = 1; feedOnly = 0;
+    auto put = [&](const char* id, const char* js) { feedUpdate(String(id), (const uint8_t*)js, strlen(js)); };
+    put("spotify.playing", "{\"label\":\"PLAYING\",\"text\":\"PLAYING\",\"value\":1,\"order\":1}"); put("spotify.track", "{\"label\":\"TRACK\",\"text\":\"BLUE MONDAY\",\"order\":2}");
+    CHECK(feedPieces.empty() && !infoAvailable(IP_FEED) && spotAvailable() && spot[0].track == "BLUE MONDAY");
+    put("lexus.battery", "{\"label\":\"LEXUS BATTERY\",\"text\":\"96%\",\"value\":96,\"order\":1}"); feedItemsOff = "\n"; CHECK(feedShownCount() == 1 && feedDrawCount() == 1);
+    server.page("GET", "/feeds/source", {{"src","m"}}); CHECK(has(server.lastBody, "Lexus") && has(server.lastBody, "<b>Spotify</b><span class=''>Button on Home") && !has(server.lastBody, "g=spotify"));
+    server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","0"}}); server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","0"}}); CHECK(!spotM && !spotAvailable() && prefPutInt()["spotM"] == 0);
+    server.page("GET", "/"); CHECK(!has(server.lastBody, "Spotify now playing")); server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","1"}}); CHECK(spotM && spotAvailable());
+    { auto& n = prefIntOverride(); auto n0 = n; n.erase("spotM"); n.erase("spotH"); n["haLinked"] = 1; loadFeatures(); CHECK(spotM && spotH); n["haLinked"] = 0; loadFeatures(); CHECK(spotM && !spotH); n = n0; loadFeatures(); featFeed = true; mqHost = "broker"; feedItemsOff = "\n"; }
+    server.page("GET", "/"); CHECK(has(server.lastBody, "Show Spotify now playing")); server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode); server.page("GET", "/"); CHECK(has(server.lastBody, "Stop Spotify now playing"));
+    server.page("POST", "/playing", {{"a","stop"}}); CHECK(!playMode); feedServer = -1; mqHost = ""; }
+  haForget(); feedClear();
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }
 
@@ -1742,6 +1795,8 @@ int main() {
   v291tests(true);     // a board upgraded from 2.9.0, with the settings that version saved
   v210tests(false);    // a brand-new board
   v210tests(true);     // a board upgraded from 2.9.1, with the settings that version saved
+  v2101tests(false);   // a brand-new board
+  v2101tests(true);    // a board upgraded from 2.10.0, with the settings that version saved
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
@@ -1750,7 +1805,7 @@ int main() {
   // TD_PAGES=<folder>: write each web page there as HTML, for looking at in a browser (not a test)
   if (const char* dir = getenv("TD_PAGES")) {
     server.headers.clear(); server.authOk = true; apMode = false; adminPass = ADMIN_PASS; updAvail = true; updLatest = "9.9.0"; fwPrev = "2.8.0"; updNotes = "Stock market and live football feeds\nHome Assistant feeds are easier to set up\nFeeds and Settings menus are simpler\nand other changes"; updAsked = true; updAskedAt = millis();
-    const char* pg[][2] = {{"/","home"},{"/display","display"},{"/revert","revert"},{"/display/clock","display-clock"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/display/order","display-order"},{"/settings","settings"},{"/settings/panel","settings-panel"},{"/settings/miniclock","miniclock"},{"/feeds/connection?src=m","m-connection"},{"/feeds/set?f=0","set-weather"},{"/feeds/set?f=1","set-news"},{"/feeds/set?f=2","set-stocks"},{"/feeds/set?f=3","set-football"},{"/feeds/set?f=4","set-countdown"},{"/mintyserver","mintyserver"},{"/files","files"},{"/files/animations","files-animations"},{"/files/fonts","files-fonts"},{"/wifi","wifi"},{"/wifi/network","wifi-network"},{"/wifi/password","wifi-password"},{"/wifi/name","wifi-name"},{"/wifi/timezone","wifi-timezone"},{"/diag/report","diag-report"},{"/updates","updates"},{"/diag","diag"},{"/info","info"},
+    const char* pg[][2] = {{"/","home"},{"/display","display"},{"/revert","revert"},{"/display/clock","display-clock"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/display/order","display-order"},{"/settings","settings"},{"/settings/panel","settings-panel"},{"/settings/miniclock","miniclock"},{"/feeds/connection?src=m","m-connection"},{"/feeds/set?f=0","set-weather"},{"/feeds/set?f=1","set-news"},{"/feeds/set?f=2","set-football"},{"/feeds/set?f=3","set-countdown"},{"/mintyserver","mintyserver"},{"/files","files"},{"/files/animations","files-animations"},{"/files/fonts","files-fonts"},{"/wifi","wifi"},{"/wifi/network","wifi-network"},{"/wifi/password","wifi-password"},{"/wifi/name","wifi-name"},{"/wifi/timezone","wifi-timezone"},{"/diag/report","diag-report"},{"/updates","updates"},{"/diag","diag"},{"/info","info"},
       {"/message","message"},{"/message/scheduled","scheduled"},{"/settings","settings"},{"/settings/splash","settings-splash"},{"/settings/tests","settings-tests"},{"/settings/system","settings-system"}};
     auto put = [&](const std::string& name, const std::string& body) { FILE* f = fopen((std::string(dir) + "/" + name).c_str(), "wb"); if (f) { fwrite(body.data(), 1, body.size(), f); fclose(f); } };
     // some life for the pictures: a message on the panel, two waiting, and readings that fill the 24 squares
@@ -1766,7 +1821,7 @@ int main() {
     wmSetAs = 1; server.page("GET", "/message"); put("message-vesta.html", server.lastBody); wmSetAs = 0;
     showWebMessage("Hi Paul", 1, 1, 2, 0); server.page("GET", "/preview.bmp"); { FILE* f = fopen((std::string(dir) + "/preview.bmp").c_str(), "wb"); if (f) { fwrite(server.lastBody.data(), 1, server.lastBody.size(), f); fclose(f); } }
     for (auto& x : pg) { server.page("GET", x[0]); put(std::string(x[1]) + ".html", server.lastBody); }
-    // Home Assistant feeds from switched off to a long list, and the stock market and football on the panel
+    // Home Assistant feeds from switched off to a long list, and football on the panel
     { put("firmware.json", (server.page("GET", "/api/firmware"), server.lastBody)); updAvail = false; put("firmware-latest.json", (server.page("GET", "/api/firmware"), server.lastBody)); updAvail = true;
       auto keep = [&](const char* path, const char* name) { server.page("GET", path); put(name, server.lastBody); };
       const char* S = "/feeds/source?src=h"; haForget(); haLinked = false; haUrl = haToken = ""; haOn = "\n"; useHa = false; keep(S, "ha-off.html"); useHa = true; keep(S, "ha-link.html"); keep("/feeds", "feeds-ha-new.html");
@@ -1783,10 +1838,8 @@ int main() {
       exitNote(); alwaysClock = true; infoPageMs = 10000;
       auto shot = [&](int p, const char* name) { infoPage = p; infoStart = infoBegan = millis(); drawInfo(); keep("/preview.bmp", name); };
       shot(IP_FEED, "panel-ha.bmp");
-      for (auto x : {std::make_pair("^FTSE", std::make_pair(9875.4, 0.8)), {"^IXIC", {23456.0, -0.4}}, {"VOD.L", {98.76, 1.2}}}) { Quote q; q.code = x.first; q.level = x.second.first; q.pct = x.second.second; q.have = q.hasPct = true; quotes.push_back(q); }
-      shot(IP_STOCKS, "panel-stocks.bmp");
       for (auto x : {std::make_tuple("ARS", "CHE", 'l'), {"MUN", "NEW", 'h'}, {"LIV", "EVE", 'u'}}) { Match m; strcpy(m.h, std::get<0>(x)); strcpy(m.a, std::get<1>(x)); m.state = std::get<2>(x); m.ko = time(nullptr) - (m.state == 'u' ? -60 : 3000); m.hs = 2; m.as = 1; matches.push_back(m); }
-      shot(IP_FOOT, "panel-football.bmp"); endInfo(); goals.push_back({false, matches[0], true}); goalStart = millis(); drawGoal(); keep("/preview.bmp", "panel-goal.bmp"); goals[0].red = true; drawGoal(); keep("/preview.bmp", "panel-red-card.bmp"); goals.clear(); goalOn = false; matches.clear(); quotes.clear();
+      endInfo(); fbKey = "K"; featFootball = fbOn = true; matches.back().state = 'l'; matches.back().ko = time(nullptr) - 2000; fbAt = time(nullptr); footStart = millis(); drawFootball(); keep("/preview.bmp", "panel-football.bmp"); keep("/", "home-football.html"); goals.push_back({false, matches[0], true}); goalStart = millis(); drawGoal(); keep("/preview.bmp", "panel-goal.bmp"); goals[0].red = true; drawGoal(); keep("/preview.bmp", "panel-red-card.bmp"); goals.clear(); goalOn = false; matches.clear(); fbKey = ""; featFootball = fbOn = false; footShow = false;
       useHa = false; haLinked = false; haForget(); }
     // Show what's playing: the Home page with its button, and the panel
     { exitNote(); long now = (long)time(nullptr);

@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: e8ea6df81db95873b31755d683a36f3ed1484ea9bad5a6f80aef7061016d6fa0
+// SHA-256 of family.css: 247aa3c5f28bb01f3e7b66f0f73be503940cbd3d11583c853bd4f1594d4c5592
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -62,7 +62,7 @@ const char FAMILY_CSS[] PROGMEM =
   ".srow form{margin:0;flex:0 0 auto}\n"
   ".cogb{flex:0 0 44px;height:44px;border-radius:8px;background:var(--alt);color:var(--text);display:flex;align-items:center;justify-content:center}\n"
   ".cogb.na{background:#20232d;color:#5a6070}\n"
-  "button.oo{flex:0 0 64px;width:64px;height:44px;min-height:44px;margin:0;padding:0;border-radius:8px;font-weight:700;font-size:15px}\n"
+  "button.oo{flex:0 0 64px;width:64px;height:44px;min-height:44px;margin:0;padding:0;border-radius:8px;font-weight:700;font-size:15px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}\n"
   "button.oo.on{background:#1f8a3b;color:#fff}button.oo.off{background:#b3261e;color:#fff}\n"
   "button.oo.na{background:#2a2e3a;color:#6d7384;cursor:default}\n"
   ".st-ok{color:var(--ok)!important}.st-bad{color:var(--bad)!important}\n"
@@ -141,7 +141,8 @@ const char FAMILY_CSS[] PROGMEM =
   ".oadd[hidden]{display:none}.oagain{color:var(--dim);text-align:center;font-size:13px;margin:0 0 4px}\n"
   ".f .otr{display:flex;align-items:center;gap:10px;margin:0}.f .otr select{flex:1;min-width:0;min-height:36px;padding-top:4px;padding-bottom:4px}.pform .two{margin-bottom:0}.pform label{margin:2px 12px 2px 0;white-space:nowrap}.pform input,.pform select{min-height:34px;padding-top:4px;padding-bottom:4px}\n"
   ".ptick{flex:1;min-width:0;align-self:center;font-size:14px}.pform .ptick label{margin:4px 0}\n"
-  ".hplay{display:flex;flex-direction:column;gap:8px;margin:8px 0}.hplay select,.hplay button{width:100%;margin:0}\n"
+  ".hplay{display:flex;flex-direction:column;gap:8px;width:244px;max-width:100%;margin:36px auto 8px}.banner~.hplay,.acts~.hplay{margin-top:14px}.hplay select,.hplay button{width:100%;margin:0}\n"
+  ".hplay button{padding:10px 8px;background:#1ed760;color:#111;font-weight:700}.hplay button.fb{background:#7a3ff2;color:#fff}.hplay button.alt{background:var(--alt);color:var(--text)}main .hplay~.hplay{margin-top:12px}\n"
   ".signout{margin-top:14px}\n"
   ".rpage{display:flex;flex-direction:column;gap:8px;height:calc(100vh - 285px);height:calc(100dvh - 285px);min-height:220px}\n"
   ".rpage textarea{flex:1 1 auto;min-height:0;width:100%;resize:none}.rpage p,.rpage .plist{margin:0}\n"
