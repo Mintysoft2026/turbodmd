@@ -1144,7 +1144,7 @@ void v27tests(bool upgraded) {
     noteText("HELLO"); CHECK(noteMode && playMode == 3); exitNote(); tick(600); CHECK(playMode == 3);    // a message interrupts, then it is back
     server.page("POST", "/playing", {{"a","stop"}}); CHECK(playMode == 0 && !has(page("/"), "Stop Spotify now playing"));
     // Home Assistant can supply it when Mintyserver does not; Mintyserver comes first when both do
-    feedClear(); useHa = haLinked = true; haUrl = "http://10.0.0.9:8123"; haToken = "t"; CHECK(!spotAvailable()); music(1, 5, 'h'); CHECK(spotSrc() == 1 && has(page("/"), "Show Spotify now playing"));
+    feedClear(); useHa = haLinked = true; haUrl = "http://10.0.0.9:8123"; haToken = "t"; CHECK(!spotAvailable()); music(1, 5, 'h'); spotH = false; CHECK(!spotAvailable()); spotH = true; CHECK(spotSrc() == 1 && has(page("/"), "Show Spotify now playing"));
     music(1, 5, 'm'); CHECK(spotSrc() == 0);
     featFeed = false; CHECK(spotSrc() == 1); useHa = haLinked = false; haUrl = haToken = ""; CHECK(!spotAvailable() && !has(page("/"), "Show what's playing"));
     showPlaying(4); CHECK(playMode == 0);
@@ -1556,6 +1556,7 @@ void v210tests(bool upgraded) {
     { g_asked.clear(); tick(300000); CHECK(g_asked.size() <= 6); }                                  // one try a minute
     g_web = keep; tick(61000); CHECK(haConnected && haError == "");
     g_web[ha + "/api/states/media_player.spotify_paul"] = {200, haState("media_player.spotify_paul", "playing", "\"media_title\":\"Blue Monday\",\"media_artist\":\"New Order\",\"media_duration\":449,\"media_position\":83,\"media_position_updated_at\":\"2026-12-26T06:00:00+00:00\"")};
+    if (!spotH) { tick(11000); CHECK(spotSrc() == -1 && has(page(S), "No button on Home")); press("s:h", S.c_str()); }
     tick(11000); CHECK(spotSrc() == 1 && spot[1].track == "BLUE MONDAY" && spot[1].len == 449 && spot[1].pos == 83 && spot[1].pts == isoTime("2026-12-26T06:00:00Z") && has(page("/"), "Show Spotify now playing"));
     // the daily check-in says it is in use
     // another address that does not answer changes nothing
@@ -1643,7 +1644,10 @@ void v2101tests(bool upgraded) {
     put("spotify.playing", "{\"label\":\"PLAYING\",\"text\":\"PLAYING\",\"value\":1,\"order\":1}"); put("spotify.track", "{\"label\":\"TRACK\",\"text\":\"BLUE MONDAY\",\"order\":2}");
     CHECK(feedPieces.empty() && !infoAvailable(IP_FEED) && spotAvailable() && spot[0].track == "BLUE MONDAY");
     put("lexus.battery", "{\"label\":\"LEXUS BATTERY\",\"text\":\"96%\",\"value\":96,\"order\":1}"); feedItemsOff = "\n"; CHECK(feedShownCount() == 1 && feedDrawCount() == 1);
-    server.page("GET", "/feeds/source", {{"src","m"}}); CHECK(has(server.lastBody, "Lexus") && !has(server.lastBody, "potify"));
+    server.page("GET", "/feeds/source", {{"src","m"}}); CHECK(has(server.lastBody, "Lexus") && has(server.lastBody, "<b>Spotify</b><span class=''>Button on Home") && !has(server.lastBody, "g=spotify"));
+    server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","0"}}); server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","0"}}); CHECK(!spotM && !spotAvailable() && prefPutInt()["spotM"] == 0);
+    server.page("GET", "/"); CHECK(!has(server.lastBody, "Spotify now playing")); server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","1"}}); CHECK(spotM && spotAvailable());
+    { auto& n = prefIntOverride(); auto n0 = n; n.erase("spotM"); n.erase("spotH"); n["haLinked"] = 1; loadFeatures(); CHECK(spotM && spotH); n["haLinked"] = 0; loadFeatures(); CHECK(spotM && !spotH); n = n0; loadFeatures(); featFeed = true; mqHost = "broker"; feedItemsOff = "\n"; }
     server.page("GET", "/"); CHECK(has(server.lastBody, "Show Spotify now playing")); server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode); server.page("GET", "/"); CHECK(has(server.lastBody, "Stop Spotify now playing"));
     server.page("POST", "/playing", {{"a","stop"}}); CHECK(!playMode); feedServer = -1; mqHost = ""; }
   haForget(); feedClear();

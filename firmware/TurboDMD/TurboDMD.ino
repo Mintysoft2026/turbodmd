@@ -1105,6 +1105,7 @@ String mqHost, mqUser, mqPass; int mqPort;
 bool mqttWanted() { return featFeed && mqHost.length() > 0; }
 // Home Assistant, read over the home network (2.10.0)
 String haUrl, haToken; bool haLinked = false;
+bool spotM = true, spotH = false;        // the Spotify row on the Mintyserver and Home Assistant pages: is its button on Home? (2.10.1)
 String haOn = "\n";                    // the readings switched on: "\nsensor.hall_temperature\n"
 String haNames = "\n";                 // names typed for the panel: "\nsensor.hall_temperature=HALL\n"
 String haGone = "\n", haKindsGone = "\n";   // taken off the list with the bin: short codes of the readings, and groups by name
@@ -1131,6 +1132,7 @@ void loadFeatures() {
   alwaysClock = prefs.getBool("aClock", true); clockLarge = prefs.getBool("cLarge", false);
   { int h = prefs.getInt("useHa", -1); useHa = h < 0 ? (prefs.getBool("fMqtt", false) && !featFeed) : h > 0; }   // before 2.2.0: a broker without the Mintyserver feed meant Home Assistant
   haUrl = prefs.getString("haUrl", ""); haToken = prefs.getString("haToken", ""); haLinked = prefs.getBool("haLinked", false);
+  spotM = prefs.getBool("spotM", true); spotH = prefs.getBool("spotH", haLinked);      // 2.10.0 had the button without a switch
   haOn = prefs.getString("haOn", "\n"); haNames = prefs.getString("haNames", "\n"); haGone = prefs.getString("haGone", "\n"); haKindsGone = prefs.getString("haGGone", "\n");
   for (String* l : {&haOn, &haNames, &haGone, &haKindsGone}) if (!l->startsWith("\n")) *l = "\n";
   feedGroupsOff = prefs.getString("fdGOff", "\n"); feedItemsOff = prefs.getString("fdIOff", "\n");
@@ -1204,7 +1206,7 @@ void saveFeatures() {
   prefs.putBool("aClock", alwaysClock); prefs.putBool("cLarge", clockLarge);
   prefs.putInt("useHa", useHa ? 1 : 0); prefs.putString("fdGOff", feedGroupsOff); prefs.putString("fdIOff", feedItemsOff);
   prefs.putString("fdSeen", feedSeen); prefs.putInt("fdLearn", feedLearn);
-  prefs.putString("haUrl", haUrl); prefs.putString("haToken", haToken); prefs.putBool("haLinked", haLinked);
+  prefs.putString("haUrl", haUrl); prefs.putString("haToken", haToken); prefs.putBool("haLinked", haLinked); prefs.putBool("spotM", spotM); prefs.putBool("spotH", spotH);
   prefs.putString("haOn", haOn); prefs.putString("haNames", haNames); prefs.putString("haGone", haGone); prefs.putString("haGGone", haKindsGone);
   prefs.putBool("nfollow", noteFollow);
   prefs.putInt("wmFont", wmSetFont); prefs.putInt("wmSize", wmSetSize); prefs.putInt("wmCol", wmSetCol);
@@ -2464,7 +2466,7 @@ const char* const PLAY_NAMES[5] = {"Until the music stops", "30 minutes", "1 hou
 const unsigned long PLAY_QUIET_MS = 120000UL;   // "Until the music stops": this long with nothing playing
 int playMode = 0;             // 0 off, 1 until the music stops, 2 for a set time, 3 until the owner stops it
 unsigned long playUntil = 0, playQuietAt = 0, lastPlayDraw = 0, playT0 = 0; bool playQuiet = false, playScroll = false;
-int spotSrc() { if (featFeed && spot[0].have) return 0; if (haReady() && spot[1].have) return 1; return -1; }   // Mintyserver first, then Home Assistant
+int spotSrc() { if (featFeed && spotM && spot[0].have) return 0; if (haReady() && spotH && spot[1].have) return 1; return -1; }   // Mintyserver first, then Home Assistant
 bool spotAvailable() { return spotSrc() >= 0; }
 bool spotStale(const Spot& s) { return s.stale > 0 && s.ts > 0 && timeValid() && (double)time(nullptr) - s.ts > s.stale; }
 bool spotPlaying() { int i = spotSrc(); return i >= 0 && spot[i].playing && !spotStale(spot[i]); }
@@ -2808,7 +2810,7 @@ void serviceHa() {                         // one question at a time, so the pan
   if (haRows.size() && now - haRowsAt > 300000UL) { haRowsKind = -1; haRows.clear(); haRows.shrink_to_fit(); }     // a page left open long ago
   if ((haError.length() || !haListed) && (long)(now - haRetryAt) < 0) return;
   if (haWant || !haListed || now - haListAt >= 3600000UL) { haList(); return; }
-  if (haMusic.length() && now - haMusicAt >= 10000) { haMusicAt = now; haReadMusic(); return; }
+  if (spotH && haMusic.length() && now - haMusicAt >= 10000) { haMusicAt = now; haReadMusic(); return; }
   int on = 0; const FeedPiece* next = nullptr;
   for (auto& p : feedPieces) if (p.src == 'h' && feedIsOn(p)) { on++; if (!next || p.ts < next->ts) next = &p; }
   if (!on) { if (haError.length()) haWant = true; return; }                       // nothing is on: the list says if it is back
@@ -4286,6 +4288,10 @@ void handleFeedsSource() {
     rows.push_back(feedRow(icon, name, String(shown) + " of " + String(all) + (src == 'h' ? " shown" : all == 1 ? " reading shown" : " readings shown"),
                            "/feeds/readings?src=" + String(src) + "&g=" + urlEncode(g.substring(2)), on ? 1 : 0, "g:" + g, base + "&p=" + pageArg(), "", src == 'h'));
   };
+  if (src == 'h' ? haMusic.length() > 0 : spot[0].have) {        // not a reading: it decides whether Home has the Spotify button
+    bool on = src == 'h' ? spotH : spotM;
+    rows.push_back(feedRow(IC_MUSIC, "Spotify", on ? "Button on Home" : "No button on Home", "", on ? 1 : 0, String("s:") + src, base + "&p=" + pageArg()));
+  }
   if (src == 'h') { for (int k = 0; k < HA_KINDS; k++) if (haCount[k]) { String g = String("h:") + HA_KIND[k][0]; add(haIcon(k), HA_KIND[k][1], g, feedPickedIn(g), haCount[k]); } }
   else {
     std::vector<String> groups;
@@ -4386,6 +4392,8 @@ int feedStands(const String& k) {
   if (k == "builtin") return builtinOn;
   if (k == "ha") return useHa;
   if (k == "mintyserver") return featFeed;
+  if (k == "s:m") return spotM;
+  if (k == "s:h") return spotH;
   if (k.startsWith("b:") && k.length() == 3 && k[2] >= '0' && k[2] < '0' + BI_N) return biState(k[2] - '0') == 1;
   if (k.startsWith("g:h:")) return !feedListHas(feedGroupsOff, k.substring(2)) && feedPickedIn(k.substring(2)) > 0;
   if (k.startsWith("i:h:")) return feedListHas(haOn, k.substring(4));
@@ -4401,6 +4409,8 @@ void handleFeedsToggle() {
   if (k == "ha") back = "/feeds/source?src=h";
   if (already(feedStands(k))) { redirectTo(back.c_str()); return; }
   if (k == "builtin") builtinOn = !builtinOn;
+  else if (k == "s:m") spotM = !spotM;
+  else if (k == "s:h") { spotH = !spotH; spotForget('h'); haMusicAt = millis() - 10000; }        // read at once
   else if (k.startsWith("b:") && k.length() == 3 && k[2] >= '0' && k[2] < '0' + BI_N) {
     int i = k[2] - '0';
     if (biState(i) < 2 && builtinOn) { *featPtr(i) = !*featPtr(i); if (*featPtr(i)) askSoon(i); }
