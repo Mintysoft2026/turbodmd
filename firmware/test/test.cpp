@@ -484,7 +484,7 @@ void familytests() {
     server.page("GET", "/feeds/builtin"); CHECK(has(server.lastBody, "Needs a football-data.org key") && has(server.lastBody, "class='oo na' disabled"));
     server.page("POST", "/feeds/toggle", {{"k","b:2"},{"back","/feeds/builtin"}}); CHECK(!featFootball);                    // whatever is posted
     server.page("GET", "/feeds/set", {{"f","2"}}); CHECK(has(server.lastBody, "class=actbar") && has(server.lastBody, "&lsaquo; Built-in feeds") && has(server.lastBody, "name=fbKey"));
-    server.page("POST", "/feeds/set", {{"f","2"},{"fbKey","KEY-ABC"},{"fbTeams","ars"}}); CHECK(fbKey == "KEY-ABC" && server.sent["Location"] == "/feeds/builtin");
+    server.page("POST", "/feeds/set", {{"f","2"},{"fbKey","KEY-ABC"}}); CHECK(fbKey == "KEY-ABC" && server.sent["Location"] == "/feeds/builtin");
     server.page("GET", "/feeds/builtin"); CHECK(has(server.lastBody, "class='oo off'>OFF") && !has(server.lastBody, "KEY-ABC"));
     server.page("GET", "/feeds/set", {{"f","2"}}); CHECK(!has(server.lastBody, "KEY-ABC") && has(server.lastBody, "fbKey__clear") && has(server.lastBody, "*****"));
     server.page("POST", "/feeds/toggle", {{"k","b:2"},{"back","/feeds/builtin"}}); CHECK(featFootball);
@@ -1124,9 +1124,9 @@ void v27tests(bool upgraded) {
     CHECK(feedShownCount() == 0 || !feedIsOn(*std::find_if(feedPieces.begin(), feedPieces.end(), [](const FeedPiece& p) { return p.id == "spotify.track"; })));
     // Home: a button, only now that a source sends it; the drop-down comes once Spotify shows (2.9.0)
     { std::string b = page("/");
-      CHECK(has(b, "<button>Show Spotify now playing</button>") && has(b, "action=/playing") && !has(b, "Stop Spotify now playing") && !has(b, "Until the music stops") && page("/api/playing") == "{\"on\":false,\"can\":true}"); }
+      CHECK(has(b, "<button>Show Spotify now playing</button>") && has(b, "action=/playing") && !has(b, "Stop Spotify now playing") && !has(b, "Until the music stops") && page("/api/playing") == "{\"on\":false,\"can\":true,\"fb\":\"\"}"); }
     server.page("POST", "/playing", {{"a","how"},{"how","2"}}); CHECK(playMode == 0);                    // a choice from an old page starts nothing
-    playFor = 3; server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode == 1 && playFor == 0 && page("/api/playing") == "{\"on\":true,\"can\":true}");
+    playFor = 3; server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode == 1 && playFor == 0 && page("/api/playing") == "{\"on\":true,\"can\":true,\"fb\":\"\"}");
     { std::string b = page("/"); CHECK(has(b, "<option value=0 selected>Until the music stops") && !has(b, "Show what's playing"));
       for (auto n : {"30 minutes", "1 hour", "2 hours", "Until I stop it"}) CHECK(has(b, n)); }
     server.page("POST", "/playing", {{"a","how"},{"how","2"}});
@@ -1411,7 +1411,6 @@ std::string matchJson(int id, const char* when, const char* status, const char* 
   return "{\"area\":{\"id\":2072},\"competition\":{\"code\":\"PL\"},\"id\":" + std::to_string(id) + ",\"utcDate\":\"" + when + "\",\"status\":\"" + status + "\",\"homeTeam\":{\"id\":57,\"name\":\"Home\",\"tla\":\"" + h +
          "\"},\"awayTeam\":{\"id\":64,\"name\":\"Away\",\"tla\":\"" + a + "\"},\"score\":{\"winner\":null,\"fullTime\":" + sc + ",\"halfTime\":" + sc + "}" + more + "}";
 }
-std::string linesText(const std::vector<ListLine>& l) { std::string o; for (auto& x : l) o += x.left.s + "|" + x.right.s + ";"; return o; }
 void v210tests(bool upgraded) {
   std::cout << (upgraded ? "2.10.0 on a board upgraded from 2.9.1\n" : "2.10.0 on a new board\n");
   int before = fails;
@@ -1430,58 +1429,58 @@ void v210tests(bool upgraded) {
   auto press = [&](const char* k, const char* back) { server.page("POST", "/feeds/toggle", {{"k",k},{"back",back}}); return server.sent["Location"]; };
 
   // ---- what an upgrade keeps, and what goes ----
-  CHECK(builtinOn && fbGoals && !haLinked && haOn == "\n");
+  CHECK(builtinOn && !fbOn && !haLinked && haOn == "\n");
   if (upgraded) {
     CHECK(ordText() == "c60,b30,m45,h20" && brightnessPct() == 70 && adminPass == "pauls-own-pass" && wxPlace == "LEEDS" && hostName == "gamesroom" && wifiSsid == "HomeNet" && wifiPass == "wifi-pass" && clockLarge);
     CHECK(featWeather && featFootball && featFeed && useHa && mqHost == "192.168.1.103" && mqPort == 1884 && mqUser == "board" && mqPass == "BROKER-PW" && cdName == "HOLIDAY" && cdDate == "2027-07-01");
-    CHECK(fbKey == "FB-KEY" && fbTeams == "ARS" && fbOnly && fbComps == "");                      // the team it followed, in any competition
+    CHECK(fbKey == "FB-KEY" && footReady() && !footOn() && !prefPut().count("fbTeams"));             // the key stays; the button starts at Show
     CHECK(feedItemsOff == "\nm:lexus.odometer\n" && feedGroupsOff == "\nm:fiat\n" && feedSeen == "\nm:lexus.battery\nm:lexus.odometer\n");
     for (auto k : {"fTrain", "trKey", "trFrom", "fbTeam", "icol", "fMqtt"}) CHECK(prefRemoved().count(k));
-    CHECK(prefPut()["fbTeams"] == "ARS" && prefPutInt().count("bltOn"));
-  } else CHECK(!featWeather && !featFootball && !featFeed && !useHa && mqHost == "" && fbComps == "PL" && fbTeams == "" && !fbOnly && alwaysClock && !clockLarge);
-  { auto n0 = n; auto t0 = t; n["bltOn"] = 1; t["fbTeams"] = "LIV"; t["fbComps"] = "CL"; prefRemoved().clear(); loadFeatures(); CHECK(fbTeams == "LIV" && fbComps == "CL" && prefRemoved().empty()); n = n0; t = t0; loadFeatures(); }     // once only
+    CHECK(prefPutInt().count("bltOn"));
+  } else CHECK(!featWeather && !featFootball && !featFeed && !useHa && mqHost == "" && alwaysClock && !clockLarge);
+  { auto n0 = n; auto t0 = t; n["bltOn"] = 1; n["fbOn"] = 1; prefRemoved().clear(); loadFeatures(); CHECK(fbOn && prefRemoved().empty()); n = n0; t = t0; loadFeatures(); }     // once only
   { int a0 = animEveryMin; (void)a0; featWeather = false; wx.ok = false; featFootball = false; featFeed = false; tick(50); }
 
   // ---- helpers ----
   CHECK(isoTime("1970-01-01T00:00:00Z") == 0 && isoTime("2026-12-26T15:00:00Z") == 1798297200u && isoTime("2026-12-26T15:00:00+01:00") == 1798293600u && isoTime("2026-12-26T15:00:00.123456+00:00") == 1798297200u && isoTime("rubbish") == 0 && isoTime(nullptr) == 0);
-  CHECK(joinList(listOf(" ars, LIV;ars mci", 10), "/") == "ARS/LIV/MCI" && listOf("a,b,c", 2).size() == 2 && joinList(listOf("VOD.L,brk-b<x>", 5, ".-"), ",") == "VOD.L,BRK-BX");
 
-  // ---- football ----
-  { const uint32_t noon = isoTime("2026-12-26T12:00:00Z");
-    String key0 = fbKey, teams0 = fbTeams, comps0 = fbComps; bool only0 = fbOnly;
-    fbKey = "FB-KEY"; fbTeams = "LIV"; fbComps = "PL,CL"; fbOnly = false; fbWide = ""; fbAt = 0; matches.clear();
-    auto url = [](const char* a, const char* b) { return std::string("https://api.football-data.org/v4/matches?dateFrom=") + a + "&dateTo=" + b + "&competitions=PL%2CCL"; };
+  // ---- football: what is asked, and when ----
+  { const uint32_t noon = isoTime("2026-12-26T12:00:00Z"); String key0 = fbKey; bool old = false;
+    fbKey = "FB-KEY"; fbWide = ""; fbAt = 0; matches.clear(); goals.clear(); fbOn = featFootball = true;
+    auto url = [](const char* a, const char* b) { return std::string("https://api.football-data.org/v4/matches?dateFrom=") + a + "&dateTo=" + b + "&competitions=PL"; };
     auto list = [](std::vector<std::string> v) { std::string o = "{\"filters\":{\"matches\":0},\"resultSet\":{\"count\":3},\"matches\":["; for (size_t i = 0; i < v.size(); i++) o += (i ? "," : "") + v[i]; return o + "]}"; };
+    auto panel = [&](uint32_t t) { std::string o; for (auto* m : footPanel(t, old)) o += std::string(m->h) + " " + std::to_string(m->hs) + "-" + std::to_string(m->as) + " " + m->a + " " + m->state + ";"; return o; };
     g_web[url("2026-12-26", "2027-01-01")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "TIMED", "MUN", "NEW", -1, 0), matchJson(2, "2026-12-26T15:00:00Z", "TIMED", "LIV", "ARS", -1, 0), matchJson(3, "2026-12-28T20:00:00Z", "SCHEDULED", "CHE", "TOT", -1, 0), matchJson(4, "2026-12-26T15:00:00Z", "POSTPONED", "EVE", "WHU", -1, 0)})};
-    CHECK(fetchFootball(noon) && matches.size() == 3 && g_lastHeaders["X-Auth-Token"] == "FB-KEY" && errFoot.startsWith("ok"));
-    CHECK(linesText(footLines(noon)) == "LIV V ARS|15:00;MUN V NEW|12:30;");                      // the followed team first
+    CHECK(fetchFootball(noon) && matches.size() == 3 && g_lastHeaders["X-Auth-Token"] == "FB-KEY" && errFoot.startsWith("ok") && panel(noon) == "");       // nothing is being played: the board carries on
     CHECK(footNextAsk(noon) == noon + 900);                                                         // a quarter of an hour before the first kick-off
     CHECK(footNextAsk(noon + 1000) == noon + 1860 && footNextAsk(noon + 2000) == noon + 2100);       // a minute after it, then every 100 seconds
     // the next look asks for today and tomorrow only, and keeps the days further on
     g_web[url("2026-12-26", "2026-12-27")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "IN_PLAY", "MUN", "NEW", 0, 0), matchJson(2, "2026-12-26T15:00:00Z", "TIMED", "LIV", "ARS", -1, 0)})};
-    CHECK(fetchFootball(noon + 2100) && matches.size() == 3 && linesText(footLines(noon + 2100)) == "MUN 0-0 NEW|;LIV V ARS|15:00;" && footLines(noon + 2100)[0].lc == 3);
-    // a goal and a red card: shown for half a minute each, above the Display order
+    CHECK(fetchFootball(noon + 2100) && matches.size() == 3 && panel(noon + 2100) == "MUN 0-0 NEW l;" && !old);
+    CHECK(panel(noon + 2100 + 601) == "MUN 0-0 NEW l;" && old && panel(noon + 2100 + 1801) == "");       // no news for ten minutes: dimmer; for thirty: gone
+    // a goal and a red card
     g_web[url("2026-12-26", "2026-12-27")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "IN_PLAY", "MUN", "NEW", 0, 1, ",\"bookings\":[{\"minute\":9,\"team\":{\"id\":57},\"card\":\"RED_CARD\"},{\"team\":{\"id\":57},\"card\":\"YELLOW\"}]"), matchJson(2, "2026-12-26T15:00:00Z", "TIMED", "LIV", "ARS", -1, 0)})};
     CHECK(fetchFootball(noon + 2200) && goals.size() == 2 && !goals[0].red && !goals[0].home && goals[1].red && goals[1].home);
-    exitNote(); testActive = false; tick(100); CHECK(goalOn && litPixels() > 100 && dma->G[8][64 - 10] + litPixels() > 0); tick(29000); CHECK(goalOn && goals.size() == 2); tick(2000); CHECK(goalOn && goals.size() == 1); tick(31000); CHECK(!goalOn && goals.empty());
-    // a message is never interrupted, and it ends a goal
-    goals.push_back({false, matches[0], true}); tick(100); CHECK(goalOn); noteText("HELLO"); tick(100); CHECK(noteMode && boardText() == "HELLO"); tick(1000); exitNote(); tick(100); CHECK(!goalOn && goals.empty());
-    // half time, full time, refused, wrong key, a changed service: the saved scores stay
-    g_web[url("2026-12-26", "2026-12-27")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "PAUSED", "MUN", "NEW", 1, 1), matchJson(2, "2026-12-26T15:00:00Z", "FINISHED", "LIV", "ARS", 3, 2)})};
-    fetchFootball(noon + 9000); CHECK(goals.empty() && linesText(footLines(noon + 9000)) == "MUN 1-1 NEW|HT;LIV 3-2 ARS|FT;");       // too long ago for its goals to be news
+    // one ruled out is no goal; behind a message or Spotify they are dropped
+    std::string one0 = list({matchJson(1, "2026-12-26T12:30:00Z", "IN_PLAY", "MUN", "NEW", 0, 0)}), one1 = list({matchJson(1, "2026-12-26T12:30:00Z", "IN_PLAY", "MUN", "NEW", 0, 1)});
+    goals.clear(); g_web[url("2026-12-26", "2026-12-27")] = {200, one0}; fetchFootball(noon + 2300); CHECK(goals.empty());
+    playMode = 1; g_web[url("2026-12-26", "2026-12-27")] = {200, one1}; fetchFootball(noon + 2400); CHECK(goals.empty()); playMode = 0;
+    // half time, then the final score: half an hour from the moment it was seen to end
+    g_web[url("2026-12-26", "2026-12-27")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "PAUSED", "MUN", "NEW", 1, 1), matchJson(2, "2026-12-26T15:00:00Z", "TIMED", "LIV", "ARS", -1, 0)})};
+    fetchFootball(noon + 5000); CHECK(goals.empty() && panel(noon + 5000) == "MUN 1-1 NEW h;");                  // too long ago for its goals to be news
+    g_web[url("2026-12-26", "2026-12-27")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "FINISHED", "MUN", "NEW", 2, 1), matchJson(2, "2026-12-26T15:00:00Z", "TIMED", "LIV", "ARS", -1, 0)})};
+    fetchFootball(noon + 8700); fetchFootball(noon + 9000); CHECK(panel(noon + 8700) == "MUN 2-1 NEW f;" && panel(noon + 8700 + 1799) == "MUN 2-1 NEW f;" && panel(noon + 8700 + 1800) == "");
     for (auto c : {std::make_pair(429, "asked to wait"), {403, "key refused"}, {200, "unexpected reply"}}) { g_web[url("2026-12-26", "2026-12-27")] = {c.first, "{}"}; CHECK(!fetchFootball(noon + 9100) && has(errFoot.s, c.second) && matches.size() == 3); }
-    // nothing today: the next matches; only the followed teams when that is ticked
-    CHECK(linesText(footLines(noon + 86400)) == "CHE V TOT|MON 20:00;");
-    fbOnly = true; fbWide = ""; CHECK(fetchFootball(noon) && matches.size() == 1 && String(matches[0].h) == "LIV");
-    // a Saturday with a match in every league: nine lines at most, and the memory stays small
-    fbOnly = false; fbWide = ""; { std::vector<std::string> v; for (int i = 0; i < 150; i++) v.push_back(matchJson(100 + i, "2026-12-26T15:00:00Z", "TIMED", i == 149 ? "LIV" : "AAA", "BBB", -1, 0)); g_web[url("2026-12-26", "2027-01-01")] = {200, list(v)}; }
-    CHECK(fetchFootball(noon) && matches.size() == 64 && footLines(noon).size() == 9 && footLines(noon)[0].left == "LIV V BBB");
-    // the settings page
+    // results that were final before the board looked are not brought up
+    matches.clear(); g_web[url("2026-12-26", "2026-12-27")] = {200, list({matchJson(1, "2026-12-26T12:30:00Z", "FINISHED", "MUN", "NEW", 2, 1)})}; fetchFootball(noon + 9200); CHECK(matches.size() == 1 && panel(noon + 9200) == "");
+    // a long reply is cut, so the memory stays small
+    fbWide = ""; { std::vector<std::string> v; for (int i = 0; i < 150; i++) v.push_back(matchJson(100 + i, "2026-12-26T15:00:00Z", "TIMED", "AAA", "BBB", -1, 0)); g_web[url("2026-12-26", "2027-01-01")] = {200, list(v)}; }
+    CHECK(fetchFootball(noon) && matches.size() == 64);
+    // the settings page: the key and nothing else
     fbKey = ""; featFootball = false;
-    server.page("POST", "/feeds/set", {{"f","2"},{"fbKey","NEW-KEY"},{"fc0","PL"},{"fc1","CL"},{"fc2","PL"},{"fbTeams","ars liv"},{"fbGoals","1"}}); CHECK(fbKey == "NEW-KEY" && fbComps == "PL,CL" && fbTeams == "ARS, LIV" && !fbOnly && fbGoals);
-    CHECK(has(page("/feeds/set?f=2"), "placeholder='*****'") && has(server.lastBody, "name=fbKey__clear") && !has(server.lastBody, "NEW-KEY"));
-    server.page("POST", "/feeds/set", {{"f","2"},{"fc0",""},{"fc1","CL"}}); CHECK(fbComps == "" && !fbGoals && fbKey == "NEW-KEY");      // "All competitions"
-    fbKey = key0; fbTeams = teams0; fbComps = comps0; fbOnly = only0; fbGoals = true; matches.clear(); fbAt = 0; footAnyAt = 0; }
+    server.page("POST", "/feeds/set", {{"f","2"},{"fbKey","NEW-KEY"}}); CHECK(fbKey == "NEW-KEY");
+    CHECK(has(page("/feeds/set?f=2"), "placeholder='*****'") && has(server.lastBody, "name=fbKey__clear") && !has(server.lastBody, "NEW-KEY") && !has(server.lastBody, "<select") && !has(server.lastBody, "Teams to follow"));
+    fbKey = key0; fbOn = false; matches.clear(); goals.clear(); fbAt = 0; }
 
   // ---- the master switch ----
   { featWeather = true; wx.ok = true; CHECK(infoAvailable(IP_WEATHER) && press("builtin", "/feeds/builtin") == "/feeds/builtin" && !builtinOn && !infoAvailable(IP_WEATHER) && prefPutInt()["bltOn"] == 0);
@@ -1593,12 +1592,12 @@ void v2101tests(bool upgraded) {
   t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); g_web.clear(); g_asked.clear();
   if (upgraded) {
     n["setv"] = 29; n["bltOn"] = 1; n["fWx"] = 1; n["fFeed"] = 1; n["useHa"] = 1; n["haLinked"] = 1; n["cLarge"] = 1; n["aClock"] = 0; n["splOn"] = 0;
-    t["haUrl"] = "http://192.168.1.50:8123"; t["haToken"] = "TOKEN-1"; t["haOn"] = "\nsensor.hall\n"; t["fdGOff"] = "\nm:fiat\n"; t["wxPlace"] = "LEEDS"; t["fbTeams"] = "LIV"; t["mqHost"] = "192.168.1.103"; t["apass"] = "pauls-own-pass";
+    t["haUrl"] = "http://192.168.1.50:8123"; t["haToken"] = "TOKEN-1"; t["haOn"] = "\nsensor.hall\n"; t["fdGOff"] = "\nm:fiat\n"; t["wxPlace"] = "LEEDS"; t["fbKey"] = "FB-KEY"; n["fFoot"] = 1; t["fbTeams"] = "LIV"; t["fbComps"] = "PL,CL"; n["fbOnly"] = 1; n["fbGoals"] = 0; t["mqHost"] = "192.168.1.103"; t["apass"] = "pauls-own-pass";
   }
   loadSettings(); loadFeatures(); loadWaiting();
   server.headers.clear(); server.authOk = true; apMode = false; WiFi.connected = true; feedClear();
   CHECK(String(FW_VERSION) == "2.10.1");
-  if (upgraded) CHECK(featWeather && featFeed && useHa && haLinked && haToken == "TOKEN-1" && haOn == "\nsensor.hall\n" && feedGroupsOff == "\nm:fiat\n" && wxPlace == "LEEDS" && fbTeams == "LIV" && !alwaysClock && !splashOn && clockLarge && adminPass == "pauls-own-pass");
+  if (upgraded) CHECK(featWeather && featFeed && useHa && haLinked && haToken == "TOKEN-1" && haOn == "\nsensor.hall\n" && feedGroupsOff == "\nm:fiat\n" && wxPlace == "LEEDS" && fbKey == "FB-KEY" && footReady() && !footOn() && prefRemoved().count("fbTeams") && prefRemoved().count("fbComps") && prefRemoved().count("fbOnly") && prefRemoved().count("fbGoals") && !alwaysClock && !splashOn && clockLarge && adminPass == "pauls-own-pass");
   auto press = [&](const char* url, const char* k, const char* back, const char* on) {
     if (on) server.page("POST", url, {{"k",k},{"back",back},{"on",on}}); else server.page("POST", url, {{"k",k},{"back",back}});
     return server.sent["Location"]; };
@@ -1634,6 +1633,33 @@ void v2101tests(bool upgraded) {
     server.page("GET", "/feeds/set", {{"f","4"}}); CHECK(server.sent["Location"] == "/feeds/builtin");
     for (const char* p : {"/", "/diag", "/diag/report", "/feeds"}) { server.page("GET", p); CHECK(!has(server.lastBody, "Stock market")); }
     n = n0; t = t0; loadFeatures(); }
+  // ---- football: the button on Home, and what the panel does ----
+  { featFootball = false; fbKey = "FB-KEY"; fbOn = false; errFoot = ""; builtinOn = true; featWeather = featNews = featCountdown = featFeed = useHa = false; exitNote(); endInfo(); testActive = false; stopAnimation(); stopPlaying(); matches.clear(); goals.clear(); bool clk = alwaysClock; alwaysClock = true;
+    auto home = [&] { server.page("GET", "/"); return server.lastBody; }; auto foot = [&](const char* on) { server.page("POST", "/football", {{"on",on}}); };
+    CHECK(!has(home(), "football scores")); foot("1"); CHECK(!fbOn);                                           // not switched on in Built-in feeds
+    server.page("GET", "/feeds/builtin"); CHECK(has(server.lastBody, "No button on Home"));
+    press("/feeds/toggle", "b:2", "/feeds/builtin", "1"); server.page("GET", "/feeds/builtin"); CHECK(featFootball && !has(server.lastBody, "No button on Home") && has(server.lastBody, "Button on Home"));
+    CHECK(has(home(), "<button class=fb>Show football scores") && !has(home(), "Stop football")); server.page("GET", "/api/playing"); CHECK(has(server.lastBody, "\"fb\":\"off\""));
+    prefPutInt().clear(); foot("1"); foot("1"); CHECK(fbOn && prefPutInt()["fbOn"] == 1 && has(home(), "<button class=alt>Stop football scores") && !footShow); tick(1000); CHECK(!footShow);       // no match on: the board carries on
+    uint32_t now = time(nullptr); const char* T[][2] = {{"ARS","BOU"},{"BHA","EVE"},{"CHE","AVL"},{"LIV","NEW"},{"SUN","NOT"}};
+    for (int i = 0; i < 5; i++) { Match m; m.id = i + 1; m.ko = now - 3000 + i; m.state = i == 1 ? 'h' : 'l'; strcpy(m.h, T[i][0]); strcpy(m.a, T[i][1]); m.hs = i; matches.push_back(m); }
+    fbAt = now; fbNext = now + 90000; tick(1000); CHECK(footShow && showingText() == "football" && infoPage < 0);
+    auto shot = [&] { std::vector<int> v; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (!(y < 8 && x > W - 46)) v.push_back((dma->R[y][x] ? 1 : 0) + (dma->G[y][x] ? 2 : 0)); return v; };
+    auto rows = [&](int y0, int y1) { int k = 0; for (int y = y0; y < y1; y++) for (int x = 0; x < 80; x++) k += dma->R[y][x] || dma->G[y][x]; return k; };
+    footStart = millis(); footDraw = 0; tick(600); auto one = shot(); CHECK(rows(0, 9) && rows(11, 20) && rows(22, 31));
+    { int red = 0, notRed = 0; for (int y = 22; y < 31; y++) for (int x = 0; x < 17; x++) if (dma->R[y][x] || dma->G[y][x]) (dma->R[y][x] && !dma->G[y][x] ? red : notRed)++; CHECK(red > 10 && !notRed); }       // the teams are red
+    { int k = 0; for (int y = 0; y < 5; y++) for (int x = W - 30; x < W; x++) k += dma->R[y][x] > 0; CHECK(k > 5); }                // the mini clock
+    tick(10000); auto two = shot(); CHECK(two != one && rows(0, 9) && rows(11, 20) && !rows(22, 31)); tick(10000); CHECK(shot() == one);
+    CHECK(!ordNow || ordNow == 'c'); CHECK(!infoAvailable(IP_NEWS) && footShow);
+    // goals: half a minute each, one after another, then the scores
+    goals.push_back({false, matches[0], true}); goals.push_back({true, matches[1], false}); tick(100); CHECK(goalOn && showingText() == "goal" && goals.size() == 2); tick(29000); CHECK(goals.size() == 2); tick(1500); CHECK(goalOn && goals.size() == 1); tick(30500); CHECK(!goalOn && goals.empty() && footShow && showingText() == "football" && shot() != two);
+    // a message is not interrupted and ends a goal; the scores come back after it
+    goals.push_back({false, matches[0], true}); tick(100); CHECK(goalOn); noteText("HELLO"); tick(100); CHECK(noteMode && boardText() == "HELLO"); tick(1000); exitNote(); tick(600); CHECK(!goalOn && goals.empty() && footShow);
+    // the last match ends: the results for half an hour, then the board as usual
+    for (auto& m : matches) { m.state = 'f'; m.ended = time(nullptr); } tick(1000); CHECK(footShow); for (auto& m : matches) m.ended = time(nullptr) - 1801; tick(1000); CHECK(!footShow && showingText() == "clock");
+    for (auto& m : matches) m.state = 'l'; fbAt = time(nullptr); tick(1000); CHECK(footShow); foot("0"); CHECK(!fbOn && !footShow && showingText() == "clock" && prefPutInt()["fbOn"] == 0);
+    foot("1"); CHECK(footShow); builtinOn = true; press("/feeds/toggle", "builtin", "/feeds", "0"); CHECK(!footShow && !has(home(), "football scores")); builtinOn = true;
+    foot("0"); featFootball = false; fbKey = ""; matches.clear(); fbAt = fbNext = 0; alwaysClock = clk; }
   // ---- the news has no counter ----
   { bool clk = alwaysClock; alwaysClock = false; headlines.clear(); for (int i = 0; i < 8; i++) headlines.push_back("HEADLINE"); infoPage = IP_NEWS; infoStart = infoBegan = millis(); drawInfo();
     int word = 0, rest = 0; for (int y = 0; y < 10; y++) for (int x = 0; x < W; x++) if (canvas.getBuffer()[y * W + x]) (x < 24 ? word : rest)++;
@@ -1813,7 +1839,7 @@ int main() {
       auto shot = [&](int p, const char* name) { infoPage = p; infoStart = infoBegan = millis(); drawInfo(); keep("/preview.bmp", name); };
       shot(IP_FEED, "panel-ha.bmp");
       for (auto x : {std::make_tuple("ARS", "CHE", 'l'), {"MUN", "NEW", 'h'}, {"LIV", "EVE", 'u'}}) { Match m; strcpy(m.h, std::get<0>(x)); strcpy(m.a, std::get<1>(x)); m.state = std::get<2>(x); m.ko = time(nullptr) - (m.state == 'u' ? -60 : 3000); m.hs = 2; m.as = 1; matches.push_back(m); }
-      shot(IP_FOOT, "panel-football.bmp"); endInfo(); goals.push_back({false, matches[0], true}); goalStart = millis(); drawGoal(); keep("/preview.bmp", "panel-goal.bmp"); goals[0].red = true; drawGoal(); keep("/preview.bmp", "panel-red-card.bmp"); goals.clear(); goalOn = false; matches.clear();
+      endInfo(); fbKey = "K"; featFootball = fbOn = true; matches.back().state = 'l'; matches.back().ko = time(nullptr) - 2000; fbAt = time(nullptr); footStart = millis(); drawFootball(); keep("/preview.bmp", "panel-football.bmp"); keep("/", "home-football.html"); goals.push_back({false, matches[0], true}); goalStart = millis(); drawGoal(); keep("/preview.bmp", "panel-goal.bmp"); goals[0].red = true; drawGoal(); keep("/preview.bmp", "panel-red-card.bmp"); goals.clear(); goalOn = false; matches.clear(); fbKey = ""; featFootball = fbOn = false; footShow = false;
       useHa = false; haLinked = false; haForget(); }
     // Show what's playing: the Home page with its button, and the panel
     { exitNote(); long now = (long)time(nullptr);

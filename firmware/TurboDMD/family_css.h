@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: 60ae9f0395093548dc151a71f8375d6d9659e05a84b9c6e215779042cdb4bbd8
+// SHA-256 of family.css: 247aa3c5f28bb01f3e7b66f0f73be503940cbd3d11583c853bd4f1594d4c5592
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -142,7 +142,7 @@ const char FAMILY_CSS[] PROGMEM =
   ".f .otr{display:flex;align-items:center;gap:10px;margin:0}.f .otr select{flex:1;min-width:0;min-height:36px;padding-top:4px;padding-bottom:4px}.pform .two{margin-bottom:0}.pform label{margin:2px 12px 2px 0;white-space:nowrap}.pform input,.pform select{min-height:34px;padding-top:4px;padding-bottom:4px}\n"
   ".ptick{flex:1;min-width:0;align-self:center;font-size:14px}.pform .ptick label{margin:4px 0}\n"
   ".hplay{display:flex;flex-direction:column;gap:8px;width:244px;max-width:100%;margin:36px auto 8px}.banner~.hplay,.acts~.hplay{margin-top:14px}.hplay select,.hplay button{width:100%;margin:0}\n"
-  ".hplay button{padding:10px 8px;background:#1ed760;color:#111;font-weight:700}.hplay button.alt{background:var(--alt);color:var(--text)}\n"
+  ".hplay button{padding:10px 8px;background:#1ed760;color:#111;font-weight:700}.hplay button.fb{background:#7a3ff2;color:#fff}.hplay button.alt{background:var(--alt);color:var(--text)}main .hplay~.hplay{margin-top:12px}\n"
   ".signout{margin-top:14px}\n"
   ".rpage{display:flex;flex-direction:column;gap:8px;height:calc(100vh - 285px);height:calc(100dvh - 285px);min-height:220px}\n"
   ".rpage textarea{flex:1 1 auto;min-height:0;width:100%;resize:none}.rpage p,.rpage .plist{margin:0}\n"
