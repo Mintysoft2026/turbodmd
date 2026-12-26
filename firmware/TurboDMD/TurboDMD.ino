@@ -135,8 +135,8 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 //         Assistant's readings read directly from its address with an access token (it no longer controls
 //         the board), Mini clock setup under Settings, the feeds always in mixed colours, and a Firmware
 //         update page that looks for a new version by itself.
-// 2.10.1 = ON/OFF buttons change the moment they are touched; the stock market as a ticker; Spotify's readings only
-//         while music plays; fuller names beside the mini clock; a stock index that did not answer is asked again soon.
+// 2.10.1 = ON/OFF buttons change the moment they are touched; the stock market feed went (no dependable source);
+//         Spotify's readings only while music plays; fuller names beside the mini clock; no counter on the news.
 #define FW_VERSION "2.10.1"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
@@ -165,7 +165,7 @@ struct FeedPiece {
   String full;              // Home Assistant's own name for it, for the pages
 };
 // A request's options: whether the certificate is checked, whether a redirect is followed, how long to wait
-struct GetOpts { bool verify = false, redirect = true; int timeoutMs = 8000; const char* agent = nullptr; const char* accept = nullptr; };
+struct GetOpts { bool verify = false, redirect = true; int timeoutMs = 8000; };
 // A reply read through a small buffer, so a long list can be taken one entry at a time (see eachObject)
 struct NetReader {
   HTTPClient& h; Stream& s; long left; uint8_t buf[256]; int at = 0, n = 0;
@@ -184,12 +184,10 @@ struct NetReader {
   }
   size_t readBytes(char* b, size_t want) { size_t k = 0; int c; while (k < want && (c = read()) >= 0) b[k++] = (char)c; return k; }
 };
-// One index or share, as the stock market last gave it (0 = not known)
-struct Quote { String code; bool have = false, hasPct = false, missing = false; double level = 0, pct = 0; uint32_t opens = 0, closes = 0, bad = 0, at = 0; int tries = 0; };
 // One football match. state: u to come, l being played, h half time, f finished
 struct Match { uint32_t id = 0, ko = 0, hid = 0, aid = 0; char state = 'u'; char comp[5] = "", h[5] = "", a[5] = ""; uint8_t hs = 0, as = 0, hr = 0, ar = 0; };
 struct Goal { bool red; Match m; bool home; };
-// One line of the football and stock market screens: words, a figure, and their colours (see feedColour)
+// One line of the football screen: words, a figure, and their colours (see feedColour)
 struct ListLine { String left; uint8_t lc; String right; uint8_t rc; };
 // One Home Assistant state, as the panel shows it
 struct HaItem { String id, full, text; int kind = -1; bool hasValue = false; double value = 0; String unit; uint8_t level = 0; };
@@ -1080,7 +1078,7 @@ void infoText(const String& s, int x, int y, uint8_t colour, int align = 0, int 
 }
 
 // ---------------- feature switches ----------------
-bool featTimer, featWeather, featNews, featStocks, featFootball, featCountdown;
+bool featTimer, featWeather, featNews, featFootball, featCountdown;
 bool builtinOn = true;    // 2.10.0: one switch for all the built-in feeds together
 bool featFeed;            // data feed pieces over MQTT (shared-contract.md section 3)
 bool useHa = false;       // the Home Assistant feeds are switched on (their own page has the switch)
@@ -1101,7 +1099,6 @@ bool setupDone = false;                           // 2.8.0: a home Wi-Fi network
 String wxLat, wxLon, wxPlace;
 String newsUrl;
 String fbKey, fbComps, fbTeams; bool fbOnly = false, fbGoals = true;   // football-data.org key; competitions ("PL,CL", "" = all) and teams ("ARS, LIV")
-String stIndices, stShares;            // the stock market: "^FTSE,^DJI" and "VOD.L, AAPL"
 String cdName, cdDate;    // countdown to a date (YYYY-MM-DD)
 // The broker Mintyserver sends its readings to (MQTT)
 String mqHost, mqUser, mqPass; int mqPort;
@@ -1125,7 +1122,6 @@ void loadFeatures() {
   featTimer    = false;                               // Timers went in 2.2.0
   featWeather  = prefs.getBool("fWx", false);
   featNews     = prefs.getBool("fNews", false);
-  featStocks   = prefs.getBool("fStock", false);
   featFootball = prefs.getBool("fFoot", false);
   bool before210 = !prefs.isKey("bltOn");             // saved by 2.9.1 or older (or never)
   builtinOn    = prefs.getBool("bltOn", true);
@@ -1153,7 +1149,6 @@ void loadFeatures() {
   fbKey        = prefs.getString("fbKey", "");
   fbComps      = prefs.getString("fbComps", "PL"); fbTeams = prefs.getString("fbTeams", "");
   fbOnly       = prefs.getBool("fbOnly", false); fbGoals = prefs.getBool("fbGoals", true);
-  stIndices    = prefs.getString("stIdx", "^FTSE,^FTMC,^IXIC,^DJI"); stShares = prefs.getString("stShr", "");
   String oldTeam = prefs.getString("fbTeam", "");
   cdName       = prefs.getString("cdName", "CHRISTMAS");
   cdDate       = prefs.getString("cdDate", "2027-12-25");
@@ -1171,8 +1166,14 @@ void loadFeatures() {
   adminPass    = prefs.getString("apass", ADMIN_PASS);
   wifiSsid     = prefs.getString("wssid", ""); setupDone = prefs.getBool("wnew", false);
   wifiPass     = prefs.getString("wpass", "");
+  bool hadStocks = prefs.isKey("fStock") || prefs.isKey("stIdx") || prefs.isKey("stShr");
   prefs.end();
   if (!hostName.length()) hostName = DEFAULT_HOSTNAME;
+  if (hadStocks) {                  // the stock market feed: 2.10.0 only, removed in 2.10.1
+    prefs.begin("runboard", false);
+    for (const char* k : {"fStock", "stIdx", "stShr"}) if (prefs.isKey(k)) prefs.remove(k);
+    prefs.end();
+  }
   if (before210) upgradeTo210(oldTeam);
   if (movedUrl) saveFeatures();     // store the new address too (1.2.4 only changed it in memory, every start)
 }
@@ -1196,7 +1197,7 @@ void upgradeTo210(const String& oldTeam) {
 }
 void saveFeatures() {
   prefs.begin("runboard", false);
-  prefs.putBool("bltOn", builtinOn); prefs.putBool("fStock", featStocks);
+  prefs.putBool("bltOn", builtinOn);
   prefs.putBool("fWx", featWeather);    prefs.putBool("fNews", featNews);
   prefs.putBool("fFoot", featFootball); prefs.putBool("fCount", featCountdown);
   prefs.putBool("fFeed", featFeed); prefs.putString("feedPfx", feedPrefix);
@@ -1214,7 +1215,6 @@ void saveFeatures() {
   prefs.putString("newsUrl", newsUrl);
   prefs.putString("fbKey", fbKey); prefs.putString("fbComps", fbComps); prefs.putString("fbTeams", fbTeams);
   prefs.putBool("fbOnly", fbOnly); prefs.putBool("fbGoals", fbGoals);
-  prefs.putString("stIdx", stIndices); prefs.putString("stShr", stShares);
   prefs.putString("cdName", cdName); prefs.putString("cdDate", cdDate);
   prefs.putString("mqHost", mqHost); prefs.putInt("mqPort", mqPort); prefs.putString("mqUser", mqUser); prefs.putString("mqPass", mqPass);
   prefs.putString("updUrl", updateUrl); prefs.putBool("updVerify", updateVerify);
@@ -1309,7 +1309,7 @@ void serviceTimer() {
 // ---------------- live info ----------------
 struct Weather { bool ok = false; float temp = 0, hi = 0, lo = 0, wind = 0; int code = 0, rain = 0; } wx;
 std::vector<String> headlines;
-String errWx, errNews, errStock, errFoot;    // last problem, shown on the feed's row
+String errWx, errNews, errFoot;    // last problem, shown on the feed's row
 unsigned long nextWx = 0, nextNews = 0;
 bool featureOn(bool feat) { return builtinOn && feat; }
 long daysFromCivil(int y, int m, int d);
@@ -1498,70 +1498,6 @@ void footNews(const std::vector<Match>& old, const std::vector<Match>& now) {
   }
 }
 
-// ---------------- stock market (2.10.0) ----------------
-// The same feed as Mintyserver's, from the chart service behind Yahoo Finance's own web pages. No key.
-// REPLACE THIS SOURCE BEFORE BOARDS ARE SOLD: it is not an official service, Yahoo gives no permission
-// for its use in a product, and it can change or stop without notice.
-// Asked every 15 minutes while a chosen market is open and for 20 minutes after it closes, then not
-// until the next opening time. One that did not answer is asked again, before the others, at the next
-// quarter of an hour, whatever its market is doing.
-const int ST_N = 8, ST_MAX = 4, ST_SHARES = 2;
-const char* const ST_INDEX[ST_N][3] = {{"^FTSE", "FTSE 100", "FTSE"}, {"^FTMC", "FTSE 250", "FTSE250"}, {"^IXIC", "Nasdaq", "NASDAQ"}, {"^DJI", "Dow Jones", "DOW"},
-  {"^GSPC", "S&P 500", "S&P 500"}, {"^GDAXI", "DAX", "DAX"}, {"^FCHI", "CAC 40", "CAC 40"}, {"^N225", "Nikkei 225", "NIKKEI"}};
-const uint32_t ST_EVERY_S = 900, ST_SETTLE_S = 1200, ST_REFUSED_S = 1800, ST_SLOW_S = 6 * 3600, ST_DIM_S = 1800, ST_DROP_S = 24 * 3600;
-// the service turns away anything that does not look like a browser
-const char* const ST_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
-std::vector<Quote> quotes;
-std::vector<int> stAsk;                  // the ones to ask in this round, as places in quotes
-uint32_t stNext = 0; int stAt = -1, stGood = 0, stFails = 0; String stLast, stSome;   // the round in progress: the number being asked, how many answered
-std::vector<String> stockShares() { return listOf(stShares, ST_SHARES, ".-^="); }
-std::vector<String> stockCodes() {
-  std::vector<String> l;
-  for (auto& c : listOf(stIndices, ST_MAX, "^")) for (auto& i : ST_INDEX) if (c == i[0]) l.push_back(c);
-  for (auto& c : stockShares()) l.push_back(c);
-  return l;
-}
-String stockShort(const String& code) {
-  for (auto& i : ST_INDEX) if (code == i[0]) return i[2];
-  String s = code; int dot = s.indexOf('.'); if (dot > 0) s = s.substring(0, dot);
-  while (s.startsWith("^")) s = s.substring(1);
-  return s.substring(0, 8);
-}
-bool parseQuote(JsonDocument& d, Quote& q) {
-  JsonVariantConst m = d["chart"]["result"][0]["meta"];
-  if (!m["regularMarketPrice"].is<double>()) return false;
-  q.level = m["regularMarketPrice"].as<double>(); q.have = true; q.missing = false; q.bad = 0; q.tries = 0;
-  double prev = m["chartPreviousClose"] | (m["previousClose"] | 0.0);
-  q.hasPct = prev != 0; q.pct = q.hasPct ? (q.level - prev) / prev * 100 : 0;
-  q.opens = m["currentTradingPeriod"]["regular"]["start"] | 0UL; q.closes = m["currentTradingPeriod"]["regular"]["end"] | 0UL;
-  return true;
-}
-bool stockShown(const Quote& q, uint32_t now) { return q.have && !(q.bad && now - q.bad > ST_DROP_S); }     // failing for a day: not shown
-bool stockAny() { uint32_t now = time(nullptr); for (auto& q : quotes) if (stockShown(q, now)) return true; return false; }
-std::vector<ListLine> stockLines(uint32_t now) {
-  std::vector<ListLine> out;
-  for (auto& q : quotes) {
-    if (!stockShown(q, now)) continue;
-    char b[24]; int n = fabs(q.level) >= 1000 ? snprintf(b, sizeof(b), "%ld", lround(q.level)) : snprintf(b, sizeof(b), "%.2f", q.level);
-    if (q.hasPct && n < 14) snprintf(b + n, sizeof(b) - n, " %+.1f%%", q.pct);
-    uint8_t old = q.bad && now - q.bad > ST_DIM_S ? 8 : 0;                             // failing for half an hour: dimmer
-    out.push_back({stockShort(q.code), (uint8_t)(1 | old), b, (uint8_t)((q.hasPct && q.pct > 0 ? 3 : q.hasPct && q.pct < 0 ? 5 : 2) | old)});
-  }
-  return out;
-}
-bool stockFailing(const Quote& q) { return (q.bad || !q.have) && !q.missing; }     // it did not answer last time
-uint32_t stockNextOf(const Quote& q, uint32_t now) {
-  if (stockFailing(q)) return now + (q.tries < 4 ? ST_EVERY_S : ST_SLOW_S);
-  if (!q.opens || !q.closes) return now + ST_SLOW_S;
-  if (now >= q.opens && now < q.closes + ST_SETTLE_S) return now + ST_EVERY_S;
-  uint32_t t = q.opens; while (t <= now || (t / 86400 + 4) % 7 % 6 == 0) t += 86400;      // the next weekday, same time (day 0 was a Thursday)
-  return t + 60;
-}
-uint32_t stockNextAsk(uint32_t now) {
-  uint32_t at = 0;
-  for (auto& q : quotes) { uint32_t t = stockNextOf(q, now); if (!at || t < at) at = t; }
-  return at ? at : now + ST_SLOW_S;
-}
 // RSS: collect the <title> of each <item>. readByte() returns -1 at the end.
 String decodeEntities(String s) {
   s.replace("<![CDATA[", ""); s.replace("]]>", "");
@@ -1943,8 +1879,7 @@ template <class F> int httpGet(const String& url, F body, const char* hName = nu
   http.setFollowRedirects(o.redirect ? HTTPC_STRICT_FOLLOW_REDIRECTS : HTTPC_DISABLE_FOLLOW_REDIRECTS);
   bool ok = isTls ? http.begin(tls, url) : http.begin(plain, url);
   if (!ok) return -100;
-  http.setUserAgent(o.agent ? o.agent : PRODUCT_NAME "/" FW_VERSION);
-  if (o.accept) http.addHeader("Accept", o.accept);
+  http.setUserAgent(PRODUCT_NAME "/" FW_VERSION);
   if (hName) http.addHeader(hName, hVal);
   int code = http.GET();
   if (code == 200) body(http);
@@ -2002,51 +1937,6 @@ bool fetchFootball(uint32_t now) {
   matches.swap(got); fbWide = today; fbAt = now; footAnyAt = 0;
   return true;
 }
-// One index or share at a time, so the panel never waits for a whole round. One that fails keeps its
-// last figures and never holds up the others.
-// Those that did not answer last time go first, so that the same ones never lose out each time the service has
-// had enough. A closed market is left alone.
-void stockStart(uint32_t utc) {
-  std::vector<Quote> now;
-  for (auto& c : stockCodes()) { Quote q; q.code = c; for (auto& o : quotes) if (o.code == c) q = o; now.push_back(q); }
-  quotes.swap(now); stAt = 0; stGood = 0; stLast = ""; stAsk.clear();
-  for (int pass = 0; pass < 3; pass++) for (size_t i = 0; i < quotes.size(); i++) {
-    const Quote& q = quotes[i];
-    if (pass == (q.missing ? 2 : stockFailing(q) ? 0 : 1) && (pass != 1 || !q.at || utc + 120 >= stockNextOf(q, q.at))) stAsk.push_back(i);
-  }
-}
-void stockAsk(uint32_t now) {
-  bool refused = false;
-  if (stAt < (int)stAsk.size()) {
-    Quote& q = quotes[stAsk[stAt]];
-    JsonDocument f; JsonObject m = f["chart"]["result"][0]["meta"].to<JsonObject>();
-    for (const char* k : {"regularMarketPrice", "chartPreviousClose", "previousClose"}) m[k] = true;
-    m["currentTradingPeriod"]["regular"] = true;
-    bool ok = false; GetOpts o; o.redirect = false; o.agent = ST_AGENT; o.accept = "application/json";
-    int code = httpGet("https://query1.finance.yahoo.com/v8/finance/chart/" + urlEncode(q.code) + "?range=1d&interval=1d", [&](HTTPClient& h) {
-      NetReader r(h); JsonDocument d; if (!deserializeJson(d, r, DeserializationOption::Filter(f))) ok = parseQuote(d, q); }, nullptr, "", false, o);
-    if (ok) { stGood++; q.at = now; }
-    else {
-      if (!q.bad) q.bad = now;
-      q.tries++;
-      q.missing = code == 404; refused = code == 429;
-      stLast = code == 200 ? String("unexpected reply") : refused ? String("asked to wait: showing saved levels") : httpErr(code);
-      if (refused) for (size_t i = stAt + 1; i < stAsk.size(); i++) if (!quotes[stAsk[i]].bad) quotes[stAsk[i]].bad = now;      // leave the rest of this round
-    }
-    stAt++;
-  }
-  if (!refused && stAt < (int)stAsk.size()) return;
-  stAt = -1;                                                                 // the round is over
-  bool fresh = stGood > 0; for (auto& q : quotes) if (q.have && !q.bad) fresh = true;
-  if (fresh) {
-    if (stLast.length() && stLast != stSome) logEvent("Stock market, some did not answer: " + stLast);
-    stSome = stLast; stFails = 0; errStock = "ok at " + nowText(); stNext = max(stockNextAsk(now), refused ? now + ST_REFUSED_S : now); return; }
-  stFails++;
-  if (errStock != stLast) logEvent("Stock market: " + stLast);
-  errStock = stLast.length() ? stLast : String("nothing chosen");
-  stNext = now + max(ST_EVERY_S, refused ? ST_REFUSED_S : stFails >= 4 ? ST_SLOW_S : 0u);
-}
-
 // Countdown: days from today (UK date) to cdDate, -1 if not set or passed
 long daysFromCivil(int y, int m, int d) {   // days since 1970-01-01
   y -= m <= 2; long era = (y >= 0 ? y : y - 399) / 400; long yoe = y - era * 400;
@@ -2067,12 +1957,11 @@ bool liveBusyScreen();
 // Request limits no setting can get round, so a source never restricts or locks out the board's
 // owner: the shortest time between two requests to a source, and the most requests in one day.
 // When a limit is reached nothing is asked and the board keeps showing the data it already has.
-// 0 weather, 1 news, 2 stock market (one for each index or share), 3 football. The last two choose their own
-// times (stockNextAsk, footNextAsk).
-const unsigned long ASK_GAP_S[4] = {300, 300, 60, 60};
-const int ASK_DAY_MAX[4] = {150, 100, 700, 700};
-unsigned long askLast[4] = {0, 0, 0, 0}; bool askedYet[4] = {false, false, false, false};
-int askDay[4] = {-1, -1, -1, -1}, askCount[4] = {0, 0, 0, 0};
+// 0 weather, 1 news, 2 football, which chooses its own times (footNextAsk).
+const unsigned long ASK_GAP_S[3] = {300, 300, 60};
+const int ASK_DAY_MAX[3] = {150, 100, 700};
+unsigned long askLast[3] = {0, 0, 0}; bool askedYet[3] = {false, false, false};
+int askDay[3] = {-1, -1, -1}, askCount[3] = {0, 0, 0};
 int askToday() { time_t now = time(nullptr); struct tm t; localtime_r(&now, &t); return t.tm_year * 400 + t.tm_yday; }
 bool mayAsk(int i) {
   int day = askToday();
@@ -2089,24 +1978,17 @@ void serviceLiveFetch() {
   if (featureOn(featWeather) && (long)(now - nextWx) >= 0 && mayAsk(0))        { countAsk(0); fetchWeather();  note("Weather", errWx);    nextWx    = millis() + (wx.ok ? 15UL : 5UL) * 60000UL; return; }
   if (featureOn(featNews) && (long)(now - nextNews) >= 0 && mayAsk(1))         { countAsk(1); fetchNews();     note("News", errNews);     nextNews  = millis() + (headlines.size() ? 20UL : 5UL) * 60000UL; return; }
   uint32_t utc = (uint32_t)time(nullptr);
-  if (featureOn(featStocks)) {
-    if (stAt < 0 && utc >= stNext && mayAsk(2)) { stockStart(utc); askLast[2] = millis(); askedYet[2] = true; }
-    if (stAt >= 0) {
-      if (askDay[2] == askToday() && askCount[2] >= ASK_DAY_MAX[2]) { stAt = -1; stNext = utc + ST_SLOW_S; }
-      else { askCount[2]++; stockAsk(utc); return; }
-    }
-  }
-  if (featureOn(featFootball) && fbKey.length() && utc >= fbNext && mayAsk(3)) {
-    countAsk(3); String was = errFoot;
+  if (featureOn(featFootball) && fbKey.length() && utc >= fbNext && mayAsk(2)) {
+    countAsk(2); String was = errFoot;
     fbNext = fetchFootball(utc) ? footNextAsk(utc) : utc + (errFoot.startsWith("asked") ? 900 : 300);
     if (errFoot != was) note("Football", errFoot);
   }
 }
-void refetchAllSoon() { nextWx = nextNews = millis(); stNext = fbNext = 0; stAt = -1; }
+void refetchAllSoon() { nextWx = nextNews = millis(); fbNext = 0; }
 
 // ---------------- live info screens ----------------
-enum { IP_WEATHER, IP_NEWS, IP_STOCKS, IP_FOOT, IP_COUNTDOWN, IP_FEED, IP_N };
-const char* IP_NAMES[IP_N] = {"weather", "news", "stock market", "football", "countdown", "data feed"};
+enum { IP_WEATHER, IP_NEWS, IP_FOOT, IP_COUNTDOWN, IP_FEED, IP_N };
+const char* IP_NAMES[IP_N] = {"weather", "news", "football", "countdown", "data feed"};
 int infoPage = -1;              // page on screen, -1 = none
 int infoNext = 0;               // next page in the rotation
 int infoQueue = 0;              // pages still to show after a "show now" request
@@ -2398,14 +2280,13 @@ bool infoAvailable(int p) {
   switch (p) {
     case IP_WEATHER:   return featureOn(featWeather) && wx.ok;
     case IP_NEWS:      return featureOn(featNews) && headlines.size();
-    case IP_STOCKS:    return featureOn(featStocks) && stockAny();
     case IP_FOOT:      return featureOn(featFootball) && footAny();
     case IP_COUNTDOWN: return featureOn(featCountdown) && countdownDays() >= 0;
     case IP_FEED:      return feedDrawCount() > 0;
   }
   return false;
 }
-bool liveBusyScreen() { return infoPage == IP_NEWS || infoPage == IP_STOCKS || timerOnScreen() || timerAlarmOn(); }
+bool liveBusyScreen() { return infoPage == IP_NEWS || timerOnScreen() || timerAlarmOn(); }
 
 void drawWeather() {
   canvas.fillScreen(0);
@@ -2424,7 +2305,6 @@ void drawNews() {
   if (!headlines.size()) { present(true, true); return; }
   String& h = headlines[newsIdx % headlines.size()];
   infoText("NEWS", 0, 0, P_ORANGE);
-  infoText(String(newsIdx % headlines.size() + 1) + "/" + String((int)headlines.size()), 0, 0, P_DIMRED, 2);
   long px = (long)(millis() - infoStart) * 60 / 1000;           // 60 pixels a second
   int x = W - (int)px;
   canvas.setTextSize(2); canvas.setTextColor(P_TEXT); canvas.setCursor(x, 12); canvas.print(h);
@@ -2432,42 +2312,6 @@ void drawNews() {
   if (x + (int)h.length() * 12 < 0) {                            // this headline has gone past
     newsIdx++; newsShown++; infoStart = millis();
   }
-}
-// The stock market as a ticker, as in Times Square: each index or share, its level and the change on the day in
-// green or red, moving right to left one after another for as long as the feed is shown. It goes faster, up to a
-// limit, when that lets them all go by, and carries on where a short turn stopped.
-const int TK_GAP = 36, TK_SPEED = 60, TK_FASTEST = 90;      // lights
-int tkFrom = 0, tkNext = 0; unsigned long tkBegan = 0;
-int tickerWidth(const ListLine& l) { return (int)(l.left.length() + l.right.length() + 1) * 12 - 2 + TK_GAP; }
-int tickerPlan(const std::vector<ListLine>& rows, int from, unsigned long ms, int& next) {      // lights a second, and where the next turn starts
-  int n = rows.size(), end = W / 2, done = 0; if (!n) { next = 0; return TK_SPEED; }
-  for (auto& l : rows) end += tickerWidth(l);
-  int speed = constrain((int)((end * 1000UL + ms - 1) / max(1UL, ms)), TK_SPEED, TK_FASTEST);
-  end = W / 2;
-  for (int k = 0; k < n; k++) { end += tickerWidth(rows[(from + k) % n]); if (end * 1000UL <= speed * ms) done++; }
-  next = done >= n ? 0 : (from + max(1, done)) % n;
-  return speed;
-}
-void drawTicker(const std::vector<ListLine>& rows) {
-  canvas.fillScreen(0);
-  int n = rows.size(), total = 0; for (auto& l : rows) total += tickerWidth(l);
-  if (n) {
-    if (tkBegan != infoBegan) { tkBegan = infoBegan; tkFrom = tkNext; }
-    int from = tkFrom % n, speed = tickerPlan(rows, from, infoPageMs, tkNext);
-    long x = W - (long)((millis() - infoBegan) * (unsigned long)speed / 1000UL);
-    if (x < -total) x += -x / total * total;                 // round and round
-    int y = max(cornerH + 1, (H - 14) / 2);
-    canvas.setTextSize(2);
-    for (int k = 0; x < W; k++) {
-      const ListLine& l = rows[(from + k) % n]; int w = tickerWidth(l);
-      if (x + w > 0) {
-        canvas.setTextColor(l.lc); canvas.setCursor(x, y); canvas.print(l.left);
-        canvas.setTextColor(l.rc); canvas.setCursor(x + ((int)l.left.length() + 1) * 12, y); canvas.print(l.right);
-      }
-      x += w;
-    }
-  }
-  presentFeed();
 }
 // Short lines, three to a page like the readings: words on the left, a figure on the right.
 void drawList(const std::vector<ListLine>& rows) {
@@ -2522,7 +2366,6 @@ void drawInfo() {
   switch (infoPage) {
     case IP_WEATHER: drawWeather(); break;
     case IP_NEWS: drawNews(); break;
-    case IP_STOCKS: drawTicker(stockLines(time(nullptr))); break;
     case IP_FOOT: drawList(footLines(time(nullptr))); break;
     case IP_COUNTDOWN: drawCountdown(); break;
     case IP_FEED: drawFeed(); break;
@@ -2560,7 +2403,7 @@ bool serviceInfo() {
     if (!infoOrdered && infoQueue > 0) { infoQueue--; if (startNextInfo()) return true; }
     endInfo(); return false;
   }
-  if (infoPage == IP_NEWS || infoPage == IP_STOCKS ? millis() - lastInfoDraw >= 30 : millis() - lastInfoDraw >= 1000) drawInfo();
+  if (infoPage == IP_NEWS ? millis() - lastInfoDraw >= 30 : millis() - lastInfoDraw >= 1000) drawInfo();
   return true;
 }
 
@@ -3622,7 +3465,7 @@ String diagReport() {
   r += "Broker: " + mqttStatus() + "\n";
   r += "Data feed: " + feedStatus() + "\n";
   auto feat = [&](const char* n, bool on, const String& e) { r += String(n) + ": " + (on ? (e.length() ? e : String("waiting for first fetch")) : String("off")) + "\n"; };
-  feat("Weather", featWeather, errWx); feat("News", featNews, errNews); feat("Stock market", featStocks, errStock); feat("Football", featFootball, errFoot);
+  feat("Weather", featWeather, errWx); feat("News", featNews, errNews); feat("Football", featFootball, errFoot);
   r += "Countdown: " + String(featCountdown ? cdName + " " + cdDate : String("off")) + "\n";
   r += "Updates: " + updateUrl + (autoUpdate ? " (automatic on)" : " (automatic off)") + "\n";
   r += "Last update check: " + (updErr.length() ? updErr : updLatest.length() ? "ok, latest is v" + updLatest + (updAvail ? " (available)" : " (up to date)") : String("not checked yet")) + "\n";
@@ -3647,7 +3490,7 @@ std::vector<String> diagProblems() {
   if (featFeed && !mqHost.length()) p.push_back("Mintyserver feeds have no broker address yet. Add it under Feeds, Mintyserver feeds, Connection information.");
   if (haReady() && haError.length()) p.push_back("Home Assistant feeds: " + haError + ". Check Feeds, Home Assistant feeds, Connection information.");
   auto bad = [&](bool on, const String& e, const char* n) { if (builtinOn && on && e.length() && !e.startsWith("ok")) p.push_back(String(n) + ": " + e); };
-  bad(featWeather, errWx, "Weather"); bad(featNews, errNews, "News"); bad(featStocks, errStock, "Stock market"); bad(featFootball, errFoot, "Football");
+  bad(featWeather, errWx, "Weather"); bad(featNews, errNews, "News"); bad(featFootball, errFoot, "Football");
   if (updErr.length()) p.push_back("Updates: " + updErr);
   if (adminPass == ADMIN_PASS) p.push_back("The web pages still use the starting password. Change it under Settings, Wi-Fi settings.");
   return p;
@@ -4173,7 +4016,6 @@ const char* const IC_COG    = "<path d='M9.9 4.9L10 2.2L14 2.2L14.1 4.9L15.5 5.5
 String svgIcon(const char* paths) {
   return String("<svg viewBox='0 0 24 24' width=22 height=22 fill=none stroke=currentColor stroke-width=2 stroke-linecap=round stroke-linejoin=round aria-hidden=true>") + paths + "</svg>";
 }
-const char* const IC_CHART  = "<path d='M3 17l6-6 4 4 8-9'/><path d='M15 6h6v6'/>";
 const char* const IC_TEMP   = "<path d='M10 4a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z'/>";
 const char* const IC_DROP   = "<path d='M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z'/>";
 const char* const IC_BATT   = "<rect x=2 y=7 width=17 height=10 rx=2 /><path d='M22 11v2M6 10v4M10 10v4'/>";
@@ -4186,17 +4028,16 @@ const int GAUGE_PER_PAGE = 5;            // rows of readings on a phone screen t
 const int BUTTON_PER_PAGE = 4;           // and with a button or a search box as well
 const int SEARCH_FROM = 12;              // a group with more readings than this gets a search box
 // The board's own feeds, in the order they are listed
-const int BI_N = 5;
-enum { BI_WEATHER, BI_NEWS, BI_STOCKS, BI_FOOT, BI_COUNT };
-const char* const BI_NAME[BI_N]  = {"Weather", "News", "Stock market", "Football", "Countdown"};
-const char* const BI_ICON[BI_N]  = {IC_SUN, IC_NEWS, IC_CHART, IC_BALL, IC_CAL};
-bool* featPtr(int i) { bool* f[BI_N] = {&featWeather, &featNews, &featStocks, &featFootball, &featCountdown}; return f[i]; }
+const int BI_N = 4;
+enum { BI_WEATHER, BI_NEWS, BI_FOOT, BI_COUNT };
+const char* const BI_NAME[BI_N]  = {"Weather", "News", "Football", "Countdown"};
+const char* const BI_ICON[BI_N]  = {IC_SUN, IC_NEWS, IC_BALL, IC_CAL};
+bool* featPtr(int i) { bool* f[BI_N] = {&featWeather, &featNews, &featFootball, &featCountdown}; return f[i]; }
 // "" when the feed is fully set up, otherwise the few words shown beside its grey OFF
 String biNeeds(int i) {
   switch (i) {
     case BI_WEATHER: if (!wxLat.length() || !wxLon.length()) return "Needs a place"; break;
     case BI_NEWS: if (!newsUrl.startsWith("http://") && !newsUrl.startsWith("https://")) return "Needs a feed address"; break;
-    case BI_STOCKS: if (!stockCodes().size()) return "Nothing chosen"; break;
     case BI_FOOT: if (!fbKey.length()) return "Needs a football-data.org key"; break;
     case BI_COUNT: if (countdownDays() < 0) return "Needs a date"; break;
   }
@@ -4209,19 +4050,10 @@ String biStatus(int i, bool& bad) {
   bad = false;
   String need = biNeeds(i);
   if (need.length()) return need;
-  const String* err[4] = {&errWx, &errNews, &errStock, &errFoot};
-  if (i < 4 && featureOn(*featPtr(i))) {
+  const String* err[3] = {&errWx, &errNews, &errFoot};
+  if (i < 3 && featureOn(*featPtr(i))) {
     bool failing = err[i]->length() && !err[i]->startsWith("ok");
-    if (i == BI_STOCKS) {
-      String gone; for (auto& q : quotes) if (q.missing) { if (gone.length()) gone += ", "; gone += q.code; }
-      bad = true;
-      if (failing && !stockAny()) return "Not available";
-      if (gone.length()) return gone + " not found";
-      for (auto& q : quotes) if (!q.missing && !stockShown(q, time(nullptr)) && (q.bad || q.tries)) { if (gone.length()) gone += ", "; gone += stockShort(q.code); }
-      if (gone.length()) return gone + " not available";
-      if (failing) return "Not available: showing the last levels";
-      bad = false;
-    } else if (failing) {
+    if (failing) {
       bad = i == BI_WEATHER ? !wx.ok : i == BI_NEWS ? !headlines.size() : !fbAt;
       String e = *err[i]; int code = e.indexOf(" (-"); if (code > 0) e = e.substring(0, code);      // the number is for the status report
       e.setCharAt(0, toupper(e[0])); return e;
@@ -4230,7 +4062,6 @@ String biStatus(int i, bool& bad) {
   switch (i) {
     case BI_WEATHER: return wxPlace.length() ? wxPlace : wxLat + ", " + wxLon;
     case BI_NEWS: { String h = newsUrl.substring(newsUrl.indexOf("//") + 2); int e = h.indexOf('/'); return newsUrl.indexOf("bbc") >= 0 ? String("BBC News") : e > 0 ? h.substring(0, e) : h; }
-    case BI_STOCKS: { std::vector<String> l; for (auto& c : stockCodes()) l.push_back(stockShort(c)); return joinList(l, ", "); }
     case BI_FOOT: {
       if (featureOn(featFootball) && fbAt && !footAny()) return "No matches in the next week";
       if (fbTeams.length()) return fbTeams;
@@ -4344,11 +4175,6 @@ void sendFeedSet(int i, const String& msg) {
     case BI_WEATHER: h += fField("Place name" + infoI("The board uses Open-Meteo, which is free and needs no key. Find your latitude and longitude by right-clicking your town in Google Maps."), "wxPlace", wxPlace, "text", "maxlength=12") +
                  "<div class=two>" + fField("Latitude", "wxLat", wxLat) + fField("Longitude", "wxLon", wxLon) + "</div>"; break;
     case BI_NEWS: h += fField("Feed address" + infoI("Any RSS feed. The board starts with BBC News."), "newsUrl", newsUrl, "url"); break;
-    case BI_STOCKS: {
-      std::vector<String> have = listOf(stIndices, ST_MAX, "^"); have.resize(ST_MAX);
-      for (int k = 0; k < ST_MAX; k++) h += String(k % 2 ? "" : "<div class=two>") + codeSelect("Index " + String(k + 1), ("ix" + String(k)).c_str(), "None", ST_INDEX, have[k]) + (k % 2 ? "</div>" : "");
-      h += fField("Shares (optional)" + infoI("Up to two share codes with a comma between them, as on the Yahoo Finance website. For example VOD.L is Vodafone in London and AAPL is Apple."),
-                  "stShr", stShares, "text", "maxlength=40 autocapitalize=characters autocorrect=off"); break; }
     case BI_FOOT: {
       std::vector<String> have = listOf(fbComps, FB_MAX_COMPS); have.resize(FB_MAX_COMPS);
       h += fKey("football-data.org key", "fbKey", fbKey.length() > 0, "Free from football-data.org. Scores may be late.") +
@@ -4373,7 +4199,7 @@ void feedsChanged() {
 }
 void askSoon(int i) {          // that source again, as soon as its limits allow
   if (i == BI_WEATHER) nextWx = millis(); else if (i == BI_NEWS) nextNews = millis();
-  else if (i == BI_STOCKS) { stNext = 0; stAt = -1; } else if (i == BI_FOOT) { fbNext = 0; fbWide = ""; }
+  else if (i == BI_FOOT) { fbNext = 0; fbWide = ""; }
 }
 // The choices of a few drop-downs, without gaps or repeats
 template <class T> String picked(const char* name, int count, const T& items) {
@@ -4389,9 +4215,6 @@ void handleFeedSetSave() {
   switch (i) {
     case BI_WEATHER: s("wxLat", wxLat); s("wxLon", wxLon); s("wxPlace", wxPlace); wxPlace.toUpperCase(); break;
     case BI_NEWS: s("newsUrl", newsUrl); break;
-    case BI_STOCKS: {
-      stIndices = picked("ix", ST_MAX, ST_INDEX); stShares = server.arg("stShr"); stShares = joinList(stockShares(), ", ");
-      stockStart((uint32_t)time(nullptr)); stAt = -1; break; }                   // what is known already shows at once
     case BI_FOOT:
       readSecret("fbKey", fbKey);
       fbComps = server.arg("fc0").length() ? picked("fc", FB_MAX_COMPS, FB_COMPS) : String("");
@@ -4829,7 +4652,7 @@ void handleClockPreview() {       // the clock with the choices on the page, bef
 // source that is not in use is not listed, and Built-in feeds is greyed out while none is switched on.
 void handleOrderPage() {
   if (!adminOk()) return;
-  bool anyBuiltin = builtinOn && (featWeather || featNews || featStocks || featFootball || featCountdown);
+  bool anyBuiltin = builtinOn && (featWeather || featNews || featFootball || featCountdown);
   bool listed[5] = {true, true, true, featFeed, useHa}, usable[5] = {true, true, anyBuiltin, featFeed, useHa};
   for (int i = 0; i < ordN; i++) listed[ordKindIndex(ordKind[i])] = true;          // a step already in the list stays visible
   String h = pageHead("Display order", "/", true, "", true);
