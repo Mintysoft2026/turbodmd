@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 12.
+/* TurboDMD Family web style, version 13.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -183,3 +183,13 @@ details.under{display:block;margin:0 0 8px}
 .f label[hidden]{display:none}
 input[type=password]::placeholder{color:var(--text);opacity:1}
 .one main:not(:has(.actbar,.savebar,.gauge)){padding-bottom:78px}
+/* --- version 10: a way back that is easy to hit, two buttons for a message, what the panel is doing on Home, Undo. --- */
+.back{position:relative}.back::after{content:"";position:absolute;left:-14px;right:-30px;top:-11px;bottom:-11px}
+.two2{display:flex;gap:8px}.two2 .send{flex:1;padding:0 8px}.send.sec{background:var(--alt);color:var(--text)}
+.hst{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;margin:0 0 8px;padding:3px 4px 3px 14px;border:1px solid var(--accent);border-radius:12px;background:var(--card);font-weight:700}
+.hst[hidden]{display:none}.hst form{margin:0}.hst button{margin:0;min-height:44px}.hst.off{border-color:var(--bad)}.hst.off span{color:var(--dim);font-weight:400;padding-right:10px}
+.hst:not([hidden])~.stack .srow{min-height:52px;padding:4px 0}
+@media(max-height:600px){.hst:not([hidden])~.hplay{margin-top:6px!important}}
+.undo{position:fixed;left:14px;right:14px;bottom:80px;z-index:7;display:flex;align-items:center;justify-content:space-between;gap:10px;height:52px;padding:0 4px 0 14px;border-radius:12px;background:var(--text);color:#111}
+.undo b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.undo form{margin:0;flex:none}.undo button{margin:0;background:none;color:#0b5394;font-weight:800;font-size:17px}
+.sheet.ask .wide{margin-top:10px}

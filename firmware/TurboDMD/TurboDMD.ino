@@ -137,7 +137,9 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 //         update page that looks for a new version by itself.
 // 2.10.1 = Premier League scores with a button on Home; ON/OFF buttons change the moment they are touched; the stock market feed went (no dependable source);
 //         Spotify only by its button on Home; fuller names beside the mini clock; no counter on the news.
-#define FW_VERSION "2.10.1"
+// 2.11.0 = a feed that is switched on joins the Display order; a Schedule button; Home says when the panel is paused, dark or not answering; Undo after a bin;
+//          leaving a page with changes on it asks first; the way back is easier to hit
+#define FW_VERSION "2.11.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -164,6 +166,9 @@ struct FeedPiece {
   char src;                 // 'm' sent by Mintyserver, 'h' read from Home Assistant
   String full;              // Home Assistant's own name for it, for the pages
 };
+// What the last bin removed (2.11.0): 'w' a waiting message, 'h' something of Home Assistant's, 0 nothing
+struct Undo { char kind = 0; unsigned long at = 0; String what, back; WSched msg = {};
+              String gone, kindsGone; int haKind = 0, count = 0; std::vector<FeedPiece> pieces; };      // pieces: the readings that were on
 // A request's options: whether the certificate is checked, whether a redirect is followed, how long to wait
 struct GetOpts { bool verify = false, redirect = true; int timeoutMs = 8000; };
 // A reply read through a small buffer, so a long list can be taken one entry at a time (see eachObject)
@@ -272,12 +277,13 @@ void orderDropAnimations() {
   for (int i = 0; i < ordN; i++) if (ordKind[i] != 'a') { if (t.length()) t += ","; t += ordKind[i]; t += String(ordSecs[i]); }
   ordParse(t);
 }
-bool orderHasAnimations() { for (int i = 0; i < ordN; i++) if (ordKind[i] == 'a') return true; return false; }
-// The first of Home Assistant's readings was switched on: the list gets a step for them if there is room
-bool orderAddHa() {
-  for (int i = 0; i < ordN; i++) if (ordKind[i] == 'h') return false;
-  if (ordN >= ORD_MAX) return false;
-  ordKind[ordN] = 'h'; ordSecs[ordN] = ORD_DEFAULT_SECS; ordN++;
+bool orderHas(char kind);
+bool orderHasAnimations() { return orderHas('a'); }
+bool orderHas(char kind) { for (int i = 0; i < ordN; i++) if (ordKind[i] == kind) return true; return false; }
+// The first of these feeds was switched on ('b', 'm' or 'h'): the list gets a step for them if there is room
+bool orderAdd(char kind) {
+  if (orderHas(kind) || ordN >= ORD_MAX) return false;
+  ordKind[ordN] = kind; ordSecs[ordN] = ORD_DEFAULT_SECS; ordN++;
   return true;
 }
 void orderChanged();
@@ -1727,8 +1733,15 @@ void loadWaiting() {
     wmWaiting.push_back(m);
   }
 }
+Undo undo;
+void undoForget() { if (undo.kind && millis() - undo.at > 60000UL) undo = Undo(); }        // its memory is needed for other things
 int waitingIndex(uint32_t id) { for (size_t i = 0; i < wmWaiting.size(); i++) if (wmWaiting[i].id == id) return i; return -1; }
 void cancelWaiting(uint32_t id) { int i = waitingIndex(id); if (i >= 0) { wmWaiting.erase(wmWaiting.begin() + i); saveWaiting(); } }
+void putWaiting(const WSched& m) {
+  size_t pos = 0; while (pos < wmWaiting.size() && wmWaiting[pos].at <= m.at) pos++;       // kept in the order they will be shown
+  wmWaiting.insert(wmWaiting.begin() + pos, m);
+  saveWaiting();
+}
 // false when five are already waiting. replaceId = the waiting message this one takes the place of.
 bool addWaiting(const String& text, int font, int size, int col, uint32_t holdS, uint32_t at, uint32_t replaceId = 0, const WSched* vesta = nullptr) {
   int i = replaceId ? waitingIndex(replaceId) : -1;
@@ -1737,14 +1750,13 @@ bool addWaiting(const String& text, int font, int size, int col, uint32_t holdS,
   WSched m; m.id = (uint32_t)time(nullptr) * 8u + (wmSeq++ & 7u); m.at = at; m.holdS = holdS; m.text = text.substring(0, WM_MAX_TEXT);
   m.font = font; m.size = size; m.col = col;
   if (vesta) { m.as = 1; m.flap = vesta->flap; m.strat = vesta->strat; m.vcol = vesta->vcol; }
-  size_t pos = 0; while (pos < wmWaiting.size() && wmWaiting[pos].at <= at) pos++;       // kept in the order they will be shown
-  wmWaiting.insert(wmWaiting.begin() + pos, m);
-  saveWaiting();
+  putWaiting(m);
   return true;
 }
 void serviceWaiting() {            // show the messages whose time has come (the latest wins if two are due together)
   if (millis() - wmSchedCheck < 1000) return;
   wmSchedCheck = millis();
+  undoForget();
   if (!wmWaiting.size() || !timeValid()) return;
   uint32_t now = (uint32_t)time(nullptr); int due = -1;
   for (size_t i = 0; i < wmWaiting.size(); i++) if (wmWaiting[i].at <= now) due = i;
@@ -4087,10 +4099,13 @@ String feedsFoot() { return pageFoot(); }
 
 // ---- /feeds ----
 String whoSends(char src) { return src == 'h' ? "Home Assistant" : "Mintyserver"; }
+const char* const NOT_LISTED = "Not in Display order";
+String undoBar(char kind);
 String sourceStatus(char src, const char*& cls) {
   int on = 0, all = 0; for (auto& p : feedPieces) if (p.src == src) { all++; if (feedIsOn(p)) on++; }
   if (src == 'h') { all = 0; for (int n : haCount) all += n; }
   String t = all ? String(on) + " of " + String(all) + " on" : String("No readings yet");       // readings, not groups (2.5.0)
+  if (on && !orderHas(src)) t += String(" &middot; ") + NOT_LISTED;
   cls = "st-bad";
   if (src == 'h') {
     if (!useHa) return "Switched off";
@@ -4113,6 +4128,7 @@ void handleFeeds() {
   server.send(200, "text/html", h + "</div>" + feedsFoot());
 }
 // ---- built-in feeds ----
+bool builtinUsed() { return builtinOn && (featWeather || featNews || featCountdown); }      // football has its own button instead
 void handleFeedsBuiltin() {
   if (!adminOk()) return;
   const String here = "/feeds/builtin";
@@ -4120,6 +4136,7 @@ void handleFeedsBuiltin() {
   h += feedRow(IC_GRID, "Built-in feeds", "All of the feeds below", "", builtinOn ? 1 : 0, "builtin", here);
   for (int i = 0; i < BI_N; i++) {
     bool bad; String st = biStatus(i, bad);
+    if (!bad && i != BI_FOOT && featureOn(*featPtr(i)) && !orderHas('b')) { st = NOT_LISTED; bad = true; }      // it is on, and the panel still never shows it
     h += feedRow(BI_ICON[i], BI_NAME[i], esc(st), "/feeds/set?f=" + String(i), biState(i), "b:" + String(i), here, bad ? "st-bad" : "", false, !builtinOn);
   }
   server.send(200, "text/html", h + "</div>" + feedsFoot());
@@ -4249,7 +4266,7 @@ void handleFeedsSource() {
   String h = feedsHead(whoSends(src) + " feeds", "/feeds", "Feeds");
   h += rows.size() ? "<div class=stack>" + feedsPaged(rows, base, BUTTON_PER_PAGE) + "</div>" : "<p class=note>No readings have arrived from " + whoSends(src) + " yet.</p>";
   h += feedsGauge(src, true) + "<div class=actbar><a class=lineb href=\"/feeds/connection?src=" + String(src) + "\">Connection information</a></div>";
-  server.send(200, "text/html", h + feedsFoot());
+  server.send(200, "text/html", h + undoBar('h') + feedsFoot());
 }
 void handleFeedsReadings() {
   if (!adminOk()) return;
@@ -4284,7 +4301,7 @@ void handleFeedsReadings() {
   if (find) h += "<form method=get action=/feeds/readings class=find><input type=hidden name=src value=" + String(src) + "><input type=hidden name=g value=\"" + esc(gname) + "\"><input type=search name=q value=\"" + esc(q) +
                  "\" placeholder=\"Search" + (src == 'h' && all > HA_ROWS_MAX ? " all " + String(all) : String("")) + "\" autocapitalize=off><button class=alt>Search</button></form>";
   h += "<div class=stack>" + (rows.size() ? feedsPaged(rows, base, find ? BUTTON_PER_PAGE : GAUGE_PER_PAGE) : String("<div class=note>Nothing found</div>")) + "</div>";
-  server.send(200, "text/html", h + feedsGauge(src) + feedsFoot());
+  server.send(200, "text/html", h + feedsGauge(src) + undoBar('h') + feedsFoot());
 }
 // One Home Assistant reading: the name the panel shows for it
 void handleFeedsReading() {
@@ -4332,7 +4349,7 @@ String haFlip(char what, const String& key) {
   if (wasOff) feedListFlip(feedGroupsOff, group);
   feedListFlip(haOn, id);
   HaItem it; it.id = id; it.full = row->name; it.text = row->text; it.kind = haRowsKind; haPut(it, 0);          // its value is read next
-  if (orderAddHa()) { saveSettings(); orderChanged(); }
+  if (orderAdd('h')) { saveSettings(); orderChanged(); }
   return "";
 }
 // How an ON/OFF button on the Feeds pages shows now: 1, 0, or -1 for one that isn't known
@@ -4356,6 +4373,7 @@ void handleFeedsToggle() {
   String k = server.arg("k"), back = safeBack(), full = back + (back.indexOf('?') >= 0 ? "&" : "?") + "full=1";
   if (k == "ha") back = "/feeds/source?src=h";
   if (already(feedStands(k))) { redirectTo(back.c_str()); return; }
+  bool used = builtinUsed(), sent = featFeed;
   if (k == "builtin") builtinOn = !builtinOn;
   else if (k == "s:m") spotM = !spotM;
   else if (k == "s:h") { spotH = !spotH; spotForget('h'); haMusicAt = millis() - 10000; }        // read at once
@@ -4375,8 +4393,34 @@ void handleFeedsToggle() {
   }
   else if (k == "ha") { useHa = !useHa; if (!useHa) haForget(); else haRetryAt = millis(); }
   else if (k == "mintyserver") { featFeed = !featFeed; mqttReconnect = true; }
+  bool step = !used && builtinUsed() && orderAdd('b');                   // the first one: what is switched on should show
+  if (!sent && featFeed && orderAdd('m')) step = true;
+  if (step) { saveSettings(); orderChanged(); }
   feedsChanged();
   redirectTo(back.c_str());
+}
+// ---- Undo (2.11.0): the last thing a bin removed can be put back. The strip shows for ten seconds; a press a little later still counts ----
+void undoSet(char kind, const String& what, const String& back) { undo = Undo(); undo.kind = kind; undo.what = what; undo.back = back; undo.at = millis(); }
+String undoBar(char kind) {
+  long left = 10000L - (long)(millis() - undo.at);
+  if (undo.kind != kind || left <= 0) return "";
+  return "<div class=undo id=un><b>" + esc(undo.what) + " removed</b><form method=post action=/undo><button>Undo</button></form></div>"
+         "<script>setTimeout(function(){var u=document.getElementById('un');if(u)u.remove()}," + String(left) + ")</script>";
+}
+void handleUndo() {
+  if (!adminOk()) return;
+  undoForget();
+  Undo u = undo; undo = Undo();
+  if (u.kind == 'w') { if (wmWaiting.size() < (size_t)WM_MAX_WAITING) putWaiting(u.msg); }
+  else if (u.kind == 'h' && haReady()) {
+    haGone = u.gone; haKindsGone = u.kindsGone; haCount[u.haKind] += u.count; haRowsKind = -1;       // the list is read again when it is opened
+    for (auto& p : u.pieces) {
+      feedRemove(p.id, 'h'); feedInsert(p);
+      if (!feedListHas(haOn, p.id) && feedShownCount() < FEED_SHOWN_MAX && haListLen(haOn) < HA_PICK_MAX) feedListFlip(haOn, p.id);
+    }
+    feedsChanged();
+  }
+  redirectTo(u.kind ? u.back.c_str() : "/");
 }
 // The bin: a Home Assistant group or reading leaves the list until it is brought back
 void handleFeedsRemove() {
@@ -4385,6 +4429,8 @@ void handleFeedsRemove() {
   if (k.startsWith("g:h:")) {
     int kind = haKindOf(k.substring(4));
     if (kind >= 0) {
+      undoSet('h', HA_KIND[kind][1], back); undo.gone = haGone; undo.kindsGone = haKindsGone; undo.haKind = kind; undo.count = haCount[kind];
+      for (auto& p : feedPieces) if (p.src == 'h' && p.order == kind && feedListHas(haOn, p.id)) undo.pieces.push_back(p);
       haListAdd(haKindsGone, HA_KIND[kind][0], 200); haCount[kind] = 0;
       for (size_t i = feedPieces.size(); i-- > 0;) if (feedPieces[i].src == 'h' && feedPieces[i].order == kind) { if (feedListHas(haOn, feedPieces[i].id)) feedListFlip(haOn, feedPieces[i].id); feedPieces.erase(feedPieces.begin() + i); }
       if (haRowsKind == kind) { haRowsKind = -1; haRows.clear(); }
@@ -4392,6 +4438,8 @@ void handleFeedsRemove() {
   } else if (k.startsWith("i:h:")) {
     String id = k.substring(4);
     for (size_t i = 0; i < haRows.size(); i++) if (haRows[i].id == id) {
+      undoSet('h', haRows[i].name, back); undo.gone = haGone; undo.kindsGone = haKindsGone; undo.haKind = haRowsKind; undo.count = haCount[haRowsKind] > 0 ? 1 : 0;
+      for (auto& p : feedPieces) if (p.src == 'h' && p.id == id && feedListHas(haOn, id)) undo.pieces.push_back(p);
       haListAdd(haGone, haHash(id), 1600);
       if (feedListHas(haOn, id)) feedListFlip(haOn, id);
       feedRemove(id, 'h'); haRows.erase(haRows.begin() + i); haRowsAll--;
@@ -4601,8 +4649,7 @@ void handleClockPreview() {       // the clock with the choices on the page, bef
 // source that is not in use is not listed, and Built-in feeds is greyed out while none is switched on.
 void handleOrderPage() {
   if (!adminOk()) return;
-  bool anyBuiltin = builtinOn && (featWeather || featNews || featCountdown);
-  bool listed[5] = {true, true, true, featFeed, useHa}, usable[5] = {true, true, anyBuiltin, featFeed, useHa};
+  bool listed[5] = {true, true, true, featFeed, useHa}, usable[5] = {true, true, builtinUsed(), featFeed, useHa};
   for (int i = 0; i < ordN; i++) listed[ordKindIndex(ordKind[i])] = true;          // a step already in the list stays visible
   String h = pageHead("Display order", "/", true, "", true);
   h += "<a class=back href=/>&lsaquo; Home</a><div class=title>Display order</div>"
@@ -4705,10 +4752,12 @@ void handleFootball() {
   if (footReady()) showFootball(server.arg("on") == "1");
   redirectHome();
 }
+// What the panel is doing that its picture does not tell
+const char* panelState() { return displayPaused ? "paused" : darkNow() && screenDark() ? "dark" : ""; }
 void handleApiPlaying() {       // Home asks every few seconds, so its Spotify and football buttons follow the panel
   if (!adminOk()) return;
   server.sendHeader("Cache-Control", "no-store");
-  server.send(200, "application/json", String("{\"on\":") + (playMode ? "true" : "false") + ",\"can\":" + (spotAvailable() ? "true" : "false") + ",\"fb\":\"" + footButton() + "\"}");
+  server.send(200, "application/json", String("{\"on\":") + (playMode ? "true" : "false") + ",\"can\":" + (spotAvailable() ? "true" : "false") + ",\"fb\":\"" + footButton() + "\",\"st\":\"" + panelState() + "\"}");
 }
 String feedsSummary() {
   int on = 0; for (int i = 0; i < BI_N; i++) if (biState(i) == 1) on++;
@@ -4728,7 +4777,11 @@ void handleHome() {
   if (homeMsg.length()) { h += String("<div class='banner") + (homeMsgBad ? " warn" : "") + "'><b>" + esc(homeMsg) + "</b></div>"; homeMsg = ""; }
   h += banners();
   h += F("<img id=pv class=hpv style='aspect-ratio:128/32' src=/preview.bmp alt='What the panel shows'>"
-         "<script>setInterval(function(){var i=document.getElementById('pv');if(i&&!document.hidden)i.src='/preview.bmp?'+Date.now()},1000)</script><div class=stack>");
+         "<script>setInterval(function(){var i=document.getElementById('pv');if(i&&!document.hidden)i.src='/preview.bmp?'+Date.now()},1000)</script><div class='hst off' id=off hidden><b>Can't reach the board</b><span>Trying again</span></div>");
+  String st = panelState();              // why the panel is dark; the line above shows while the board does not answer
+  if (st == "paused") h += F("<div class=hst id=hst><b>The display is paused</b><form method=post action=/system><input type=hidden name=a value=resume><button>Resume</button></form></div>");
+  else if (st == "dark") h += "<div class=hst id=hst><b>Dark period until " + fmtHHMM(darkTo) + "</b></div>";
+  h += "<div class=stack>";
   h += wrapRow(IC_LIST, "Display order", ordSummary(), "/display/order");
   h += wrapRow(IC_GRID, "Feeds", feedsSummary(), "/feeds");
   h += wrapRow(IC_NEWS, "Display a custom message", wmWaiting.size() ? String((int)wmWaiting.size()) + " waiting" : String(""), "/message");
@@ -4742,8 +4795,14 @@ void handleHome() {
     h += F("</select></form></div>");
   } else if (can) h += F("<form method=post action=/playing class=hplay><input type=hidden name=a value=show><button>Show Spotify now playing</button></form>");
   if (footReady()) h += String("<form method=post action=/football class=hplay><input type=hidden name=on value=") + (fbOn ? "0><button class=alt>Stop" : "1><button class=fb>Show") + " football scores</button></form>";
-  h += String("<script>setInterval(function(){if(!document.hidden)fetch('/api/playing',{cache:'no-store'}).then(function(r){return r.json()})"
-              ".then(function(d){if(!document.getElementById('pv'))return;if(d.on!=") + (playMode ? "true" : "false") + "||d.can!=" + (can ? "true" : "false") + "||d.fb!='" + footButton() + "')location.reload()}).catch(function(){})},4000)</script>";
+  // three questions without an answer (twelve seconds) and the page says so; a single one is only weak Wi-Fi
+  h += F("<script>(function(){var miss=0;function E(i){return document.getElementById(i)}"
+         "function heard(ok){if(!E('pv'))return;miss=ok?0:miss+1;var away=miss>2;E('off').hidden=!away;if(E('hst'))E('hst').hidden=away;E('pv').style.opacity=away?.35:''}"
+         "setInterval(function(){if(document.hidden)return;var c=new AbortController(),t=setTimeout(function(){c.abort()},3500);"
+         "fetch('/api/playing',{cache:'no-store',signal:c.signal}).then(function(r){clearTimeout(t);heard(true);if(r.status==401){location.reload();return}"
+         "return r.json().then(function(d){if(E('pv')&&(d.on!=");
+  h += String(playMode ? "true" : "false") + "||d.can!=" + (can ? "true" : "false") + "||d.fb!='" + footButton() + "'||d.st!='" + st + "'";
+  h += F("))location.reload()})},function(){heard(false)}).catch(function(){})},4000)})()</script>");
   server.send(200, "text/html", h + pageFoot());
 }
 // ---- Display a custom message ----
@@ -4783,11 +4842,10 @@ void handleMessagePage() {
   }
   static const char* const HU_KEY[3] = {"minutes", "hours", "forever"}; static const char* const HU_NAME[3] = {"minutes", "hours", "Until I change it"};
   static const char* const WHEN_KEY[2] = {"in", "now"}; static const char* const WHEN_NAME[2] = {"In", "Now"};
-  const char* label = e >= 0 ? "Schedule" : "Send";
   String msg = server.hasArg("full") ? "Five messages are already waiting" : server.hasArg("clock") ? "The board does not have the time yet" : "";
   String h = oneHead("Display a custom message", "/", "/", "Home", msg);
   h += "<style>.mform:has([value=vesta]:checked) textarea{height:46px}#vb .drow{min-height:36px;padding:0}</style>"      // the Vestaboard choices have a row more
-       "<form method=post action=/message class='f mform' id=mf><input type=hidden name=edit value='" + editId + "'>"
+       "<form method=post action=/message class='f mform' id=mf data-ask='Leave without sending?'><input type=hidden name=edit value='" + editId + "'>"
        "<textarea name=text id=mt rows=2 maxlength=255 required>" + esc(text) + "</textarea>"
        "<div class=rad><span>Send as</span><label><input type=radio name=as value=dmd" + (vesta ? "" : " checked") + "> DMD</label>"
        "<label><input type=radio name=as value=vesta" + (vesta ? " checked" : "") + "> Vestaboard</label></div>"
@@ -4807,17 +4865,15 @@ void handleMessagePage() {
   h += "</div></div></label></div>"
        "<div class=mled id=ml style='aspect-ratio:128/32'><img id=mp alt=Preview></div>"
        "<div class=actbar><a class=slim href=/message/scheduled>Scheduled messages &middot; " + String((int)wmWaiting.size()) + " of " + String(WM_MAX_WAITING) + " waiting &rsaquo;</a>"
-       "<button type=button class=send id=sb>" + label + "</button></div>"
+       "<div class=two2><button type=button class='send sec' id=sl>Schedule</button><button type=button class=send id=sb>Send now</button></div></div>"
        "<div class=shade id=sh hidden></div><div class=sheet id=st hidden><div class=title>When to send</div>"
        "<div class=two><label><span>Send</span>" + selOpts("when", WHEN_KEY, WHEN_NAME, 2, 0) + "</label><label><span>&nbsp;</span>" + selNumber("in_n", inN) +
        "</label><label><span>&nbsp;</span>" + selOpts("in_unit", HU_KEY, HU_NAME, 2, inU) + "</label></div><button class=send>Schedule</button></div></form>";
   // The page's own script: the picture follows the choices, the colour list opens and closes, and
-  // holding the button for half a second turns Send into Schedule (the button keeps its size).
+  // holding the button for half a second turns Send now into Schedule, as before 2.11.0 had a button for it.
   h += F("<script>(function(){var f=document.getElementById('mf'),b=document.getElementById('sb'),sheet=document.getElementById('st'),"
-         "shade=document.getElementById('sh'),img=document.getElementById('mp'),box=document.getElementById('ml'),t,held=false,d,pw=128,ph=32,ta=f.elements.text,good=ta.value,edit=");
-  h += e >= 0 ? "true" : "false";
-  h += String(",label='") + label + "';";
-  h += F("function q(n){return encodeURIComponent(f.elements[n].value)}"
+         "shade=document.getElementById('sh'),img=document.getElementById('mp'),box=document.getElementById('ml'),t,held=false,d,pw=128,ph=32,ta=f.elements.text,good=ta.value;"
+         "function q(n){return encodeURIComponent(f.elements[n].value)}"
          "function vesta(){return f.elements.as.value=='vesta'}"
          "function vfit(s){var L=[];s.replace(/\\|/g,'\\n').split('\\n').forEach(function(p){var cur='';"
          "p.split(/\\s+/).filter(Boolean).forEach(function(w){while(w.length>15){if(cur){L.push(cur);cur=''}L.push(w.slice(0,15));w=w.slice(15)}"
@@ -4841,10 +4897,10 @@ void handleMessagePage() {
          "function open(){if(!f.reportValidity())return;sheet.hidden=false;shade.hidden=false}"
          "function now(){if(!f.reportValidity())return;f.elements.when.value='now';f.submit()}"
          "b.onpointerdown=function(){held=false;clearTimeout(t);t=setTimeout(function(){held=true;b.textContent='Schedule'},500)};"
-         "b.onpointerup=function(){clearTimeout(t);if(held||edit){held=false;b.textContent=label;open()}else now()};"
-         "b.onpointerleave=b.onpointercancel=function(){clearTimeout(t);held=false;b.textContent=label};"
+         "b.onpointerup=function(){clearTimeout(t);if(held){held=false;b.textContent='Send now';open()}else now()};document.getElementById('sl').onclick=open;"
+         "b.onpointerleave=b.onpointercancel=function(){clearTimeout(t);held=false;b.textContent='Send now'};"
          "b.oncontextmenu=function(){return false};"
-         "b.onkeydown=function(e){if(e.key=='Enter'||e.key==' '){e.preventDefault();if(edit)open();else now()}};"
+         "b.onkeydown=function(e){if(e.key=='Enter'||e.key==' '){e.preventDefault();now()}};"
          "shade.onclick=function(){sheet.hidden=true;shade.hidden=true};"
          "mode()})()</script>");
   server.send(200, "text/html", h + pageFoot());
@@ -4928,14 +4984,15 @@ void handleScheduledPage() {
                     : "t=" + urlEncode(m.text) + "&f=" + WM_FONT_KEY[m.font] + "&z=" + WM_SIZE_KEY[m.size] + "&c=" + WM_COL_KEY[m.col] + "&crop=1";
     h += "<div class=sched><div class=l><img style='aspect-ratio:128/32' src='/message/preview.bmp?" + q + "' alt=\"" + esc(m.text) + "\"><small>" + whenText(m.at) +
          " &middot; " + holdText(m.holdS) + "</small></div><a class='btn alt' href='/message?edit=" + String(m.id) + "'>Edit</a>"
-         "<form method=post action=/message/cancel><input type=hidden name=id value=" + String(m.id) + "><button class=bad>Cancel</button></form></div>";
+         "<form method=post action=/message/cancel><input type=hidden name=id value=" + String(m.id) + "><button class=bad>Remove</button></form></div>";
   }
   if (!wmWaiting.size()) h += F("<div class=note>None waiting</div>");
-  server.send(200, "text/html", h + pageFoot());
+  server.send(200, "text/html", h + undoBar('w') + pageFoot());
 }
 void handleMessageCancel() {
   if (!adminOk()) return;
-  cancelWaiting(strtoul(server.arg("id").c_str(), nullptr, 10));
+  uint32_t id = strtoul(server.arg("id").c_str(), nullptr, 10); int i = waitingIndex(id);
+  if (i >= 0) { undoSet('w', "Message", "/message/scheduled"); undo.msg = wmWaiting[i]; cancelWaiting(id); }
   redirectTo("/message/scheduled");
 }
 // ---- Settings ----
@@ -5448,6 +5505,7 @@ void setup() {
   server.on("/feeds/reading", HTTP_GET, handleFeedsReading);
   server.on("/feeds/reading", HTTP_POST, handleFeedsReading);
   server.on("/feeds/remove", HTTP_POST, handleFeedsRemove);
+  server.on("/undo", HTTP_POST, handleUndo);
   server.on("/feeds/toggle", HTTP_POST, handleFeedsToggle);
   server.on("/display/order", HTTP_GET, handleOrderPage);
   server.on("/display/order", HTTP_POST, handleOrderSave);
