@@ -9,7 +9,7 @@
   Until 2.6.0 Mintyserver sent Vestaboard messages to a Local API on port 7000. By the owner's
   decision (20 Dec 2026, shared contract v0.8) the board no longer takes them: it takes the
   data feed only, and that service and its key are gone. A message in the style of a
-  Vestaboard can still be sent from the board's own Display a custom message page.
+  Vestaboard can still be sent from the board's own Display a message page.
 
   Display behaviour (spec "Display behaviour"):
     - Normal display = clock (NTP, UK GMT/BST) with random Run-DMD animations from microSD.
@@ -3847,7 +3847,7 @@ String homeMsg; bool homeMsgBad = false;
 String banners() {
   String h;
   if (adminPass == ADMIN_PASS) h += F("<div class='banner warn'><a href=/wifi/password><b>Change the password</b></a></div>");
-  if (updAvail && !otaPending) h += "<div class=banner><a href=/updates><b>Version " + esc(updLatest) + " is available</b></a></div>";
+  if (updAvail && !otaPending) h += "<div class='banner uup'><a href=/updates><b>Version " + esc(updLatest) + " is available</b></a></div>";
   return h;
 }
 // Buttons on the Settings pages come back to the page they are on
@@ -4541,8 +4541,8 @@ template <class Fn> void eachAnimation(Fn fn) {
 // ---------------- Home, Send a message, Settings (2.3.0; since 2.8.0 every page is a row on Home or Settings) ----------------
 // Like the Feeds pages, each one fits a phone screen with no scrolling, and the button that finishes
 // a page sits at the bottom of the screen.
-//   /                     the panel's picture; Display order, Feeds, Display a custom message   /preview.bmp   that picture
-//   /message              Display a custom message (?edit=<id> changes a waiting one)   /message/preview.bmp
+//   /                     the panel's picture; Display order, Feeds, Display a message   /preview.bmp   that picture
+//   /message              Display a message (?edit=<id> changes a waiting one)   /message/preview.bmp
 //   /message/scheduled    the messages waiting, each with Edit and Cancel
 //   /settings             Clock setup, Board setup, Animation and font manager, Wi-Fi settings, Diagnostics, Splash screen
 //   /display/clock        Clock setup        /display   Board setup: brightness and the dark period
@@ -4791,7 +4791,7 @@ void handleHome() {
   h += "<div class=stack>";
   h += wrapRow(IC_LIST, "Display order", ordSummary(), "/display/order");
   h += wrapRow(IC_GRID, "Feeds", feedsSummary(), "/feeds");
-  h += wrapRow(IC_NEWS, "Display a custom message", wmWaiting.size() ? String((int)wmWaiting.size()) + " waiting" : String(""), "/message");
+  h += wrapRow(IC_NEWS, "Display a message", wmWaiting.size() ? String((int)wmWaiting.size()) + " waiting" : String(""), "/message");
   h += "</div>";
   if (noteMode) h += F("<form method=post action=/mode class=acts><input type=hidden name=m value=dmd><button>Remove message now</button></form>");   // a command, so a button
   bool can = spotAvailable();          // only when Mintyserver or Home Assistant sends what is playing
@@ -4812,7 +4812,7 @@ void handleHome() {
   h += F("))location.reload()})},function(){heard(false)}).catch(function(){})},4000)})()</script>");
   server.send(200, "text/html", h + pageFoot());
 }
-// ---- Display a custom message ----
+// ---- Display a message ----
 String selOpts(const char* name, const char* const* keys, const char* const* names, int n, int cur) {
   String h = String("<select name=") + name + ">";
   for (int i = 0; i < n; i++) h += String("<option value=") + keys[i] + (i == cur ? " selected>" : ">") + names[i] + "</option>";
@@ -4850,12 +4850,12 @@ void handleMessagePage() {
   static const char* const HU_KEY[3] = {"minutes", "hours", "forever"}; static const char* const HU_NAME[3] = {"minutes", "hours", "Until I change it"};
   static const char* const WHEN_KEY[2] = {"in", "now"}; static const char* const WHEN_NAME[2] = {"In", "Now"};
   String msg = server.hasArg("full") ? "Five messages are already waiting" : server.hasArg("clock") ? "The board does not have the time yet" : "";
-  String h = oneHead("Display a custom message", "/", "/", "Home", msg);
+  String h = oneHead("Display a message", "/", "/", "Home", msg);
   h += "<style>.mform:has([value=vesta]:checked) textarea{height:46px}#vb .drow{min-height:36px;padding:0}</style>"      // the Vestaboard choices have a row more
        "<form method=post action=/message class='f mform' id=mf data-ask='Leave without sending?'><input type=hidden name=edit value='" + editId + "'>"
        "<textarea name=text id=mt rows=2 maxlength=255 required>" + esc(text) + "</textarea>"
        "<div class=rad><span>Send as</span><label><input type=radio name=as value=dmd" + (vesta ? "" : " checked") + "> DMD</label>"
-       "<label><input type=radio name=as value=vesta" + (vesta ? " checked" : "") + "> Vestaboard</label></div>"
+       "<label><input type=radio name=as value=vesta" + (vesta ? " checked" : "") + "> Vestaboard</label><button type=button class=ibtn id=hi aria-label='About DMD and Vestaboard'>" + svgIcon(IC_INFO) + "</button></div>"
        "<div id=dmd><div class=two><label><span>Font</span>" + selOpts("font", WM_FONT_KEY, WM_FONT_NAME, WM_FONTS, font) + "</label><label><span>Text size</span>" +
        selOpts("size", WM_SIZE_KEY, WM_SIZE_NAME, WM_SIZES, size) + "</label></div><div class=two><label><span>Colour</span><div class=csel>"
        "<input type=hidden name=colour id=mc value=" + WM_COL_KEY[col] + "><button type=button class=cbtn id=cb aria-haspopup=listbox><i style='background:" + WM_COL_HEX[col] +
@@ -4875,7 +4875,11 @@ void handleMessagePage() {
        "<div class=two2><button type=button class='send sec' id=sl>Schedule</button><button type=button class=send id=sb>Send now</button></div></div>"
        "<div class=shade id=sh hidden></div><div class=sheet id=st hidden><div class=title>When to send</div>"
        "<div class=two><label><span>Send</span>" + selOpts("when", WHEN_KEY, WHEN_NAME, 2, 0) + "</label><label><span>&nbsp;</span>" + selNumber("in_n", inN) +
-       "</label><label><span>&nbsp;</span>" + selOpts("in_unit", HU_KEY, HU_NAME, 2, inU) + "</label></div><button class=send>Schedule</button></div></form>";
+       "</label><label><span>&nbsp;</span>" + selOpts("in_unit", HU_KEY, HU_NAME, 2, inU) + "</label></div><button class=send>Schedule</button></div>"
+       "<div class=sheet id=hs hidden><div class=title>DMD or Vestaboard</div>"
+       "<p><b>DMD</b> shows a message of up to " + String(WM_MAX_TEXT) + " characters in the colour you choose. A long one scrolls.</p>"
+       "<p><b>Vestaboard</b> shows a green, red or amber message on a virtual flip-flap board, up to 3 rows of 15 characters.</p>"
+       "<button type=button class=wide id=hc>Close</button></div></form>";
   // The page's own script: the picture follows the choices, the colour list opens and closes, and
   // holding the button for half a second turns Send now into Schedule, as before 2.11.0 had a button for it.
   h += F("<script>(function(){var f=document.getElementById('mf'),b=document.getElementById('sb'),sheet=document.getElementById('st'),"
@@ -4908,7 +4912,9 @@ void handleMessagePage() {
          "b.onpointerleave=b.onpointercancel=function(){clearTimeout(t);held=false;b.textContent='Send now'};"
          "b.oncontextmenu=function(){return false};"
          "b.onkeydown=function(e){if(e.key=='Enter'||e.key==' '){e.preventDefault();now()}};"
-         "shade.onclick=function(){sheet.hidden=true;shade.hidden=true};"
+         "var help=document.getElementById('hs');"
+         "document.getElementById('hi').onclick=function(){help.hidden=false;shade.hidden=false};"
+         "document.getElementById('hc').onclick=shade.onclick=function(){sheet.hidden=help.hidden=shade.hidden=true};"
          "mode()})()</script>");
   server.send(200, "text/html", h + pageFoot());
 }
@@ -4985,7 +4991,7 @@ String holdText(uint32_t holdS) {
 }
 void handleScheduledPage() {
   if (!adminOk()) return;
-  String h = oneHead("Scheduled messages", "/", "/message", "Display a custom message");
+  String h = oneHead("Scheduled messages", "/", "/message", "Display a message");
   for (auto& m : wmWaiting) {
     String q = m.as ? "as=vesta&t=" + urlEncode(m.text) + "&c=" + VB_COL_KEY[m.vcol]
                     : "t=" + urlEncode(m.text) + "&f=" + WM_FONT_KEY[m.font] + "&z=" + WM_SIZE_KEY[m.size] + "&c=" + WM_COL_KEY[m.col] + "&crop=1";
@@ -5310,7 +5316,7 @@ void handleUpdatesPage() {
          "<script>(function(){var box=document.getElementById('fw'),btn=document.getElementById('fwb'),last='',wait=false;"
          "function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}"
          "function show(d){var k=JSON.stringify(d);if(k==last)return;last=k;box.textContent='';btn.hidden=!d.available;"
-         "if(d.available){var l=el('div','uok','Firmware version ');l.appendChild(el('b','',d.available));l.appendChild(document.createTextNode(' available - please update now'));box.appendChild(l);"
+         "if(d.available){var l=el('div','uup','Firmware version ');l.appendChild(el('b','',d.available));l.appendChild(document.createTextNode(' available - please update now'));box.appendChild(l);"
          "if(d.lines.length){var u=el('ul','ulist');d.lines.forEach(function(t){u.appendChild(el('li','',t))});box.appendChild(u)}"
          "if(d.more)box.appendChild(el('div','umore','and other changes'))}"
          "else if(d.error)box.appendChild(el('div','uok st-bad',d.error));"

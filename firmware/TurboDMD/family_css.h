@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: bff8421e51760ce1e4327449cc38f1032488d97089ef99d272753de12cae4f9c
+// SHA-256 of family.css: cd58435a3d9ca03c6d0334afe5b5ebcc2bb7ee4a9dba59ab0c879a4a523dfe79
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -74,7 +74,7 @@ const char FAMILY_CSS[] PROGMEM =
   "details.inf summary::-webkit-details-marker{display:none}\n"
   "details.inf>div{display:block;font-size:13px;color:var(--dim);margin:6px 0;white-space:normal}\n"
   ".f label{display:block;margin:6px 0}.f label>span{display:block;font-size:13px;color:var(--dim)}\n"
-  ".f input:not([type=checkbox]):not([type=color]),.f select{width:100%}\n"
+  ".f input:not([type=checkbox]):not([type=color]):not([type=radio]),.f select{width:100%}\n"
   ".f .two{display:flex;gap:10px}.f .two>label{flex:1;min-width:0}.f .two button{width:100%;margin:0}\n"
   ".f label.clr{display:inline;margin:0;font-size:13px;color:var(--dim)}.f label.clr input{width:16px;height:16px}\n"
   ".savebar{position:fixed;left:14px;bottom:82px;margin:0}.savebar button{margin:0}\n"
@@ -187,4 +187,10 @@ const char FAMILY_CSS[] PROGMEM =
   ".saved{height:44px;justify-content:center;padding:0;pointer-events:none}\n"
   ".two2 .sec{order:-1}\n"
   ".cmenu.up{top:auto;bottom:48px}\n"
-  ".touch{display:none}@media(pointer:coarse){.touch{display:inline}.mouse{display:none}}\n";
+  ".touch{display:none}@media(pointer:coarse){.touch{display:inline}.mouse{display:none}}\n"
+  ".mform .rad{gap:16px}.f .rad label{flex:none}\n"
+  "button.ibtn{flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;margin:-9px -10px -9px -14px;padding:0;background:none;color:var(--accent)}\n"
+  ".ibtn svg{width:26px;height:26px}\n"
+  ".sheet p{margin:10px 0;font-size:17px}.sheet p+.wide{margin-top:14px}\n"
+  "@media(max-width:350px){.mform .rad{gap:10px}}\n"
+  ".uup{margin:0 0 4px;padding:12px 14px;border-radius:12px;font-weight:600}.uup,.banner.uup{background:#ffb300;border-color:#ffb300;color:#111}.banner.uup b{color:#111}\n";

@@ -663,7 +663,7 @@ void v23tests(bool upgraded) {
   }
   // --- Home: the panel's picture, two rows, no heading and no "Showing" line ---
   server.page("GET", "/"); { const std::string& b = server.lastBody;
-    CHECK(has(b, "class=hpv") && has(b, "src=/preview.bmp") && has(b, "Display a custom message</b>") && has(b, "Display order") && has(b, "Feeds</b>") && !has(b, "Board setup") && !has(b, "What to display") && !has(b, "<div class=title>") && !has(b, "Showing") && !has(b, "Feeds and animations") && !has(b, "Colour test") && !has(b, "Restart") && !has(b, "Remove message now")); }
+    CHECK(has(b, "class=hpv") && has(b, "src=/preview.bmp") && has(b, "Display a message</b>") && has(b, "Display order") && has(b, "Feeds</b>") && !has(b, "Board setup") && !has(b, "What to display") && !has(b, "<div class=title>") && !has(b, "Showing") && !has(b, "Feeds and animations") && !has(b, "Colour test") && !has(b, "Restart") && !has(b, "Remove message now")); }
   server.page("GET", "/preview.bmp"); CHECK(server.lastCode == 200 && server.lastBody.size() == 54 + 1024 + 4096 && server.lastBody.substr(0, 2) == "BM" && bmpWidth(server.lastBody) == 128);
   { brightness = 26; applyBrightness(true); drawClock(); server.page("GET", "/preview.bmp");            // a dim panel, a bright picture
     int lit = 0; for (size_t i = 54 + 1024; i < server.lastBody.size(); i++) if ((uint8_t)server.lastBody[i] == 0xF0) lit++; CHECK(lit > 150); brightness = 128; applyBrightness(true); }
@@ -1250,7 +1250,7 @@ void v28tests(bool upgraded) {
 
   // ---- the menus ----
   { auto inOrder = [&](const std::string& b, std::vector<const char*> want) { size_t at = 0; for (auto w : want) { size_t f = b.find(std::string("<b>") + w, at); if (f == std::string::npos) { std::cout << "  missing or out of order: " << w << "\n"; return false; } at = f + 1; } return true; };
-    CHECK(inOrder(page("/"), {"Display order", "Feeds", "Display a custom message"}) && !has(server.lastBody, "Board setup") && !has(server.lastBody, "href=\"/what\""));
+    CHECK(inOrder(page("/"), {"Display order", "Feeds", "Display a message"}) && !has(server.lastBody, "Board setup") && !has(server.lastBody, "href=\"/what\""));
     CHECK(inOrder(page("/display"), {"Display brightness", "Dark period"}) && !has(server.lastBody, "Display order"));
     CHECK(inOrder(page("/settings"), {"Clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings", "Diagnostics", "Splash screen"}) && !has(server.lastBody, "Display panel hardware") && !has(server.lastBody, "<b>Updates") && !has(server.lastBody, "<b>About"));
     CHECK(has(server.lastBody, upgraded ? "Brightness 70% &middot; Dark period 23:00 to 07:00" : "Brightness 80% &middot; Dark period off"));
@@ -1752,6 +1752,12 @@ void v212tests(bool upgraded) {
   builtinOn = featNews = true; newsUrl = "https://feeds.bbci.co.uk/news/rss.xml"; headlines.clear();
   auto shows = [&](const char* e, const char* w) { errNews = e; std::string b = page("/feeds/builtin"); return has(b, w) && !has(b, "HTTP") && !has(b, "(-"); };
   CHECK(shows("no connection (-1)", ">No connection<") && shows("HTTP 502", ">Not working at the moment<") && shows("unexpected reply", ">Not working at the moment<") && shows("key refused (HTTP 401)", ">Key refused<") && shows("no headlines found", ">No headlines found<")); errNews = "";
+  // ---- an update that is waiting is amber, up to date is green ----
+  updAvail = true; updLatest = "99.0.0"; otaPending = false; CHECK(has(page("/"), "<div class='banner uup'><a href=/updates><b>Version 99.0.0 is available")); updAvail = false; updLatest = ""; CHECK(!has(page("/"), "uup"));
+  CHECK(has(page("/updates"), "'uup','Firmware version '") && has(server.lastBody, "'uok','Your board is running the latest firmware version'") && has(page("/family.css"), ".banner.uup{background:#ffb300"));
+  // ---- Display a message: its name, and an i after Vestaboard that explains the two choices ----
+  CHECK(has(page("/"), "Display a message</b>") && has(page("/message"), "<div class=title>Display a message</div>") && server.lastBody.find("> DMD</label>") < server.lastBody.find("> Vestaboard</label><button type=button class=ibtn id=hi"));
+  CHECK(has(server.lastBody, "of up to 255 characters in the colour you choose") && has(server.lastBody, "green, red or amber message on a virtual flip-flap board, up to 3 rows of 15 characters") && ROWS == 3 && COLS == 15 && WM_MAX_TEXT == 255);
   // ---- one kind of Save, and empty boxes for a new password ----
   for (const char* p : {"/settings/splash", "/settings/miniclock", "/display", "/display/clock", "/display/order", "/feeds/set?f=1"}) { std::string b = page(p); CHECK(!has(b, "savebar") && has(b, "<button class=send>Save</button>")); }
   CHECK(!has(page("/wifi/password"), "*****"));
