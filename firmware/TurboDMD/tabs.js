@@ -2,7 +2,7 @@
    A tab or a row changes only the content between the logo and the tabs, so nothing else is
    loaded or drawn again. The new page starts loading when the finger touches the link.
    An ON/OFF button changes the moment it is touched, and the board is told behind the scenes.
-   Leaving a page whose changes are not saved asks first.
+   Leaving a page whose changes are not saved asks first, and Save is answered with "Saved".
    Whenever anything is out of the ordinary, the link opens the usual way. */
 (function () {
   if (!window.fetch || !window.DOMParser || !history.pushState) return;
@@ -185,6 +185,27 @@
     leaving = [make('div', 'shade', '', shut), sheet];
     document.body.append(leaving[0], sheet);
   }
+  /* ---- "Saved" ----
+     The board answers Save by sending the browser on to another page; a page that says what was wrong
+     comes back as it is. So only a page the browser was sent on to says "Saved", for two seconds. */
+  document.addEventListener('submit', function (e) {
+    var b = saver(e.target);
+    if (e.defaultPrevented || !b || b.textContent !== 'Save' || (e.submitter && e.submitter !== b)) return;
+    try { sessionStorage.setItem('saved', Date.now()); } catch (x) {}
+  });
+  document.addEventListener('DOMContentLoaded', function () {
+    var at = 0, nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+    try { at = +sessionStorage.getItem('saved'); sessionStorage.removeItem('saved'); } catch (x) {}
+    if (!at || Date.now() - at > 15000 || !nav || nav.type !== 'navigate' || !nav.redirectCount ||
+        !document.querySelector('nav') || document.querySelector('meta[http-equiv],.undo')) return;
+    var s = document.createElement('div');
+    s.className = 'undo saved';
+    s.setAttribute('role', 'status');
+    s.innerHTML = '<b>Saved</b>';
+    document.body.append(s);
+    timeout(function () { s.remove(); }, 2000);
+  });
+
   ['pointerdown', 'keydown', 'focusin'].forEach(function (n) { document.addEventListener(n, note, true); });
 
   document.addEventListener('pointerdown', function (e) {
