@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 13.
+/* TurboDMD Family web style, version 14.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -17,7 +17,7 @@ fieldset,.card{border:1px solid var(--line);background:var(--card);border-radius
 legend{font-weight:600;padding:0 6px}
 label{display:inline-block;margin:4px 10px 4px 0;max-width:100%}
 input,select,textarea,button{font:inherit;color:inherit;max-width:100%}
-input[type=text],input[type=password],input[type=number],input[type=date],input[type=time],input:not([type]),select,textarea{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px}
+input[type=text],input[type=password],input[type=number],input[type=date],input[type=time],input[type=url],input:not([type]),select,textarea{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px}
 input[type=checkbox],input[type=radio]{width:20px;height:20px;vertical-align:middle;accent-color:var(--accent)}
 input[type=color]{width:46px;height:40px;border:none;background:none;padding:0;vertical-align:middle}
 button,.btn{background:var(--accent);border:0;color:var(--on-accent);font-weight:600;border-radius:8px;padding:10px 16px;min-height:44px;margin:4px 4px 4px 0;cursor:pointer;text-decoration:none;display:inline-block}
@@ -193,3 +193,10 @@ input[type=password]::placeholder{color:var(--text);opacity:1}
 .undo{position:fixed;left:14px;right:14px;bottom:80px;z-index:7;display:flex;align-items:center;justify-content:space-between;gap:10px;height:52px;padding:0 4px 0 14px;border-radius:12px;background:var(--text);color:#111}
 .undo b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.undo form{margin:0;flex:none}.undo button{margin:0;background:none;color:#0b5394;font-weight:800;font-size:17px}
 .sheet.ask .wide{margin-top:10px}
+/* --- version 11: larger Display order controls (up to five steps, where they fit the screen), "Saved", adding files on a phone. --- */
+.ostp select{font-size:16px;padding-left:8px;padding-right:22px;background-position:right 6px center}.ostp select.t{flex:0 0 122px}
+.oform.roomy .ostp{gap:6px;margin-bottom:6px}.oform.roomy .ostp select{min-height:46px}.oform.roomy .ostp .bin{flex-basis:44px;height:46px;min-height:46px}.oform.roomy .oadd{min-height:46px;margin:4px 0}
+.saved{height:44px;justify-content:center;padding:0;pointer-events:none}
+.two2 .sec{order:-1}
+.cmenu.up{top:auto;bottom:48px}
+.touch{display:none}@media(pointer:coarse){.touch{display:inline}.mouse{display:none}}

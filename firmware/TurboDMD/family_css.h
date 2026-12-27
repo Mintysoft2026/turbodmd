@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: 3e697b23b44e81a6eb3fe48b6b8b4871a38f4de37189a4cd971c979e2516ddfa
+// SHA-256 of family.css: bff8421e51760ce1e4327449cc38f1032488d97089ef99d272753de12cae4f9c
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -15,7 +15,7 @@ const char FAMILY_CSS[] PROGMEM =
   "legend{font-weight:600;padding:0 6px}\n"
   "label{display:inline-block;margin:4px 10px 4px 0;max-width:100%}\n"
   "input,select,textarea,button{font:inherit;color:inherit;max-width:100%}\n"
-  "input[type=text],input[type=password],input[type=number],input[type=date],input[type=time],input:not([type]),select,textarea{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px}\n"
+  "input[type=text],input[type=password],input[type=number],input[type=date],input[type=time],input[type=url],input:not([type]),select,textarea{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px}\n"
   "input[type=checkbox],input[type=radio]{width:20px;height:20px;vertical-align:middle;accent-color:var(--accent)}\n"
   "input[type=color]{width:46px;height:40px;border:none;background:none;padding:0;vertical-align:middle}\n"
   "button,.btn{background:var(--accent);border:0;color:var(--on-accent);font-weight:600;border-radius:8px;padding:10px 16px;min-height:44px;margin:4px 4px 4px 0;cursor:pointer;text-decoration:none;display:inline-block}\n"
@@ -181,4 +181,10 @@ const char FAMILY_CSS[] PROGMEM =
   "@media(max-height:600px){.hst:not([hidden])~.hplay{margin-top:6px!important}}\n"
   ".undo{position:fixed;left:14px;right:14px;bottom:80px;z-index:7;display:flex;align-items:center;justify-content:space-between;gap:10px;height:52px;padding:0 4px 0 14px;border-radius:12px;background:var(--text);color:#111}\n"
   ".undo b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.undo form{margin:0;flex:none}.undo button{margin:0;background:none;color:#0b5394;font-weight:800;font-size:17px}\n"
-  ".sheet.ask .wide{margin-top:10px}\n";
+  ".sheet.ask .wide{margin-top:10px}\n"
+  ".ostp select{font-size:16px;padding-left:8px;padding-right:22px;background-position:right 6px center}.ostp select.t{flex:0 0 122px}\n"
+  ".oform.roomy .ostp{gap:6px;margin-bottom:6px}.oform.roomy .ostp select{min-height:46px}.oform.roomy .ostp .bin{flex-basis:44px;height:46px;min-height:46px}.oform.roomy .oadd{min-height:46px;margin:4px 0}\n"
+  ".saved{height:44px;justify-content:center;padding:0;pointer-events:none}\n"
+  ".two2 .sec{order:-1}\n"
+  ".cmenu.up{top:auto;bottom:48px}\n"
+  ".touch{display:none}@media(pointer:coarse){.touch{display:inline}.mouse{display:none}}\n";

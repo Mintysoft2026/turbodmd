@@ -247,7 +247,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.11.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.12.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -1517,7 +1517,7 @@ void v210tests(bool upgraded) {
     CHECK(has(page("/feeds"), "Linked &middot; 0 of 8 on") && !has(server.lastBody, "srow grey"));
     const char* T = "/feeds/readings?src=h&g=temperature"; b = page(T);
     CHECK(has(b, "<b>Hall temperature</b>") && has(b, "19.5C") && has(b, "Attic &lt;b>") && b.find("Attic") < b.find("Hall") && has(b, "0 of 24") && has(b, "/feeds/reading?i=sensor.hall_temperature"));
-    CHECK(press("g:h:temperature", S.c_str()) == T);                                                 // a group with nothing chosen opens its page
+    CHECK(press("g:h:temperature", S.c_str()) == std::string(T) + "&pick=1");                                                 // a group with nothing chosen opens its page
     press("i:h:sensor.hall_temperature", T); CHECK(haOn == "\nsensor.hall_temperature\n" && feedShownCount() == 1 && ordText() == "c60,h45" && prefPut()["haOn"] == "\nsensor.hall_temperature\n");       // and the panel gets a step for them
     press("i:h:sensor.made_up", T); CHECK(haOn == "\nsensor.hall_temperature\n");
     g_web[ha + "/api/states/sensor.hall_temperature"] = {200, haState("sensor.hall_temperature", "21.04", "\"friendly_name\":\"Hall temperature\",\"device_class\":\"temperature\",\"unit_of_measurement\":\"\xC2\xB0" "C\"")};
@@ -1736,6 +1736,38 @@ void v2101tests(bool upgraded) {
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }
 
+// ---------------- 2.12.0: larger Display order controls, plain errors, one kind of Save, icons of their own ----------------
+void v212tests(bool upgraded) {
+  std::cout << (upgraded ? "2.12.0 on a board upgraded from 2.11.0\n" : "2.12.0 on a new board\n");
+  int before = fails;
+  auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); g_web.clear(); g_asked.clear();
+  if (upgraded) { n["setv"] = 29; n["bltOn"] = 1; n["fWx"] = 1; n["useHa"] = 1; n["haLinked"] = 1; t["wxPlace"] = "LEEDS"; t["order"] = "c45,a60,b30,c20,a20,b45"; t["haUrl"] = "http://192.168.1.50:8123"; t["haToken"] = "TOKEN-1"; t["haOn"] = "\nsensor.a\nsensor.b\n"; t["apass"] = "pauls-own-pass"; }
+  loadSettings(); loadFeatures(); loadWaiting();
+  server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; darkOn = false; testActive = false; WiFi.connected = true; exitNote();
+  auto page = [&](const std::string& p) { server.page("GET", p.c_str()); return server.lastBody; };
+  if (upgraded) CHECK(featWeather && ordText() == "c45,a60,b30,c20,a20,b45" && haOn == "\nsensor.a\nsensor.b\n" && adminPass == "pauls-own-pass");
+  CHECK(has(page("/display/order"), "c.toggle('roomy',n<=5)"));
+  // ---- plain errors: no numbers on the page ----
+  builtinOn = featNews = true; newsUrl = "https://feeds.bbci.co.uk/news/rss.xml"; headlines.clear();
+  auto shows = [&](const char* e, const char* w) { errNews = e; std::string b = page("/feeds/builtin"); return has(b, w) && !has(b, "HTTP") && !has(b, "(-"); };
+  CHECK(shows("no connection (-1)", ">No connection<") && shows("HTTP 502", ">Not working at the moment<") && shows("unexpected reply", ">Not working at the moment<") && shows("key refused (HTTP 401)", ">Key refused<") && shows("no headlines found", ">No headlines found<")); errNews = "";
+  // ---- one kind of Save, and empty boxes for a new password ----
+  for (const char* p : {"/settings/splash", "/settings/miniclock", "/display", "/display/clock", "/display/order", "/feeds/set?f=1"}) { std::string b = page(p); CHECK(!has(b, "savebar") && has(b, "<button class=send>Save</button>")); }
+  CHECK(!has(page("/wifi/password"), "*****"));
+  // ---- OFF on a group with nothing chosen says what to do ----
+  useHa = true; haUrl = "http://192.168.1.50:8123"; haToken = "TOKEN-1"; haLinked = true; haOn = "\n"; haError = ""; haListed = true; haCount[0] = 3;
+  server.page("POST", "/feeds/toggle", {{"k","g:h:temperature"},{"back","/feeds/source?src=h"},{"on","1"}}); CHECK(server.sent["Location"] == "/feeds/readings?src=h&g=temperature&pick=1");
+  server.page("GET", "/feeds/readings", {{"src","h"},{"g","temperature"},{"pick","1"}}); haError = ""; server.page("GET", "/feeds/readings", {{"src","h"},{"g","temperature"},{"pick","1"}}); CHECK(has(server.lastBody, "Choose at least one reading") || haError.length());
+  haForget();
+  // ---- no icon stands for two things on one page ----
+  for (const char* p : {"/settings", "/wifi", "/feeds"}) { std::string b = page(p); std::vector<std::string> seen; size_t q = 0; int same = 0;
+    while ((q = b.find("<svg", q)) != std::string::npos) { size_t e = b.find("</svg>", q); std::string s = b.substr(q, e - q); if (std::find(seen.begin(), seen.end(), s) != seen.end()) same++; seen.push_back(s); q = e; }
+    CHECK(!same && seen.size() >= 6); }
+  featNews = featWeather = useHa = false; t.clear(); n.clear(); loadSettings(); loadFeatures();
+  std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
+}
+
 int main() {
   std::cout << std::unitbuf;
   setup();
@@ -1855,6 +1887,8 @@ int main() {
   v2101tests(true);    // a board upgraded from 2.10.0, with the settings that version saved
   v211tests(false);    // a brand-new board
   v211tests(true);     // a board upgraded from 2.10.1, with the settings that version saved
+  v212tests(false);    // a brand-new board
+  v212tests(true);     // a board upgraded from 2.11.0
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)

@@ -139,7 +139,8 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 //         Spotify only by its button on Home; fuller names beside the mini clock; no counter on the news.
 // 2.11.0 = a feed that is switched on joins the Display order; a Schedule button; Home says when the panel is paused, dark or not answering; Undo after a bin;
 //          leaving a page with changes on it asks first; the way back is easier to hit
-#define FW_VERSION "2.11.0"
+// 2.12.0 = larger controls in the Display order; "Saved" after Save; plain errors; the same Save button everywhere; icons of their own
+#define FW_VERSION "2.12.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -3971,6 +3972,11 @@ void handleDisplaySave() {
 const char* const IC_GRID   = "<rect x=3 y=3 width=7 height=7 rx=1 /><rect x=14 y=3 width=7 height=7 rx=1 /><rect x=3 y=14 width=7 height=7 rx=1 /><rect x=14 y=14 width=7 height=7 rx=1 />";
 const char* const IC_SERVER = "<rect x=3 y=4 width=18 height=7 rx=2 /><rect x=3 y=13 width=18 height=7 rx=2 /><path d='M7 7.5h.01M7 16.5h.01'/>";
 const char* const IC_HOME   = "<path d='M3 11l9-8 9 8'/><path d='M5 10v10h14V10'/><path d='M10 20v-6h4v6'/>";
+const char* const IC_MINI = "<rect x=2 y=5 width=20 height=14 rx=2 /><circle cx=15.5 cy=11 r=3.2 /><path d='M15.5 9.6V11l1 .6'/>";
+const char* const IC_SLIDE = "<path d='M3 8h8M17 8h4M3 16h4M13 16h8'/><circle cx=14 cy=8 r=3 /><circle cx=10 cy=16 r=3 />";
+const char* const IC_STAR = "<path d='M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z'/>";
+const char* const IC_HAHOME = "<path d='M12 3l9 8v9H3v-9z'/><path d='M12 20v-9M12 17l-4-3M12 14.5l4-3'/>";
+const char* const IC_GLOBE = "<circle cx=12 cy=12 r=9 /><path d='M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18'/>";
 const char* const IC_MOON   = "<path d='M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z'/>";
 const char* const IC_CLOCK  = "<circle cx=12 cy=12 r=9 /><path d='M12 7v5l3 2'/>";
 const char* const IC_LINK   = "<path d='M5 12a7 7 0 0 1 14 0'/><path d='M8.5 15a3.5 3.5 0 0 1 7 0'/><path d='M12 18h.01'/><path d='M2 9a10 10 0 0 1 20 0'/>";
@@ -4034,7 +4040,8 @@ String biStatus(int i, bool& bad) {
     bool failing = err[i]->length() && !err[i]->startsWith("ok");
     if (failing) {
       bad = i == BI_WEATHER ? !wx.ok : i == BI_NEWS ? !headlines.size() : !fbAt;
-      String e = *err[i]; int code = e.indexOf(" (-"); if (code > 0) e = e.substring(0, code);      // the number is for the status report
+      String e = *err[i]; int code = e.indexOf(" ("); if (code > 0) e = e.substring(0, code);      // the number is for the status report
+      if (e.startsWith("HTTP") || e == "unexpected reply") return "Not working at the moment";
       e.setCharAt(0, toupper(e[0])); return e;
     }
   }
@@ -4093,7 +4100,6 @@ String urlEncode(const String& v) {
   }
   return o;
 }
-const char* const FEEDS_SAVE = "<div class=savebar><button class=big>Save</button></div>";
 String sendButton(const char* label = "Save") { return String("<div class=actbar><button class=send>") + label + "</button></div>"; }
 String feedsFoot() { return pageFoot(); }
 
@@ -4124,7 +4130,7 @@ void handleFeeds() {
   String h = feedsHead("Feeds", "/", "Home") + "<div class=stack>";
   h += navRow(IC_GRID, "Built-in feeds", builtinOn ? String(on) + " of " + String(BI_N) + " switched on" : String("Switched off"), "/feeds/builtin", builtinOn ? "" : "st-bad");
   if (featFeed) { String st = sourceStatus('m', cls); h += navRow(IC_SERVER, "Mintyserver feeds", st, "/feeds/source?src=m", cls); }
-  String st = sourceStatus('h', cls); h += navRow(IC_HOME, "Home Assistant feeds", st, "/feeds/source?src=h", cls, !useHa);
+  String st = sourceStatus('h', cls); h += navRow(IC_HAHOME, "Home Assistant feeds", st, "/feeds/source?src=h", cls, !useHa);
   server.send(200, "text/html", h + "</div>" + feedsFoot());
 }
 // ---- built-in feeds ----
@@ -4197,11 +4203,12 @@ String feedsPaged(const std::vector<String>& rows, const String& base, int per) 
          "</b><span>Page " + String(p + 1) + " of " + String(last + 1) + "</span></span><span class=go>&rsaquo;</span></a>";
 }
 // Two rows of twelve squares: one fills for each reading switched on
+int feedPickedIn(const String& group);
 String feedsGauge(char src, bool up = false) {
   int n = feedShownCount(); bool full = n >= FEED_SHOWN_MAX;
   String h = String("<div class='gauge") + (up ? " up" : "") + "'>";
   if (server.hasArg("full")) h += F("<style>.srow{min-height:50px;padding:2px 0}</style><div class=fullmsg>No more space. Switch off one or more readings before trying to add more.</div>");
-  h += "<div class=gcap>" + (src == 'h' && haError.length() ? "<span class=st-bad>" + esc(haError) + "</span>" : "<b>" + String(n) + " of " + String(FEED_SHOWN_MAX) + "</b> readings chosen") + "</div><div class=gsq>";
+  h += "<div class=gcap>" + (src == 'h' && haError.length() ? "<span class=st-bad>" + esc(haError) + "</span>" : server.hasArg("pick") && !feedPickedIn(String(src) + ":" + server.arg("g")) ? String("<b>Choose at least one reading</b>") : "<b>" + String(n) + " of " + String(FEED_SHOWN_MAX) + "</b> readings chosen") + "</div><div class=gsq>";
   for (int i = 0; i < FEED_SHOWN_MAX; i++) h += i < n ? (full ? "<i class='f full'></i>" : "<i class=f></i>") : "<i></i>";
   return h + "</div></div>";
 }
@@ -4211,7 +4218,7 @@ char srcArg() { return server.arg("src") == "h" ? 'h' : 'm'; }
 String haSwitch(const String& back) {
   const char* cls = "st-bad"; String st;
   if (useHa) { if (!haReady()) st = "Not linked yet"; else if (haError.length()) st = "Not connected"; else { st = "Linked"; cls = "st-ok"; } }
-  return "<div class=stack>" + feedRow(IC_HOME, "Use Home Assistant", st, "", useHa ? 1 : 0, "ha", back, cls) + "</div>";
+  return "<div class=stack>" + feedRow(IC_HAHOME, "Use Home Assistant", st, "", useHa ? 1 : 0, "ha", back, cls) + "</div>";
 }
 // Home Assistant feeds until it is linked: the switch, then the address and the token. A token is shown
 // only once by Home Assistant, so one that did not work stays in its box.
@@ -4335,7 +4342,7 @@ String haFlip(char what, const String& key) {
   if (what == 'g') {
     if (haKindOf(key.substring(2)) < 0) return "";
     bool off = feedListHas(feedGroupsOff, key);
-    if (!feedPickedIn(key)) { if (off) feedListFlip(feedGroupsOff, key); return "/feeds/readings?src=h&g=" + key.substring(2); }      // choose some first
+    if (!feedPickedIn(key)) { if (off) feedListFlip(feedGroupsOff, key); return "/feeds/readings?src=h&g=" + key.substring(2) + "&pick=1"; }      // choose some first
     if (off && !feedRoomFor('g', key)) return "full";
     feedListFlip(feedGroupsOff, key);
     return "";
@@ -4672,7 +4679,7 @@ void handleOrderPage() {
        "function paint(){rows.forEach(function(r,i){r.hidden=i>=n;if(i>=n)K(i).value='';r.querySelector('.bin').style.visibility=n>1?'':'hidden'});"
        "for(var i=0;i<n;i++){var k=K(i),p=n>1?K((i+n-1)%n).value:'',x=n>1?K((i+1)%n).value:'';"
        "[].forEach.call(k.options,function(o){o.hidden=!o.value;o.disabled=o.value!=k.value&&(!usable(o)||o.value==p||o.value==x)})}"
-       "add.hidden=n>=" + String(ORD_MAX) + "||!free()}"
+       "add.hidden=n>=" + String(ORD_MAX) + "||!free();var c=add.form.classList,d=document.documentElement;c.toggle('roomy',n<=5);if(d.scrollHeight>innerHeight)c.remove('roomy')}"
        "function tidy(){for(var i=n-1;i>=0&&n>1;i--){if(K(i).value==K((i+n-1)%n).value)drop(i)}}"
        "function drop(i){for(var j=i;j<n-1;j++){K(j).value=K(j+1).value;T(j).value=T(j+1).value}n--;K(n).value=''}"
        "rows.forEach(function(r,i){r.querySelector('.bin').onclick=function(){if(n>1){drop(i);tidy();paint()}};K(i).onchange=paint});"
@@ -5002,18 +5009,18 @@ void handleSettingsPage() {
   if (!adminOk()) return;
   String h = oneHead("Settings", "/settings") + "<div class=stack>" +
              wrapRow(IC_CLOCK, "Clock setup", clockSummary(), "/display/clock") +
-             wrapRow(IC_CLOCK, "Mini clock setup", alwaysClock ? (clockLarge ? "Large" : "Regular") : "Off", "/settings/miniclock") +
-             wrapRow(IC_COG, "Board setup", "Brightness " + String(brightnessPct()) + "% &middot; Dark period " + (darkOn ? fmtHHMM(darkFrom) + " to " + fmtHHMM(darkTo) : String("off")), "/display") +
+             wrapRow(IC_MINI, "Mini clock setup", alwaysClock ? (clockLarge ? "Large" : "Regular") : "Off", "/settings/miniclock") +
+             wrapRow(IC_SLIDE, "Board setup", "Brightness " + String(brightnessPct()) + "% &middot; Dark period " + (darkOn ? fmtHHMM(darkFrom) + " to " + fmtHHMM(darkTo) : String("off")), "/display") +
              wrapRow(IC_FILM, "Animation and font manager", String(animTotal) + " animations &middot; " + String(INST_FONT_N) + " fonts", "/files") +
              wrapRow(IC_LINK, "Wi-Fi settings", wifiUp() ? "Connected" : "Not connected", "/wifi") +
              wrapRow(IC_PULSE, "Diagnostics", displayPaused ? String("Paused") : thingsToLookAt(diagProblems().size()), "/diag") +
-             wrapRow(IC_SUN, "Splash screen", splashOn ? String(splashSecs) + (splashSecs == 1 ? " second" : " seconds") : String("Off"), "/settings/splash") + "</div>";
+             wrapRow(IC_STAR, "Splash screen", splashOn ? String(splashSecs) + (splashSecs == 1 ? " second" : " seconds") : String("Off"), "/settings/splash") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
 // The small clock at the top right of feeds and animations
 void handleMiniClockPage() {
   if (!adminOk()) return;
-  String h = oneHead("Mini clock setup", "/settings", "/settings", "Settings") + "<div class=stack>" + switchRow("Show mini clock", "/settings/miniclock", "clock", alwaysClock, IC_CLOCK) +
+  String h = oneHead("Mini clock setup", "/settings", "/settings", "Settings") + "<div class=stack>" + switchRow("Show mini clock", "/settings/miniclock", "clock", alwaysClock, IC_MINI) +
              "</div><form method=post action=/settings/miniclock class=f><label><span>Mini clock size</span><select name=size><option value=0>Regular</option><option value=1" +
              (clockLarge ? " selected" : "") + ">Large</option></select></label>" + sendButton() + "</form>";
   server.send(200, "text/html", h + pageFoot());
@@ -5032,7 +5039,7 @@ void handleSplashPage() {
              "</div><form method=post action=/settings/splash class=f><label><span>Seconds</span><select name=splash_secs>";
   static const int SECS[] = {1, 2, 3, 4, 5, 8, 10};
   for (int v : SECS) h += String("<option") + (v == splashSecs ? " selected>" : ">") + String(v) + "</option>";
-  h += String("</select></label>") + FEEDS_SAVE + "</form>";
+  h += String("</select></label>") + sendButton() + "</form>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleSplashSave() {
@@ -5157,7 +5164,7 @@ void handleWifiPage() {
              navRow(IC_LINK, "Network", wifiUp() ? esc(WiFi.SSID()) : String("Not connected"), "/wifi/network", wifiUp() ? "" : "st-bad") +
              navRow(IC_LOCK, "Admin password", starting ? "Still the starting password" : "Set", "/wifi/password", starting ? "st-bad" : "") +
              navRow(IC_SERVER, "Name on the network", esc(hostName) + ".local", "/wifi/name") +
-             navRow(IC_CLOCK, "Time zone", esc(zone), "/wifi/timezone") + "</div>";
+             navRow(IC_GLOBE, "Time zone", esc(zone), "/wifi/timezone") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
 String wifiHead(const char* title) { return oneHead(title, "/settings", "/wifi", "Wi-Fi settings"); }
@@ -5178,7 +5185,7 @@ void handleWifiNetwork() {
 void sendPasswordPage(const String& msg) {
   String h = wifiHead("Admin password");
   if (msg.length()) h += "<div class='banner warn'><b>" + esc(msg) + "</b></div>";
-  h += String(WIFI_FORM) + "<p>User name: <b>admin</b></p>" + pwField("p1", "New password", "new-password", 14, "*****") + pwField("p2", "Again", "new-password", 14, "*****") +
+  h += String(WIFI_FORM) + "<p>User name: <b>admin</b></p>" + pwField("p1", "New password", "new-password", 14) + pwField("p2", "Again", "new-password", 14) +
        "<div class=note>At least 6 characters. Changing it signs out every device and restarts the board.</div>" + wifiSave("pass", "Change");
   server.send(200, "text/html", h + pageFoot());
 }
@@ -5241,7 +5248,7 @@ void sendSetup(const String& msg) {
   h += "<form method=post action=/setup class=card><label>Your home Wi-Fi network <select name=ssid><option value=''>choose...</option>" + networkOptions() + "</select></label><br>"
        "<label>or type its name <input name=ssid2 size=20></label><br>" + pwField("pass", "Wi-Fi password", "off", 20) + "<br>";
   if (wifiSsid.length()) h += pwField("cur", "Current admin password", "current-password") + "<br><small>Needed because this board is already set up.</small><br>";
-  h += pwField("apass", "New admin password", "new-password", 16, "*****") +
+  h += pwField("apass", "New admin password", "new-password", 16) +
        " <small>(at least 6 characters; user name admin; leave empty to keep the current one)</small><br><button class=big>Join</button></form>";
   server.send(200, "text/html", h + pageFoot(false));
 }
