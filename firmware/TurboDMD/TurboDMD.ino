@@ -4796,11 +4796,11 @@ void handleHome() {
   if (noteMode) h += F("<form method=post action=/mode class=acts><input type=hidden name=m value=dmd><button>Remove message now</button></form>");   // a command, so a button
   bool can = spotAvailable();          // only when Mintyserver or Home Assistant sends what is playing
   if (playMode) {                      // the drop-down is there only while the panel shows Spotify; a choice counts at once
-    h += F("<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop Spotify now playing</button></form>"
+    h += F("<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop Spotify &ldquo;Now Playing&rdquo;</button></form>"
            "<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label><select name=how id=how onchange='this.form.submit()'>");
     for (int i = 0; i < 5; i++) h += "<option value=" + String(i) + (i == playFor ? " selected>" : ">") + PLAY_NAMES[i] + "</option>";
     h += F("</select></form></div>");
-  } else if (can) h += F("<form method=post action=/playing class=hplay><input type=hidden name=a value=show><button>Show Spotify now playing</button></form>");
+  } else if (can) h += F("<form method=post action=/playing class=hplay><input type=hidden name=a value=show><button>Show Spotify &ldquo;Now Playing&rdquo;</button></form>");
   if (footReady()) h += String("<form method=post action=/football class=hplay><input type=hidden name=on value=") + (fbOn ? "0><button class=alt>Stop" : "1><button class=fb>Show") + " football scores</button></form>";
   // three questions without an answer (twelve seconds) and the page says so; a single one is only weak Wi-Fi
   h += F("<script>(function(){var miss=0;function E(i){return document.getElementById(i)}"
