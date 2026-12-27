@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: 247aa3c5f28bb01f3e7b66f0f73be503940cbd3d11583c853bd4f1594d4c5592
+// SHA-256 of family.css: 3e697b23b44e81a6eb3fe48b6b8b4871a38f4de37189a4cd971c979e2516ddfa
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -172,4 +172,13 @@ const char FAMILY_CSS[] PROGMEM =
   ".ucheck{color:#fff;font-style:italic;font-size:15px;margin-top:-8px}\n"
   ".f label[hidden]{display:none}\n"
   "input[type=password]::placeholder{color:var(--text);opacity:1}\n"
-  ".one main:not(:has(.actbar,.savebar,.gauge)){padding-bottom:78px}\n";
+  ".one main:not(:has(.actbar,.savebar,.gauge)){padding-bottom:78px}\n"
+  ".back{position:relative}.back::after{content:\"\";position:absolute;left:-14px;right:-30px;top:-11px;bottom:-11px}\n"
+  ".two2{display:flex;gap:8px}.two2 .send{flex:1;padding:0 8px}.send.sec{background:var(--alt);color:var(--text)}\n"
+  ".hst{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;margin:0 0 8px;padding:3px 4px 3px 14px;border:1px solid var(--accent);border-radius:12px;background:var(--card);font-weight:700}\n"
+  ".hst[hidden]{display:none}.hst form{margin:0}.hst button{margin:0;min-height:44px}.hst.off{border-color:var(--bad)}.hst.off span{color:var(--dim);font-weight:400;padding-right:10px}\n"
+  ".hst:not([hidden])~.stack .srow{min-height:52px;padding:4px 0}\n"
+  "@media(max-height:600px){.hst:not([hidden])~.hplay{margin-top:6px!important}}\n"
+  ".undo{position:fixed;left:14px;right:14px;bottom:80px;z-index:7;display:flex;align-items:center;justify-content:space-between;gap:10px;height:52px;padding:0 4px 0 14px;border-radius:12px;background:var(--text);color:#111}\n"
+  ".undo b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.undo form{margin:0;flex:none}.undo button{margin:0;background:none;color:#0b5394;font-weight:800;font-size:17px}\n"
+  ".sheet.ask .wide{margin-top:10px}\n";

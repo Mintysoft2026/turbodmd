@@ -247,7 +247,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.10.1" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.11.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -697,7 +697,7 @@ void v23tests(bool upgraded) {
   { int lit = 0, other = 0, top = 99, bottom = -1; for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { if (dma->G[y][x] == 255 && dma->R[y][x] == 0) { lit++; top = std::min(top, y); bottom = std::max(bottom, y); } else if (dma->R[y][x] || dma->G[y][x]) other++; }
     CHECK(lit > 100 && other == 0 && top >= 4 && bottom <= 27 && bottom - top >= 18); }                  // green only, 24 high letters, in the middle
   CHECK(wmSetFont == 1 && wmSetSize == 2 && wmSetCol == 1 && wmHoldN == 5 && wmHoldUnit == 0);
-  server.page("GET", "/message"); CHECK(has(server.lastBody, "value=large selected") && has(server.lastBody, "name=colour id=mc value=green") && has(server.lastBody, "<option selected>5</option>") && has(server.lastBody, ">Send</button>"));
+  server.page("GET", "/message"); CHECK(has(server.lastBody, "value=large selected") && has(server.lastBody, "name=colour id=mc value=green") && has(server.lastBody, "<option selected>5</option>") && has(server.lastBody, ">Send now</button>") && has(server.lastBody, "id=sl>Schedule</button>"));
   server.page("GET", "/"); CHECK(has(server.lastBody, "Remove message now"));
   tick(299000); CHECK(noteMode); tick(1500); CHECK(!noteMode && showingText() == "clock");              // five minutes, then the clock
   // "Until I change it" stays; Remove message now ends it
@@ -729,11 +729,11 @@ void v23tests(bool upgraded) {
   server.page("POST", "/message", {{"text","One too many"},{"when","in"},{"in_n","5"},{"in_unit","minutes"}}); CHECK(server.sent["Location"] == "/message?full=1" && wmWaiting.size() == 5);
   server.page("GET", "/message", {{"full","1"}}); CHECK(has(server.lastBody, "Five messages are already waiting") && has(server.lastBody, "5 of 5 waiting"));
   server.page("GET", "/"); CHECK(has(server.lastBody, "5 waiting"));
-  server.page("GET", "/message/scheduled"); { const std::string& b = server.lastBody; int n = 0; for (size_t q = 0; (q = b.find(">Cancel</button>", q)) != std::string::npos; q++) n++;
+  server.page("GET", "/message/scheduled"); { const std::string& b = server.lastBody; int n = 0; for (size_t q = 0; (q = b.find(">Remove</button>", q)) != std::string::npos; q++) n++;
     CHECK(n == 5 && has(b, "Later 10") && has(b, "for 2 hours") && has(b, "Today ") + has(b, "Tomorrow ") >= 1 && has(b, "&crop=1") && has(b, ">Edit</a>")); }
   CHECK(wmWaiting[0].text == "Later 10" && wmWaiting[4].text == "Later 50" && wmWaiting[0].holdS == 7200 && wmWaiting[0].font == 2 && wmWaiting[0].size == 0 && wmWaiting[0].col == 2);
   { uint32_t id = wmWaiting[1].id; std::string ids = std::to_string(id);
-    server.page("GET", "/message", {{"edit",ids}}); CHECK(has(server.lastBody, ">Later 20</textarea>") && has(server.lastBody, ("name=edit value='" + ids + "'").c_str()) && has(server.lastBody, "id=sb>Schedule</button>") && has(server.lastBody, "value=silkscreen selected") && has(server.lastBody, "value=hours selected"));
+    server.page("GET", "/message", {{"edit",ids}}); CHECK(has(server.lastBody, ">Later 20</textarea>") && has(server.lastBody, ("name=edit value='" + ids + "'").c_str()) && has(server.lastBody, "id=sl>Schedule</button>") && has(server.lastBody, "value=silkscreen selected") && has(server.lastBody, "value=hours selected"));
     server.page("POST", "/message", {{"edit",ids},{"text","Changed"},{"font","arcade"},{"size","small"},{"colour","red"},{"hold_n","10"},{"hold_unit","minutes"},{"when","in"},{"in_n","3"},{"in_unit","hours"}});
     CHECK(wmWaiting.size() == 5 && waitingIndex(id) < 0 && wmWaiting[4].text == "Changed" && wmWaiting[4].holdS == 600);          // took the old one's place, now the last to be shown
     server.page("POST", "/message/cancel", {{"id",std::to_string(wmWaiting[4].id)}}); CHECK(wmWaiting.size() == 4 && server.sent["Location"] == "/message/scheduled"); }
@@ -1124,9 +1124,9 @@ void v27tests(bool upgraded) {
     CHECK(feedShownCount() == 0 || !feedIsOn(*std::find_if(feedPieces.begin(), feedPieces.end(), [](const FeedPiece& p) { return p.id == "spotify.track"; })));
     // Home: a button, only now that a source sends it; the drop-down comes once Spotify shows (2.9.0)
     { std::string b = page("/");
-      CHECK(has(b, "<button>Show Spotify now playing</button>") && has(b, "action=/playing") && !has(b, "Stop Spotify now playing") && !has(b, "Until the music stops") && page("/api/playing") == "{\"on\":false,\"can\":true,\"fb\":\"\"}"); }
+      CHECK(has(b, "<button>Show Spotify now playing</button>") && has(b, "action=/playing") && !has(b, "Stop Spotify now playing") && !has(b, "Until the music stops") && page("/api/playing") == "{\"on\":false,\"can\":true,\"fb\":\"\",\"st\":\"\"}"); }
     server.page("POST", "/playing", {{"a","how"},{"how","2"}}); CHECK(playMode == 0);                    // a choice from an old page starts nothing
-    playFor = 3; server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode == 1 && playFor == 0 && page("/api/playing") == "{\"on\":true,\"can\":true,\"fb\":\"\"}");
+    playFor = 3; server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode == 1 && playFor == 0 && page("/api/playing") == "{\"on\":true,\"can\":true,\"fb\":\"\",\"st\":\"\"}");
     { std::string b = page("/"); CHECK(has(b, "<option value=0 selected>Until the music stops") && !has(b, "Show what's playing"));
       for (auto n : {"30 minutes", "1 hour", "2 hours", "Until I stop it"}) CHECK(has(b, n)); }
     server.page("POST", "/playing", {{"a","how"},{"how","2"}});
@@ -1535,8 +1535,8 @@ void v210tests(bool upgraded) {
     // a group off and on again
     press("g:h:temperature", S.c_str()); CHECK(feedShownCount() == 2); press("g:h:temperature", S.c_str()); CHECK(feedShownCount() == 3);
     // the bin, and bringing things back
-    server.page("POST", "/feeds/remove", {{"k","g:h:battery"},{"back",S}}); CHECK(feedPieces.size() == 2 && !has(page(S), "Batteries") && has(prefPut()["haGGone"], "battery"));
-    page(T); server.page("POST", "/feeds/remove", {{"k","i:h:sensor.hall_temperature"},{"back",T}}); CHECK(feedPieces.size() == 1 && !has(page(T), "Hall temperature") && haCount[HK_TEMP] == 1 && !feedListHas(haOn, "sensor.hall_temperature"));
+    server.page("POST", "/feeds/remove", {{"k","g:h:battery"},{"back",S}}); CHECK(feedPieces.size() == 2 && !has(page(S), "<b>Batteries</b>") && has(prefPut()["haGGone"], "battery"));
+    page(T); server.page("POST", "/feeds/remove", {{"k","i:h:sensor.hall_temperature"},{"back",T}}); CHECK(feedPieces.size() == 1 && !has(page(T), "<b>Hall temperature</b>") && haCount[HK_TEMP] == 1 && !feedListHas(haOn, "sensor.hall_temperature"));
     haList(); CHECK(haCount[HK_TEMP] == 1 && haCount[HK_BATT] == 0);
     b = page("/feeds/connection?src=h"); CHECK(has(b, "Bring back removed feeds (2)") && has(b, "placeholder='*****'") && has(b, "name=haToken__clear") && !has(b, "TOKEN-1") && has(b, "value=\"http://192.168.1.50:8123\""));
     server.page("POST", "/feeds/connection", {{"src","h"},{"a","restore"}}); CHECK(haCount[HK_TEMP] == 2 && haCount[HK_BATT] == 1 && !has(page("/feeds/connection?src=h"), "Bring back")); }
@@ -1583,6 +1583,63 @@ void v210tests(bool upgraded) {
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }
 
+// ---------------- 2.11.0: feeds join the Display order, Schedule has a button, Home says why the panel is dark,
+// a bin can be undone. On a new board and on one with what 2.10.1 stored ----------------
+void v211tests(bool upgraded) {
+  std::cout << (upgraded ? "2.11.0 on a board upgraded from 2.10.1\n" : "2.11.0 on a new board\n");
+  int before = fails;
+  auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); g_web.clear(); g_asked.clear();
+  if (upgraded) {      // Weather has been on all along without a place in the order: nobody's order is changed for them
+    n["setv"] = 29; n["bltOn"] = 1; n["fWx"] = 1; n["useHa"] = 1; n["haLinked"] = 1; t["wxPlace"] = "LEEDS"; t["order"] = "c45,a60"; t["haUrl"] = "http://192.168.1.50:8123"; t["haToken"] = "TOKEN-1"; t["haOn"] = "\nsensor.a\nsensor.b\n"; t["apass"] = "pauls-own-pass"; }
+  loadSettings(); loadFeatures(); loadWaiting();
+  server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; darkOn = false; testActive = false; WiFi.connected = true; exitNote(); applyBrightness(true);
+  auto page = [&](const std::string& p) { server.page("GET", p.c_str()); return server.lastBody; };
+  auto press = [&](const char* k, const char* on) { server.page("POST", "/feeds/toggle", {{"k",k},{"back","/feeds/builtin"},{"on",on}}); return server.sent["Location"]; };
+  if (upgraded) { CHECK(featWeather && wxPlace == "LEEDS" && haOn == "\nsensor.a\nsensor.b\n" && ordText() == "c45,a60" && adminPass == "pauls-own-pass"); CHECK(has(page("/feeds/builtin"), "Not in Display order"));
+    press("b:0", "0"); CHECK(!has(page("/feeds/builtin"), "Not in Display order")); }
+  // ---- 1: what is switched on shows ----
+  ordParse("c45,a45"); builtinOn = true; featWeather = featNews = featFootball = featCountdown = featFeed = false; wxPlace = "LEEDS"; fbKey = "K"; prefPut().clear();
+  press("b:2", "1"); CHECK(featFootball && ordText() == "c45,a45");                                    // football has its own button
+  press("b:0", "1"); CHECK(featWeather && ordText() == "c45,a45,b45" && prefPut()["order"] == "c45,a45,b45" && !has(page("/feeds/builtin"), "Not in Display order") && has(page("/"), "Built-in feeds"));
+  ordParse("c45,a45"); press("b:1", "1"); CHECK(featNews && ordText() == "c45,a45");                   // taken out on purpose: a second feed doesn't bring it back
+  { std::string b = page("/feeds/builtin"); int k = 0; for (size_t q = 0; (q = b.find("Not in Display order", q)) != std::string::npos; q++) k++; CHECK(k == 2); }
+  press("builtin", "0"); CHECK(ordText() == "c45,a45" && !has(page("/feeds/builtin"), "Not in Display order")); press("builtin", "1"); CHECK(ordText() == "c45,a45,b45");
+  ordParse("c20,a20,c20,a20,c20,a20,c20,a20"); featWeather = featNews = false; press("b:0", "1"); CHECK(ordN == 8 && !orderHas('b') && has(page("/feeds/builtin"), "Not in Display order"));      // no room
+  ordParse("c45,a45"); press("mintyserver", "1"); CHECK(featFeed && ordText() == "c45,a45,m45"); press("mintyserver", "0"); press("mintyserver", "1"); CHECK(ordText() == "c45,a45,m45"); press("mintyserver", "0");
+  // ---- 3: Schedule ----
+  { std::string b = page("/message"); CHECK(has(b, "id=sl>Schedule</button><button type=button class=send id=sb>Send now</button>") && has(b, "data-ask='Leave without sending?'") && has(b, "getElementById('sl').onclick=open") && !has(b, "edit=true")); }
+  // ---- 4: Home says why the panel is dark ----
+  { std::string b = page("/"); CHECK(!has(b, "id=hst") && has(b, "id=off hidden") && has(b, "||d.st!=''") && has(page("/api/playing"), "\"st\":\"\"}"));
+    displayPaused = true; b = page("/"); CHECK(has(b, "The display is paused") && has(b, "action=/system><input type=hidden name=a value=resume>") && has(b, "||d.st!='paused'") && has(page("/api/playing"), "\"st\":\"paused\"}"));
+    server.page("POST", "/system", {{"a","resume"}}); CHECK(!displayPaused && server.sent["Location"] == "/" && !has(page("/"), "id=hst"));
+    time_t now = time(nullptr); struct tm lt; localtime_r(&now, &lt); int m = (lt.tm_hour * 60 + lt.tm_min) / 30 * 30; wakeSet = false;
+    darkOn = true; darkFrom = m; darkTo = (m + 60) % 1440; b = page("/"); CHECK(has(b, ("Dark period until " + fmtHHMM(darkTo).s + "</b>").c_str()) && has(page("/api/playing"), "\"st\":\"dark\"}"));
+    wakeScreen(); CHECK(!has(page("/"), "Dark period until")); wakeSet = false; darkOn = false; }          // a message lights the screen for a while
+  // ---- 9: Undo ----
+  { wmWaiting.clear(); auto add = [&](const char* x, uint32_t in) { addWaiting(x, 1, 1, 2, 600, (uint32_t)time(nullptr) + in); }; add("One", 600); add("Two", 1200); add("Three", 1800);
+    uint32_t id = wmWaiting[1].id; CHECK(!has(page("/message/scheduled"), "class=undo"));
+    auto bin = [&](uint32_t i) { server.page("POST", "/message/cancel", {{"id",std::to_string(i)}}); }; auto undoIt = [&] { server.page("POST", "/undo"); return server.sent["Location"]; };
+    bin(id); CHECK(wmWaiting.size() == 2 && has(page("/message/scheduled"), "<b>Message removed</b>") && !has(page("/feeds"), "class=undo"));
+    CHECK(undoIt() == "/message/scheduled" && wmWaiting.size() == 3 && wmWaiting[1].id == id && wmWaiting[1].text == "Two" && has(prefPut()["wmSched"], "Two") && !has(page("/message/scheduled"), "class=undo"));
+    CHECK(undoIt() == "/" && wmWaiting.size() == 3);                                                    // once only
+    bin(id); tick(10100); CHECK(!has(page("/message/scheduled"), "class=undo")); tick(60000); CHECK(!undo.kind && undoIt() == "/" && wmWaiting.size() == 2);      // too late
+    bin(wmWaiting[0].id); add("a", 60000); add("b", 60000); add("c", 60000); add("d", 60000); CHECK(wmWaiting.size() == 5); undoIt(); CHECK(wmWaiting.size() == 5);      // five others by now
+    bin(12345); CHECK(!undo.kind); wmWaiting.clear(); saveWaiting(); }
+  { const std::string S = "/feeds/source?src=h", T = "/feeds/readings?src=h&g=temperature", ha = "http://192.168.1.50:8123"; std::string all = "[";
+    for (auto x : {std::pair<const char*, const char*>{"sensor.a", "Attic"}, {"sensor.b", "Bath"}, {"sensor.c", "Cellar"}}) all += (all.size() > 1 ? "," : "") + haState(x.first, "20", std::string("\"friendly_name\":\"") + x.second + "\",\"device_class\":\"temperature\",\"unit_of_measurement\":\"C\"");
+    g_web[ha + "/api/states"] = {200, all + "]"}; useHa = haLinked = true; haUrl = ha; haToken = "TOKEN-1"; haGone = haKindsGone = feedGroupsOff = "\n"; haOn = "\nsensor.a\nsensor.b\n"; haList(); CHECK(feedShownCount() == 2 && haCount[HK_TEMP] == 3);
+    auto bin = [&](const char* k, const std::string& back) { server.page("POST", "/feeds/remove", {{"k",k},{"back",back}}); CHECK(server.sent["Location"] == back); };
+    bin("g:h:temperature", S); CHECK(feedShownCount() == 0 && haOn == "\n" && has(page(S), "<b>Temperatures removed</b>")); server.page("POST", "/undo");
+    CHECK(server.sent["Location"] == S && haKindsGone == "\n" && feedShownCount() == 2 && haCount[HK_TEMP] == 3 && feedListHas(haOn, "sensor.a") && feedListHas(haOn, "sensor.b") && !feedListHas(haOn, "sensor.c") && has(prefPut()["haOn"], "sensor.a") && prefPut()["haGGone"] == "\n" && has(page(S), "2 of 3 shown"));
+    page(T); bin("i:h:sensor.b", T); CHECK(haCount[HK_TEMP] == 2 && !feedListHas(haOn, "sensor.b") && has(page(T), "<b>Bath removed</b>") && !has(page(T), "<b>Bath</b>")); server.page("POST", "/undo");
+    CHECK(server.sent["Location"] == T && haGone == "\n" && feedListHas(haOn, "sensor.b") && haCount[HK_TEMP] == 3 && has(page(T), "<b>Bath</b>"));
+    page(T); bin("i:h:sensor.c", T); server.page("POST", "/undo"); CHECK(!feedListHas(haOn, "sensor.c") && haCount[HK_TEMP] == 3 && has(page(T), "<b>Cellar</b>"));      // it was off, so it comes back off
+    ordParse("c45,a45"); CHECK(has(page("/feeds"), "2 of 3 on &middot; Not in Display order")); ordParse("c45,h45"); CHECK(!has(page("/feeds"), "Not in Display order"));
+    server.authOk = false; server.headers.clear(); server.page("POST", "/undo"); CHECK(server.lastCode == 401); server.authOk = true; }
+  useHa = haLinked = false; haForget(); haOn = "\n"; featWeather = featFootball = false; fbKey = ""; ordParse("c45,a45"); t.clear(); n.clear(); g_web.clear();
+  std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
+}
 // ---------------- 2.10.1: the page says how an ON/OFF button should stand, so a press that arrives twice changes
 // nothing. On a new board and on one with what 2.10.0 stored ----------------
 void v2101tests(bool upgraded) {
@@ -1596,7 +1653,6 @@ void v2101tests(bool upgraded) {
   }
   loadSettings(); loadFeatures(); loadWaiting();
   server.headers.clear(); server.authOk = true; apMode = false; WiFi.connected = true; feedClear();
-  CHECK(String(FW_VERSION) == "2.10.1");
   if (upgraded) CHECK(featWeather && featFeed && useHa && haLinked && haToken == "TOKEN-1" && haOn == "\nsensor.hall\n" && feedGroupsOff == "\nm:fiat\n" && wxPlace == "LEEDS" && fbKey == "FB-KEY" && footReady() && !footOn() && prefRemoved().count("fbTeams") && prefRemoved().count("fbComps") && prefRemoved().count("fbOnly") && prefRemoved().count("fbGoals") && !alwaysClock && !splashOn && clockLarge && adminPass == "pauls-own-pass");
   auto press = [&](const char* url, const char* k, const char* back, const char* on) {
     if (on) server.page("POST", url, {{"k",k},{"back",back},{"on",on}}); else server.page("POST", url, {{"k",k},{"back",back}});
@@ -1797,6 +1853,8 @@ int main() {
   v210tests(true);     // a board upgraded from 2.9.1, with the settings that version saved
   v2101tests(false);   // a brand-new board
   v2101tests(true);    // a board upgraded from 2.10.0, with the settings that version saved
+  v211tests(false);    // a brand-new board
+  v211tests(true);     // a board upgraded from 2.10.1, with the settings that version saved
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)

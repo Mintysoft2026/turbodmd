@@ -2,12 +2,14 @@
    A tab or a row changes only the content between the logo and the tabs, so nothing else is
    loaded or drawn again. The new page starts loading when the finger touches the link.
    An ON/OFF button changes the moment it is touched, and the board is told behind the scenes.
+   Leaving a page whose changes are not saved asks first.
    Whenever anything is out of the ordinary, the link opens the usual way. */
 (function () {
   if (!window.fetch || !window.DOMParser || !history.pushState) return;
   var LINKS = 'nav a,a.srow,a.back,a.slim,a.cogb,a.btn,.banner a', KEEP = 3000, WAIT = 6000;
   var timeout = window.setTimeout, timers = [], early = null, turn = 0;
   var asked = {}, sending = null, held = null, swap = null, lifted = 0, from = 0;
+  var here = location.href, before = null, leaving = null;
 
   /* What a page's own scripts start must stop when that page goes. */
   ['setInterval', 'setTimeout'].forEach(function (n) {
@@ -41,8 +43,10 @@
     if (!main || !nav || !document.querySelector('nav') || d.querySelector('meta[http-equiv]') || assets(d) !== assets(document)) throw 0;
     timers.forEach(function (id) { clearInterval(id); clearTimeout(id); });
     timers = [];
-    held = swap = null;
+    held = swap = before = null;
+    shut();
     if (push) history.pushState(null, '', got.url);
+    here = location.href;
     document.title = d.title;
     document.body.className = d.body.className;
     var splash = document.getElementById('splash');
@@ -119,7 +123,7 @@
     try {
       var same = got.url.split('?')[0] === here.split('?')[0];
       show(got, !same, same);
-      if (same) history.replaceState(null, '', got.url);
+      if (same) { history.replaceState(null, '', got.url); here = location.href; }
     } catch (x) { location.reload(); }
   }
   function lift(e) {
@@ -139,6 +143,50 @@
   });
   addEventListener('pagehide', function () { for (var m; (m = next());) post(m).catch(function () {}); });
 
+  /* ---- changes that are not saved ----
+     A form is compared with how it stood when the page was first touched, after its own script has set it
+     up. It is asked about only if its button says Save (or Change, or Link), or if it has data-ask: a
+     message, which would be lost but must not be sent by leaving the page. */
+  function forms() {
+    return [].filter.call(document.querySelectorAll('main form'), function (f) { return f.dataset.ask || saver(f); });
+  }
+  function saver(f) {
+    return [].filter.call(f.querySelectorAll('button.send,.savebar button'), function (b) {
+      return b.type === 'submit' && b.form === f && /^(Save|Change|Link)$/.test(b.textContent);
+    })[0];
+  }
+  function stands(f) { return new URLSearchParams(new FormData(f)).toString(); }
+  function note() {
+    if (!before) before = forms().map(function (f) { return { f: f, was: stands(f) }; });
+  }
+  function changed() {
+    return (before || []).filter(function (b) {
+      if (!document.contains(b.f) || stands(b.f) === b.was) return false;
+      var t = b.f.dataset.ask && b.f.querySelector('textarea');
+      return !t || t.value.trim() !== '';
+    }).map(function (b) { return b.f; })[0];
+  }
+  function shut() {
+    if (leaving) leaving.forEach(function (e) { e.remove(); });
+    leaving = null;
+  }
+  function ask(f, leave) {
+    function make(tag, cls, text, click) {
+      var e = document.createElement(tag);
+      e.className = cls; e.textContent = text;
+      if (click) e.onclick = click;
+      return e;
+    }
+    shut();
+    var b = saver(f), sheet = make('div', 'sheet ask', '');
+    sheet.append(make('div', 'title', f.dataset.ask || 'Save your changes?'),
+      b ? make('button', 'send', b.textContent, function () { shut(); b.click(); }) : make('button', 'send', 'Stay on this page', shut),
+      make('button', 'wide', b ? 'Leave without saving' : 'Leave', function () { shut(); before = []; leave(); }));
+    leaving = [make('div', 'shade', '', shut), sheet];
+    document.body.append(leaving[0], sheet);
+  }
+  ['pointerdown', 'keydown', 'focusin'].forEach(function (n) { document.addEventListener(n, note, true); });
+
   document.addEventListener('pointerdown', function (e) {
     var b = e.isPrimary && !e.button && button(e);
     if (b) { held = b; press(b); return; }
@@ -146,13 +194,24 @@
     if (a) early = { url: a.href, at: Date.now(), p: load(a.href) };
   });
   document.addEventListener('click', function (e) {
-    var a = link(e);
-    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    var any = e.target.closest && e.target.closest('a[href]'), a = link(e), f;
+    if (!any || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if (!any.target && !any.hasAttribute('download') && (f = changed())) {
+      e.preventDefault();
+      ask(f, function () { any.click(); });
+      return;
+    }
+    if (!a) return;
     e.preventDefault();
     if (a.closest('nav')) {      /* the tab lights up at once */
       [].forEach.call(document.querySelectorAll('nav a'), function (t) { t.classList.toggle('on', t === a); });
     }
     go(a.href, true);
   });
-  addEventListener('popstate', function () { go(location.href, false); });
+  addEventListener('popstate', function () {
+    var f = changed();
+    if (!f) { go(location.href, false); return; }
+    history.pushState(null, '', here);      /* the phone's own back: stay here until it is answered */
+    ask(f, function () { history.back(); });
+  });
 })();
