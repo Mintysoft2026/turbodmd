@@ -4,6 +4,7 @@
   firmware/TurboDMD/family.css            -> family_css.h   (the shared TurboDMD Family page style)
   firmware/TurboDMD/tabs.js              -> tabs_js.h      (changes tabs without loading the whole page; shared too)
   firmware/TurboDMD/assets/logo-480x120.png  -> logo.h         (the logo at the top of every web page)
+  firmware/TurboDMD/assets/by-mintysoft-480.png -> logo.h      ("by MintySoft" on the splash screen of the web pages)
   firmware/TurboDMD/assets/splash-128x32.png -> logo.h         (the logo on the LED panel at start-up)
   firmware/TurboDMD/assets/icon-180.png      -> icons.h        (home-screen icon, iPhone)
   firmware/TurboDMD/assets/icon-192.png      -> icons.h        (home-screen icon, Android)
@@ -74,17 +75,20 @@ def tabs_js_h():
 
 def logo_h():
     png = open(os.path.join(SKETCH, "assets", "logo-480x120.png"), "rb").read()
+    by = open(os.path.join(SKETCH, "assets", "by-mintysoft-480.png"), "rb").read()
     im = Image.open(os.path.join(SKETCH, "assets", "splash-128x32.png")).convert("RGB")
     assert im.size == (128, 32), "the panel logo must be exactly 128 x 32"
     # The panels have red and green LEDs only. One byte per pixel: red level in the high
     # four bits, green level in the low four bits (0-15 each). Blue is dropped.
     splash = bytes(((r + 8) // 17) << 4 | ((g + 8) // 17) for r, g, _b in zip(*[iter(im.tobytes())] * 3))
-    return ("// Made by tools/make_assets.py from assets/logo-480x120.png and assets/splash-128x32.png.\n"
+    return ("// Made by tools/make_assets.py from assets/logo-480x120.png, assets/by-mintysoft-480.png and assets/splash-128x32.png.\n"
             "// Do not edit by hand.\n"
             "const unsigned int LOGO_PNG_LEN = %d;\n"
             "const uint8_t LOGO_PNG[] PROGMEM = {\n%s\n};\n"
+            "const unsigned int BY_PNG_LEN = %d;\n"
+            "const uint8_t BY_PNG[] PROGMEM = {\n%s\n};\n"
             "// 128 x 32, row by row: red level << 4 | green level\n"
-            "const uint8_t LOGO_PANEL[4096] PROGMEM = {\n%s\n};\n" % (len(png), c_bytes(png), c_bytes(splash)))
+            "const uint8_t LOGO_PANEL[4096] PROGMEM = {\n%s\n};\n" % (len(png), c_bytes(png), len(by), c_bytes(by), c_bytes(splash)))
 
 
 def icons_h():
@@ -194,9 +198,9 @@ def fonts_h():
 # family.css and tabs.js are shared with TurboDMD Colour and must be the same files, byte for byte, in both
 # repositories. When one changes, change it in both and put the new SHA-256 here and in
 # turbodmd-colour/tests/test_family.py.
-FAMILY_CSS_SHA256 = "a96188b52e5691f8b8117cfc3763a2a56c257ef76885d276867c1452a56f3bec"
+FAMILY_CSS_SHA256 = "1ba2d3396f3ecd2bdcf67d454eddebdbb6bc621982f443409fb602bfc82aea00"
 
-TABS_JS_SHA256 = "003ef7ab22ec27ba26f68159dd01fa807c86a834645f260317c94e65e2a4b803"
+TABS_JS_SHA256 = "606d8e7ceb530c4ff68573f9f4c393d9fcee709cb463a09cf778eb505535bb07"
 
 
 def main():

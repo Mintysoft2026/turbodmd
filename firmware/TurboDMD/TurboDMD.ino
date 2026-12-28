@@ -140,7 +140,7 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.11.0 = a feed that is switched on joins the Display order; a Schedule button; Home says when the panel is paused, dark or not answering; Undo after a bin;
 //          leaving a page with changes on it asks first; the way back is easier to hit
 // 2.12.0 = larger controls in the Display order; "Saved" after Save; plain errors; the same Save button everywhere; icons of their own
-#define FW_VERSION "2.14.0"
+#define FW_VERSION "2.15.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -3698,11 +3698,11 @@ struct NavItem { const char* href; const char* name; };
 const NavItem NAV[] = {{"/", "Home"}, {"/settings", "Settings"}, {"/updates", "Firmware<br>update"}, {"/info", "About"}};
 extern const char* const IC_HOME; extern const char* const IC_COG; extern const char* const IC_DOWN; extern const char* const IC_INFO;
 String svgIcon(const char* paths);
-// Black, the logo across nine tenths of the screen, the version at the bottom. Shown once each time
+// Black, the logo across nine tenths of the screen, "by MintySoft" and the version at the bottom. Shown once each time
 // the web app is opened (the browser remembers it until the app is closed), not from page to page.
 String splashHtml() {
   if (!splashOn || apMode) return "";
-  return "<div id=splash><img src='/logo.png?v=" FW_VERSION "' width=480 height=120 style='height:auto;aspect-ratio:4/1' alt=''><div>Version " FW_VERSION "</div></div>"
+  return "<div id=splash><img src='/logo.png?v=" FW_VERSION "' width=480 height=120 style='height:auto;aspect-ratio:4/1' alt=''><img class=by src='/by.png?v=" FW_VERSION "' width=480 height=91 alt='by MintySoft'><div>Version " FW_VERSION "</div></div>"
          "<script>(function(){var s=document.getElementById('splash');try{if(sessionStorage.getItem('splash')){s.remove();return}"
          "sessionStorage.setItem('splash','1')}catch(e){}setTimeout(function(){s.remove()}," + String(constrain(splashSecs, 1, 10) * 1000) + ")})()</script>";
 }
@@ -3866,6 +3866,7 @@ void keepOnPhone() { server.sendHeader("Cache-Control", server.hasArg("v") ? "ma
 void handleTabsJs() { keepOnPhone(); server.sendHeader("Content-Encoding", "gzip"); server.send_P(200, "application/javascript", (const char*)TABS_JS, TABS_JS_LEN); }   // stored compressed; every browser unpacks it
 void handleCss() { keepOnPhone(); server.sendHeader("Content-Encoding", "gzip"); server.send_P(200, "text/css", (const char*)FAMILY_CSS, FAMILY_CSS_LEN); }
 void handleLogoPng() { keepOnPhone(); server.send_P(200, "image/png", (const char*)LOGO_PNG, LOGO_PNG_LEN); }
+void handleByPng() { keepOnPhone(); server.send_P(200, "image/png", (const char*)BY_PNG, BY_PNG_LEN); }
 // Home-screen icons: a phone asks for these without signing in
 void handleIcon180() { server.sendHeader("Cache-Control", "max-age=86400"); server.send_P(200, "image/png", (const char*)ICON180_PNG, ICON180_PNG_LEN); }
 void handleIcon192() { server.sendHeader("Cache-Control", "max-age=86400"); server.send_P(200, "image/png", (const char*)ICON192_PNG, ICON192_PNG_LEN); }
@@ -3983,7 +3984,7 @@ extern const char* const IC_CLOCK;
 extern const char* const IC_MOON;
 String navRow(const char* icon, const String& name, const String& st, const String& href, const char* cls, bool grey);
 String timeSelect(const char* name, int cur) {       // every half hour of the day
-  String h = String("<select name=") + name + ">";
+  String h = String("<select form=bs name=") + name + ">";      // its Save button is at the foot of the page
   for (int m = 0; m < 1440; m += 30) h += "<option" + String(m == cur / 30 * 30 ? " selected>" : ">") + fmtHHMM(m) + "</option>";
   return h + "</select>";
 }
@@ -3995,17 +3996,17 @@ String clockSummary() {
 }
 void handleDisplayPage() {       // Settings > Board setup: brightness and the dark period
   if (!adminOk()) return;
-  String h = oneHead("Board setup", "/settings", "/settings", "Settings") + "<div class=dform><form method=post action=/display class='now drow'><b>Display brightness</b><select name=bright>";
+  String h = oneHead("Board setup", "/settings", "/settings", "Settings") + "<div class=dform><div class=drow><b>Display brightness</b><select name=bright form=bs>";
   { int cur = brightnessPct();
     if (cur <= 0) h += "<option value=0 selected>Off</option>";
     for (int v = 1; v <= 100; v++) if (v % 10 == 0 || v == cur) h += "<option value=" + String(v) + (v == cur ? " selected>" : ">") + String(v) + "%</option>"; }
-  h += "</select></form><div class=drow><b>Dark period</b><form method=post action=/display><input type=hidden name=k value=dark><button class='oo " + String(darkOn ? "on'>ON" : "off'>OFF") + "</button></form></div>"
+  h += "</select></div><div class=drow><b>Dark period</b><form method=post action=/display><input type=hidden name=k value=dark><button class='oo " + String(darkOn ? "on'>ON" : "off'>OFF") + "</button></form></div>"
        "<div class=dnote id=dk0>Screen stays on all the time</div>"
-       "<div id=dk1><div class=dnote>Turn off the screen between these times</div><form method=post action=/display class='now dtimes'>" + timeSelect("dark_from", darkFrom) + "<span>and</span>" + timeSelect("dark_to", darkTo) + "</form></div></div>";
+       "<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>" + timeSelect("dark_from", darkFrom) + "<span>and</span>" + timeSelect("dark_to", darkTo) + "</div></div></div><form method=post action=/display id=bs><div class=actbar><button class='send sv'>Save</button></div></form>";
   server.send(200, "text/html", h + pageFoot());
 }
 bool already(int now);
-void handleDisplaySave() {         // each control on the page counts at once, so a request holds one of them
+void handleDisplaySave() {         // the Dark period button counts at once and comes by itself; Save sends the rest
   if (!adminOk()) return;
   if (server.arg("k") == "dark" && !already(darkOn)) darkOn = !darkOn;
   if (server.hasArg("bright")) brightness = pctToBrightness((int)server.arg("bright").toInt());
@@ -4164,7 +4165,7 @@ String urlEncode(const String& v) {
   }
   return o;
 }
-String sendButton(const char* label = "Save") { return String("<div class=actbar><button class=send>") + label + "</button></div>"; }
+String sendButton(const char* label = "Save") { return String("<div class=actbar><button class='send") + (strcmp(label, "Save") ? "" : " sv") + "'>" + label + "</button></div>"; }
 String feedsFoot() { return pageFoot(); }
 
 // ---- /feeds ----
@@ -4272,7 +4273,7 @@ void handleFeedSetSave() {
   askSoon(i);
   if (biNeeds(i).length()) *featPtr(i) = false;          // no longer fully set up: back to a grey OFF
   feedsChanged();
-  redirectTo("/feeds/builtin");
+  redirectTo(("/feeds/set?f=" + String(i)).c_str());
 }
 // Previous, "Page 2 of 5", Next: the last row of every list that runs over pages. base ends in ? or &
 String pager(const String& base, int p, int last) {
@@ -4429,7 +4430,7 @@ void handleFeedsReading() {
     haSetName(id, name == own ? String("") : name);
     for (auto& p : feedPieces) if (p.src == 'h' && p.id == id) { p.label = name.length() ? name : own.length() ? own : String("READING"); p.shortName = p.label.substring(0, 4); }
     feedsChanged();
-    redirectTo(back.c_str()); return;
+    redirectTo(("/feeds/reading?i=" + urlEncode(id)).c_str()); return;
   }
   String name = haNameFor(id);
   String h = feedsHead(esc(full), back.c_str(), HA_KIND[kind][1]) + "<form method=post action=\"/feeds/reading?i=" + urlEncode(id) + "\" class=f>" +
@@ -4581,7 +4582,9 @@ void handleFeedsConnectionPage() {
   String h = feedsHead("Connection information", "/feeds/source?src=m", "Mintyserver feeds") + "<p class=pillrow><span class='pill " + (ok ? "ok" : "bad") + "'>" + st + "</span></p>"
        "<form method=post action=\"/feeds/connection?src=m\" class=f><div class=two><label style='flex:2'><span>Broker address</span><input name=mqHost value=\"" + esc(mqHost) +
        "\" autocapitalize=off autocorrect=off></label>" + fField("Port", "mqPort", String(mqPort), "number", "min=1 max=65535") + "</div><div class=two>" +
-       fField("Broker user name", "mqUser", mqUser, "text", "autocapitalize=off autocomplete=off") + fKey("Broker password", "mqPass", mqPass.length() > 0) + "</div>" + sendButton() + "</form>";
+       fField("Broker user name", "mqUser", mqUser, "text", "autocapitalize=off autocomplete=off") + fKey("Broker password", "mqPass", mqPass.length() > 0) + "</div>" + sendButton() + "</form>"
+       // connecting takes a moment: the line that says how the broker is doing keeps itself up to date
+       "<script>setInterval(function(){fetch(location.href,{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var n=new DOMParser().parseFromString(t,'text/html').querySelector('.pillrow'),o=document.querySelector('.pillrow');if(n&&o&&n.innerHTML!=o.innerHTML)o.replaceWith(n)}).catch(function(){})},4000)</script>";
   server.send(200, "text/html", h + feedsFoot());
 }
 void handleFeedsConnectionSave() {
@@ -4593,14 +4596,14 @@ void handleFeedsConnectionSave() {
     String token = haToken, url = server.arg("haUrl"); url.trim(); readSecret("haToken", token);
     if (!token.length()) { haToken = ""; haLinked = false; haForget(); feedsChanged(); redirectTo(back); return; }        // cleared: back to setting it up
     if (token != haToken || haCleanUrl(url) != haUrl) { String msg = haLink(url, token); if (msg.length()) { sendHaConnection(url, msg); return; } }
-    feedsChanged(); redirectTo(back); return;
+    feedsChanged(); redirectTo("/feeds/connection?src=h"); return;
   }
   auto s = [&](const char* n, String& dst) { if (server.hasArg(n)) { dst = server.arg(n); dst.trim(); } };
   s("mqHost", mqHost); s("mqUser", mqUser); readSecret("mqPass", mqPass);
   if (server.hasArg("mqPort")) mqPort = constrain((int)server.arg("mqPort").toInt(), 1, 65535);
   mqttReconnect = true;
   feedsChanged();
-  redirectTo("/feeds/source?src=m");
+  redirectTo("/feeds/connection?src=m");
 }
 void handleMintyserverPage() {
   if (!adminOk()) return;
@@ -4730,7 +4733,7 @@ void handleClockPage() {
   for (int i = 0; i < 3; i++) { int v = CLOCK_SIZES[clockFont][i]; if (v) h += "<option" + String(v == size ? " selected>" : ">") + String(v) + "</option>"; }
   h += "</select></label></div><label><span>Time zone</span><select name=tz>";
   for (int i = 0; i < TZ_N; i++) h += String("<option value=\"") + TZ_ZONES[i].name + "\"" + (tzName == TZ_ZONES[i].name ? " selected" : "") + ">" + TZ_ZONES[i].label + "</option>";
-  h += "</select></label><div class=actbar><button class=send>Save</button></div></form>";
+  h += "</select></label><div class=actbar><button class='send sv'>Save</button></div></form>";
   h += F("<script>(function(){var f=document.getElementById('cf'),img=document.getElementById('cp'),\nsizes={");
   for (int k = 0; k < CLOCK_FONT_N; k++) {
     h += String(k ? "," : "") + CLOCK_FONT_KEY[k] + ":[";
@@ -4763,7 +4766,7 @@ void handleClockSave() {
   String z = server.arg("tz");
   for (int i = 0; i < TZ_N; i++) if (z == TZ_ZONES[i].name && z != tzName) { tzName = z; saveFeatures(); applyTimezone(); logEvent("Time zone set to " + tzName); refetchAllSoon(); }
   if (!player.active && !testActive) showCurrent();
-  redirectTo("/settings");
+  redirectTo("/display/clock");
 }
 void handleClockPreview() {       // the clock with the choices on the page, before they are saved
   if (!adminOk()) return;
@@ -4776,7 +4779,7 @@ void handleClockPreview() {       // the clock with the choices on the page, bef
 // ---- Home ----
 // ---- Display order (2.7.0): /display/order ----
 // A list you add to: what shows, for how long, a bin to take a step out, "+ Add another", and at the
-// foot "then it starts again". A drop-down never offers what the step before or after shows. A feed
+// foot "Repeat". A drop-down never offers what the step before or after shows. A feed
 // source that is not in use is not listed, and Built-in feeds is greyed out while none is switched on.
 void handleOrderPage() {
   if (!adminOk()) return;
@@ -4794,13 +4797,13 @@ void handleOrderPage() {
     for (int t = 0; t < ORD_SECS_N; t++) h += "<option value=" + String(ORD_SECS[t]) + (ORD_SECS[t] == secs ? " selected>" : ">") + ordSecsName(ORD_SECS[t]) + "</option>";
     h += "</select><button type=button class=bin title=Remove aria-label='Remove step " + n + "'>" + svgIcon(IC_BIN) + "</button></div>";
   }
-  h += "<button type=button class=oadd id=oa>+ Add another</button><div class=oagain>&#8635; then it starts again</div>"
-       "<div class=actbar><button class=send>Save</button></div></form>"
+  h += "<button type=button class=oadd id=oa>+ Add another</button><div class=oagain>&#8635; Repeat</div>"
+       "<div class=actbar><button class='send sv'>Save</button></div></form>"
        "<script>(function(){var rows=[].slice.call(document.querySelectorAll('.ostp')),n=" + String(ordN) + ",add=document.getElementById('oa');"
        "function K(i){return rows[i].querySelector('.k')}function T(i){return rows[i].querySelector('.t')}"
        "function usable(o){return o.value&&o.dataset.off!='1'}"
        "function free(){var a=K(n-1).value,b=K(0).value;return [].filter.call(K(0).options,function(o){return usable(o)&&o.value!=a&&o.value!=b})[0]}"
-       "function paint(){rows.forEach(function(r,i){r.hidden=i>=n;if(i>=n)K(i).value='';r.querySelector('.bin').style.visibility=n>1?'':'hidden'});"
+       "function paint(){rows.forEach(function(r,i){r.hidden=i>=n;if(i>=n){K(i).options[0].disabled=false;K(i).value=''}r.querySelector('.bin').style.visibility=n>1?'':'hidden'});"
        "for(var i=0;i<n;i++){var k=K(i),p=n>1?K((i+n-1)%n).value:'',x=n>1?K((i+1)%n).value:'';"
        "[].forEach.call(k.options,function(o){o.hidden=!o.value;o.disabled=o.value!=k.value&&(!usable(o)||o.value==p||o.value==x)})}"
        "add.hidden=n>=" + String(ORD_MAX) + "||!free();var c=add.form.classList,d=document.documentElement;c.toggle('roomy',n<=5);if(d.scrollHeight>innerHeight)c.remove('roomy')}"
@@ -4824,7 +4827,7 @@ void handleOrderSave() {
   if (orderHasAnimations() && animEveryMin <= 0) animEveryMin = 5;     // listed here = on
   saveSettings();
   orderChanged();
-  redirectTo("/");
+  redirectTo("/display/order");
 }
 // ---- Display panel hardware (2.7.0): /settings/panel, a row of Diagnostics ----
 String panelSelect(const char* label, const char* name, const String& opts) {
@@ -4844,7 +4847,7 @@ void handlePanelPage() {
        panelSelect("Signal speed", "clkmhz", mhzOpt(8) + mhzOpt(10) + mhzOpt(16) + mhzOpt(20)) +
        panelSelect("Signal timing", "clkphase", twoOpts(!clkPhase, "Normal", "Early")) +
        panelSelect("Stray dot guard", "latblank", blankOpts()) +
-       "<div class=actbar><button class=send>Save</button></div></form>";
+       "<div class=actbar><button class='send sv'>Save</button></div></form>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handlePanelSave() {
@@ -4864,7 +4867,7 @@ void handlePanelSave() {
     return;
   }
   if (!player.active && !testActive) showCurrent();
-  redirectTo("/diag");
+  redirectTo("/settings/panel");
 }
 // ---- Show what's playing: the Home button and its Stop button ----
 void handlePlaying() {
@@ -5183,9 +5186,13 @@ void handleSettingsPage() {
 // The small clock at the top right of feeds and animations
 void handleMiniClockPage() {
   if (!adminOk()) return;
-  String h = oneHead("Mini clock setup", "/settings", "/settings", "Settings") + "<div class=stack>" + switchRow("Show mini clock", "/settings/miniclock", "clock", alwaysClock, IC_MINI) +
-             "</div><form method=post action=/settings/miniclock class='f now'><label><span>Mini clock size</span><select name=size><option value=0>Regular</option><option value=1" +
-             (clockLarge ? " selected" : "") + ">Large</option></select></label></form>";
+  String h = oneHead("Mini clock setup", "/settings", "/settings", "Settings", "", false) + "<div class=title>Mini clock setup <button type=button class=ibtn id=hi aria-label='About the mini clock'>" + svgIcon(IC_INFO) + "</button></div><div class=stack>" + switchRow("Show mini clock", "/settings/miniclock", "clock", alwaysClock, IC_MINI) +
+             "</div><form method=post action=/settings/miniclock class=f><label><span>Mini clock size</span><select name=size><option value=0>Regular</option><option value=1" +
+             (clockLarge ? " selected" : "") + ">Large</option></select></label>" + sendButton() + "</form>";
+  h += F("<div class=shade id=sh hidden></div><div class=sheet id=hs hidden><p>The mini clock is a small clock in the top right corner of the display. It keeps the time in view while feeds and animations are showing.</p>"
+         "<button type=button class=wide id=hc>Close</button></div>"
+         "<script>(function(){var d=document,s=d.getElementById('sh'),h=d.getElementById('hs');d.getElementById('hi').onclick=function(){s.hidden=h.hidden=false};"
+         "d.getElementById('hc').onclick=s.onclick=function(){s.hidden=h.hidden=true}})()</script>");
   server.send(200, "text/html", h + pageFoot());
 }
 void handleMiniClockSave() {
@@ -5199,10 +5206,10 @@ void handleMiniClockSave() {
 void handleSplashPage() {
   if (!adminOk()) return;
   String h = oneHead("Splash screen", "/settings", "/settings", "Settings") + "<div class=stack>" + switchRow("Splash screen", "/settings/splash", "splash", splashOn) +
-             "</div><form method=post action=/settings/splash class='f now'><label><span>Seconds</span><select name=splash_secs>";
+             "</div><form method=post action=/settings/splash class=f><label><span>Seconds</span><select name=splash_secs>";
   static const int SECS[] = {1, 2, 3, 4, 5, 8, 10};
   for (int v : SECS) h += String("<option") + (v == splashSecs ? " selected>" : ">") + String(v) + "</option>";
-  h += "</select></label></form>";
+  h += "</select></label>" + sendButton() + "</form>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleSplashSave() {
@@ -5327,7 +5334,7 @@ void handleWifiPage() {
 }
 String wifiHead(const char* title) { return oneHead(title, "/settings", "/wifi", "Wi-Fi settings"); }
 const char* const WIFI_FORM = "<form method=post action=/wifi class=wform>";
-String wifiSave(const char* a, const char* label) { return String("<div class=actbar><button class=send name=a value=") + a + ">" + label + "</button></div></form>"; }
+String wifiSave(const char* a, const char* label) { return String("<div class=actbar><button class='send") + (strcmp(label, "Save") ? "" : " sv") + "' name=a value=" + a + ">" + label + "</button></div></form>"; }
 void handleWifiNetwork() {
   if (!adminOk()) return;
   String h = wifiHead("Network");
@@ -5619,6 +5626,7 @@ void setup() {
   server.collectHeaders(webHdrs, 1);
   server.on("/family.css", HTTP_GET, handleCss);
   server.on("/logo.png", HTTP_GET, handleLogoPng);
+  server.on("/by.png", HTTP_GET, handleByPng);
   server.on("/tabs.js", HTTP_GET, handleTabsJs);
   server.on("/apple-touch-icon.png", HTTP_GET, handleIcon180);
   server.on("/apple-touch-icon-precomposed.png", HTTP_GET, handleIcon180);

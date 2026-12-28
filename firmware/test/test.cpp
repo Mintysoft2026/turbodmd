@@ -250,7 +250,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.14.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.15.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -488,7 +488,7 @@ void familytests() {
     server.page("GET", "/feeds/builtin"); CHECK(has(server.lastBody, "Needs a football-data.org key") && has(server.lastBody, "class='oo na' disabled"));
     server.page("POST", "/feeds/toggle", {{"k","b:2"},{"back","/feeds/builtin"}}); CHECK(!featFootball);                    // whatever is posted
     server.page("GET", "/feeds/set", {{"f","2"}}); CHECK(has(server.lastBody, "class=actbar") && has(server.lastBody, "&lsaquo; Built-in feeds") && has(server.lastBody, "name=fbKey"));
-    server.page("POST", "/feeds/set", {{"f","2"},{"fbKey","KEY-ABC"}}); CHECK(fbKey == "KEY-ABC" && server.sent["Location"] == "/feeds/builtin");
+    server.page("POST", "/feeds/set", {{"f","2"},{"fbKey","KEY-ABC"}}); CHECK(fbKey == "KEY-ABC" && server.sent["Location"] == "/feeds/set?f=2");
     server.page("GET", "/feeds/builtin"); CHECK(has(server.lastBody, "class='oo off'>OFF") && !has(server.lastBody, "KEY-ABC"));
     server.page("GET", "/feeds/set", {{"f","2"}}); CHECK(!has(server.lastBody, "KEY-ABC") && has(server.lastBody, "fbKey__clear") && has(server.lastBody, "*****"));
     server.page("POST", "/feeds/toggle", {{"k","b:2"},{"back","/feeds/builtin"}}); CHECK(featFootball);
@@ -821,18 +821,18 @@ void v25tests(bool upgraded) {
   // --- the Display page ---
   { server.page("GET", "/display"); const std::string& b = server.lastBody;
     CHECK(server.lastCode == 200 && has(b, "<div class=title>Board setup</div>") && !has(b, "class=hpv") && !has(b, "Showing") && !has(b, "Colours") && !has(b, "lights a dark"));
-    CHECK(has(b, "<b>Display brightness</b><select name=bright>") && has(b, "<option value=80 selected>80%</option>") && has(b, "<option value=10>10%</option>") && has(b, "<option value=100>100%</option>"));
+    CHECK(has(b, "<b>Display brightness</b><select name=bright form=bs>") && has(b, "<option value=80 selected>80%</option>") && has(b, "<option value=10>10%</option>") && has(b, "<option value=100>100%</option>"));
     CHECK(has(b, "<b>Dark period</b>") && b.find("<b>Display brightness</b>") < b.find("<b>Dark period</b>") && !has(b, "/display/"));       // 2.9.0: on this page, below the brightness
     CHECK(has(b, upgraded ? "class='oo on'>ON" : "class='oo off'>OFF") && has(b, "Screen stays on all the time") && has(b, "Turn off the screen between these times"));
     CHECK(has(b, "name=dark_from") && has(b, "name=dark_to") && has(b, upgraded ? "<option selected>07:00</option>" : "<option selected>08:00</option>"));
     { server.page("GET", "/settings"); const std::string d = server.lastBody; server.page("GET", "/display"); CHECK(has(d, "/display/clock") && has(d, std::string("Run 18 &middot; Red &middot; ") + (upgraded ? "12h" : "24h"))); }
-    CHECK(!has(b, "What plays") && !has(b, "Display order") && !has(b, "Clock setup") && !has(b, ">Save<"));          // 2.13.0: each choice is kept as it is made
+    CHECK(!has(b, "What plays") && !has(b, "Display order") && !has(b, "Clock setup") && has(b, ">Save<"));          // 2.13.0: each choice is kept as it is made
     CHECK(!has(b, "name=clock24") && !has(b, "name=rgain") && !has(b, "name=sched")); }
   // --- the Clock page ---
   { server.page("GET", "/display/clock"); const std::string& b = server.lastBody;
     CHECK(server.lastCode == 200 && !has(b, "Show clock") && !has(b, "checkbox") && has(b, "12h clock") && has(b, "24h clock") && has(b, "Clock digits colour"));
     for (const char* x : {">Red</button>", ">Green</button>", ">Amber</button>", ">Fire</button>", ">Traffic lights</button>", ">Meadow</button>", "Run", "Bold", "Arcade", "Silkscreen", "Terminal"}) CHECK(has(b, x));
-    CHECK(has(b, "run:[15,18],bold:[15,18],arcade:[8,16,24],silkscreen:[8,16,24],terminal:[16,32]") && has(b, "<option>15</option><option selected>18</option>") && has(b, "class=actbar><button class=send>Save") && !has(b, "Smooth") && !has(b, "Background"));
+    CHECK(has(b, "run:[15,18],bold:[15,18],arcade:[8,16,24],silkscreen:[8,16,24],terminal:[16,32]") && has(b, "<option>15</option><option selected>18</option>") && has(b, "class=actbar><button class='send sv'>Save") && !has(b, "Smooth") && !has(b, "Background"));
     CHECK(has(b, std::string("name=h24 value=") + (upgraded ? "0" : "1") + " checked>")); }
   // the picture on the Clock page: every font, size and colour draws, stays inside the panel and differs from the others
   { std::string first, prev; int drawn = 0;
@@ -942,7 +942,7 @@ void v26tests(bool upgraded) {
   // --- Board setup: brightness, then the dark period; no Messages panel ---
   { server.page("GET", "/display"); const std::string d = server.lastBody;
     CHECK(!has(d, "Local API") && !has(d, "port 7000") && !has(d, "name=key") && !has(d, "Flap flips") && !has(d, "name=holdmin"));
-    CHECK(server.lastCode == 200 && has(d, "name=k value=dark") && has(d, "name=dark_from") && has(d, "name=dark_to") && has(d, "Turn off the screen between these times") && !has(d, ">Save</button>"));
+    CHECK(server.lastCode == 200 && has(d, "name=k value=dark") && has(d, "name=dark_from") && has(d, "name=dark_to") && has(d, "Turn off the screen between these times") && has(d, ">Save</button>"));
     server.page("GET", "/display/dark"); CHECK(server.lastCode == 303 && server.sent["Location"] == "/display");       // its old address
     if (upgraded) CHECK(has(d, "<option selected>23:00</option>") && has(d, "<option selected>06:30</option>"));
     bool on = darkOn; int f = darkFrom, t = darkTo;
@@ -1056,8 +1056,8 @@ void v27tests(bool upgraded) {
 
   // ---- the Display order page ----
   { std::string b = page("/display/order");
-    CHECK(server.lastCode == 200 && has(b, "<body class=one>") && has(b, "<div class=title>Display order</div>") && has(b, "+ Add another") && has(b, "then it starts again"));
-    CHECK(has(b, "name=k1") && has(b, "name=k8") && has(b, "name=t8") && !has(b, "name=k9") && has(b, "class=actbar><button class=send>Save"));
+    CHECK(server.lastCode == 200 && has(b, "<body class=one>") && has(b, "<div class=title>Display order</div>") && has(b, "+ Add another") && has(b, "Repeat</div>") && !has(b, "starts again"));
+    CHECK(has(b, "name=k1") && has(b, "name=k8") && has(b, "name=t8") && !has(b, "name=k9") && has(b, "class=actbar><button class='send sv'>Save"));
     for (auto t : {">20 seconds<", ">30 seconds<", ">45 seconds<", ">1 minute<", ">2 minutes<", ">3 minutes<", ">5 minutes<"}) CHECK(has(b, t));
     CHECK(has(b, ">Clock</option>") && has(b, ">Animations</option>") && has(b, ">Built-in feeds</option>"));
     CHECK(has(b, ">Mintyserver feeds</option>") == upgraded && !has(b, "Home Assistant feeds"));          // a source not in use is not listed
@@ -1067,7 +1067,7 @@ void v27tests(bool upgraded) {
     bool ha = useHa; useHa = true; CHECK(has(page("/display/order"), ">Home Assistant feeds</option>")); useHa = ha;
     // saving: the rules are kept whatever is sent
     server.page("POST", "/display/order", {{"k1","a"},{"t1","120"},{"k2","c"},{"t2","20"},{"k3","a"},{"t3","30"},{"k4","a"},{"t4","30"},{"k5",""},{"t5","45"}});
-    CHECK(server.lastCode == 303 && server.sent["Location"] == "/" && ordText() == "a120,c20" && prefPut()["order"] == "a120,c20");
+    CHECK(server.lastCode == 303 && server.sent["Location"] == "/display/order" && ordText() == "a120,c20" && prefPut()["order"] == "a120,c20");
     CHECK(has(page("/"), "Animations &middot; Clock"));
     server.page("POST", "/display/order", {{"k1","zz"},{"k2","q"}}); CHECK(ordText() == "c45");
     server.authOk = false; server.page("POST", "/display/order", {{"k1","a"},{"t1","20"}}); server.authOk = true; CHECK(ordText() == "c45"); }
@@ -1164,7 +1164,7 @@ void v27tests(bool upgraded) {
     CHECK(has(b, "Display panel hardware") && has(b, "href=\"/settings/panel\""));
     b = page("/settings/panel");
     CHECK(server.lastCode == 200 && has(b, "<body class=one>") && has(b, "<div class=title>Display panel hardware</div>") && has(b, "Only change these if you have fitted different panels."));
-    for (auto n : {"Lit and unlit dots", "Left and right panels", "Signal speed", "Signal timing", "Stray dot guard", "class=actbar><button class=send>Save"}) CHECK(has(b, n));
+    for (auto n : {"Lit and unlit dots", "Left and right panels", "Signal speed", "Signal timing", "Stray dot guard", "class=actbar><button class='send sv'>Save"}) CHECK(has(b, n));
     CHECK(!has(b, "HUB08") && !has(b, "type=checkbox") && has(b, "<select name=clkmhz>"));
     restartPending = false; int mhz = clkMHz; bool ph = clkPhase; int lb = latBlank;
     server.page("POST", "/settings/panel", {{"invert","0"},{"swap","1"},{"clkmhz",std::to_string(mhz)},{"clkphase",ph ? "0" : "1"},{"latblank",std::to_string(lb)}});
@@ -1253,7 +1253,7 @@ void v28tests(bool upgraded) {
 
   // ---- the Display order switches animations on ----
   { int a0 = animEveryMin; animEveryMin = 0;
-    server.page("POST", "/display/order", {{"k1","c"},{"t1","45"},{"k2","b"},{"t2","30"}}); CHECK(animEveryMin == 0 && ordText() == "c45,b30" && server.sent["Location"] == "/");
+    server.page("POST", "/display/order", {{"k1","c"},{"t1","45"},{"k2","b"},{"t2","30"}}); CHECK(animEveryMin == 0 && ordText() == "c45,b30" && server.sent["Location"] == "/display/order");
     server.page("POST", "/display/order", {{"k1","c"},{"t1","45"},{"k2","a"},{"t2","60"}}); CHECK(animEveryMin > 0 && prefPutInt()["animevery"] == animEveryMin && ordText() == "c45,a60" && prefPut()["order"] == "c45,a60");
     animEveryMin = a0; loadSettings(); }
 
@@ -1539,7 +1539,7 @@ void v210tests(bool upgraded) {
       CHECK(val("sensor.a", "nan", "") == "NAN" && val("sensor.a", "5e", "") == "5E" && val("sensor.a", "unknown", "") == "--" && val("binary_sensor.a", "off", "\"device_class\":\"motion\"") == "NO" && val("person.a", "not_home", "") == "NOT HOME" && val("script.a", "on", "") == "no" && val("sensor.bad/../x", "1", "") == "no"); }
     // the name on the panel
     CHECK(has(page("/feeds/reading?i=sensor.hall_temperature"), "value=\"HALL TEMPERATUR\"")); server.page("POST", "/feeds/reading", {{"i","sensor.hall_temperature"},{"name","hall"}});
-    CHECK(server.sent["Location"] == T && feedPieces[0].label == "HALL" && haNames == "\nsensor.hall_temperature=HALL\n"); haList(); CHECK(feedPieces[0].label == "HALL");
+    CHECK(server.sent["Location"] == "/feeds/reading?i=sensor.hall_temperature" && feedPieces[0].label == "HALL" && haNames == "\nsensor.hall_temperature=HALL\n"); haList(); CHECK(feedPieces[0].label == "HALL");
     server.page("POST", "/feeds/reading", {{"i","sensor.hall_temperature"},{"name",""}}); CHECK(haNames == "\n" && feedPieces[0].label == "HALL TEMPERATUR");
     // a group off and on again
     press("g:h:temperature", S.c_str()); CHECK(feedShownCount() == 2); press("g:h:temperature", S.c_str()); CHECK(feedShownCount() == 3);
@@ -1569,7 +1569,7 @@ void v210tests(bool upgraded) {
     // the daily check-in says it is in use
     // another address that does not answer changes nothing
     server.page("POST", "/feeds/connection", {{"src","h"},{"haUrl","10.9.9.9"},{"haToken","*****"}}); CHECK(has(server.lastBody, "reach Home Assistant") && haUrl == ha.c_str() && haToken == "TOKEN-1");
-    server.page("POST", "/feeds/connection", {{"src","h"},{"haUrl",ha},{"haToken","TOKEN-2"}}); CHECK(haToken == "TOKEN-2" && server.sent["Location"] == S && feedListHas(haOn, "sensor.hall_temperature"));
+    server.page("POST", "/feeds/connection", {{"src","h"},{"haUrl",ha},{"haToken","TOKEN-2"}}); CHECK(haToken == "TOKEN-2" && server.sent["Location"] == "/feeds/connection?src=h" && feedListHas(haOn, "sensor.hall_temperature"));
     // names ending in .local are looked up the way phones do it
     g_web["http://192.168.1.77:8123/api/"] = {200, "{\"message\":\"API running.\"}"}; g_web["http://192.168.1.77:8123/api/states"] = {200, "[]"}; MDNS.found = "192.168.1.77";
     CHECK(haLink("homeassistant.local", "TOKEN-3") == "" && MDNS.asked == "homeassistant" && haUrl == "http://homeassistant.local:8123" && haToken == "TOKEN-3"); MDNS.found = "0.0.0.0";
@@ -1586,7 +1586,7 @@ void v210tests(bool upgraded) {
     server.authOk = false; page("/api/firmware"); CHECK(server.lastCode != 200); server.authOk = true; updAvail = false; updLatest = ""; updErr = ""; g_web.clear(); }
   // ---- saved passwords: five asterisks and a clear box; the old addresses still lead somewhere ----
   { featFeed = true; mqHost = "broker"; mqPass = "SECRET-PW"; std::string b = page("/feeds/connection?src=m"); CHECK(has(b, "placeholder='*****'") && has(b, "name=mqPass__clear") && !has(b, "SECRET-PW"));
-    server.page("POST", "/feeds/connection", {{"src","m"},{"mqPass","*****"}}); CHECK(mqPass == "SECRET-PW" && server.sent["Location"] == "/feeds/source?src=m"); server.page("POST", "/feeds/connection", {{"src","m"},{"mqPass__clear","1"}}); CHECK(mqPass == "");
+    server.page("POST", "/feeds/connection", {{"src","m"},{"mqPass","*****"}}); CHECK(mqPass == "SECRET-PW" && server.sent["Location"] == "/feeds/connection?src=m"); server.page("POST", "/feeds/connection", {{"src","m"},{"mqPass__clear","1"}}); CHECK(mqPass == "");
     featFeed = false; mqHost = ""; page("/feeds/group?g=sport"); CHECK(server.sent["Location"] == "/feeds/builtin"); page("/feeds/setup"); CHECK(server.sent["Location"] == "/settings/miniclock"); }
   tick(200); exitNote(); endInfo();
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
@@ -1768,7 +1768,7 @@ void v212tests(bool upgraded) {
   CHECK(has(page("/"), "Display a message</b>") && has(page("/message"), "<div class=title>Display a message</div>") && server.lastBody.find("> DMD</label>") < server.lastBody.find("> Vestaboard</label><button type=button class=ibtn id=hi"));
   CHECK(has(server.lastBody, "of up to 255 characters in the colour you choose") && has(server.lastBody, "green, red or amber message on a virtual flip-flap board, up to 3 rows of 15 characters") && ROWS == 3 && COLS == 15 && WM_MAX_TEXT == 255);
   // ---- one kind of Save, and empty boxes for a new password ----
-  for (const char* p : {"/display/clock", "/display/order", "/feeds/set?f=1"}) { std::string b = page(p); CHECK(!has(b, "savebar") && has(b, "<button class=send>Save</button>")); }
+  for (const char* p : {"/display/clock", "/display/order", "/feeds/set?f=1"}) { std::string b = page(p); CHECK(!has(b, "savebar") && has(b, "<button class='send sv'>Save</button>")); }
   CHECK(!has(page("/settings/password"), "*****"));
   // ---- OFF on a group with nothing chosen says what to do ----
   useHa = true; haUrl = "http://192.168.1.50:8123"; haToken = "TOKEN-1"; haLinked = true; haOn = "\n"; haError = ""; haListed = true; haCount[0] = 3;
@@ -1814,7 +1814,7 @@ void v213tests(bool upgraded) {
     g_web[G + urlEncode("Newport, GB").s] = {200, "{\"results\":[{\"name\":\"Newport\",\"latitude\":51.58774,\"longitude\":-2.99835,\"country\":\"United Kingdom\",\"admin1\":\"Wales\",\"admin2\":\"Newport\"},{\"name\":\"Stratford-upon-Avon\",\"latitude\":52.19,\"longitude\":-1.7,\"country\":\"United Kingdom\",\"admin1\":\"England\"}]}"};
     CHECK(findPlaces("Newport, UK", p) == 200 && p.size() == 2 && p[0].about == "Wales, United Kingdom" && p[0].lat == "51.5877" && p[0].lon == "-2.9983");
     server.page("GET", "/feeds/set", {{"f","0"},{"town","Newport, UK"}}); CHECK(has(server.lastBody, "<b>Newport</b><span>Wales, United Kingdom</span>") && has(server.lastBody, "name=wxPlace value=\"STRATFORD\""));
-    server.page("POST", "/feeds/set", {{"f","0"},{"wxPlace","NEWPORT"},{"wxLat","51.5877"},{"wxLon","-2.9983"}}); CHECK(wxPlace == "NEWPORT" && wxLat == "51.5877" && wxLon == "-2.9983" && server.sent["Location"] == "/feeds/builtin");
+    server.page("POST", "/feeds/set", {{"f","0"},{"wxPlace","NEWPORT"},{"wxLat","51.5877"},{"wxLon","-2.9983"}}); CHECK(wxPlace == "NEWPORT" && wxLat == "51.5877" && wxLon == "-2.9983" && server.sent["Location"] == "/feeds/set?f=0");
     g_web[G + "Zzzz"] = {200, "{\"generationtime_ms\":0.5}"}; server.page("GET", "/feeds/set", {{"f","0"},{"town","Zzzz"}}); CHECK(has(server.lastBody, "Nothing found. Check the spelling."));
     server.page("GET", "/feeds/set", {{"f","0"},{"town","<b>"}}); CHECK(has(server.lastBody, "No connection") && !has(server.lastBody, "value=\"<b>"));
     g_web["https://api.postcodes.io/outcodes/RG9"] = {200, "{\"result\":{\"latitude\":51.5,\"longitude\":-0.9,\"admin_district\":[\"South Oxfordshire\"]}}"}; CHECK(findPlaces("rg9", p) == 200 && p.size() == 1 && p[0].name == "South Oxfordshire" && p[0].about == "RG9" && p[0].lat == "51.5000");
@@ -1845,11 +1845,45 @@ void v213tests(bool upgraded) {
   CHECK(!has(page("/wifi"), "assword") && has(page("/display/clock"), "name=tz"));
   server.page("POST", "/display/clock", {{"tz","America/New_York"}}); CHECK(tzName == "America/New_York" && has(page("/settings"), "New York")); server.page("POST", "/display/clock", {{"tz","Mars/Olympus"}}); CHECK(tzName == "America/New_York");
   tzName = "Europe/London"; saveFeatures();
-  // ---- choices kept without a Save, each on its own ----
-  for (const char* p : {"/display", "/settings/miniclock", "/settings/splash"}) CHECK(!has(page(p), ">Save<"));
+  // ---- one choice leaves the others alone ----
   { int b0 = brightness; server.page("POST", "/display", {{"bright","40"}}); server.page("POST", "/display", {{"k","dark"},{"on","1"}}); server.page("POST", "/display", {{"dark_from","21:00"}}); server.page("POST", "/display", {{"dark_to","05:30"}}); server.page("POST", "/display", {{"bright","50"}});
     CHECK(brightnessPct() == 50 && darkOn && darkFrom == 1260 && darkTo == 330); server.page("POST", "/display", {{"k","dark"},{"on","0"}}); CHECK(!darkOn && darkFrom == 1260); brightness = b0; darkFrom = 0; darkTo = 480; saveSettings(); }
   t.clear(); n.clear(); g_web.clear(); loadSettings(); loadFeatures(); applyBrightness(true); exitNote();
+  std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
+}
+
+// 2.15.0: Save on every page that has choices (its colours are tried in a browser), the page staying where it is after
+// Save, "by MintySoft" on the splash screen and an i for the mini clock
+void v215tests(bool upgraded) {
+  std::cout << (upgraded ? "2.15.0 on a board upgraded from 2.14.0\n" : "2.15.0 on a new board\n");
+  int before = fails;
+  auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); g_web.clear();
+  if (upgraded) { n["setv"] = 29; n["bltOn"] = 1; n["fWx"] = 1; n["splSecs"] = 4; t["wxPlace"] = "LEEDS"; t["order"] = "c45,a60,b30"; t["apass"] = "pauls-own-pass"; t["tz"] = "Europe/Paris"; t["wmRecent"] = "[]"; }
+  loadSettings(); loadFeatures(); loadWaiting();
+  server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; darkOn = false; testActive = false; WiFi.connected = true; restartPending = false; exitNote();
+  auto page = [&](const std::string& p) { server.page("GET", p.c_str()); return server.lastBody; };
+  if (upgraded) CHECK(featWeather && wxPlace == "LEEDS" && ordText() == "c45,a60,b30" && adminPass == "pauls-own-pass" && tzName == "Europe/Paris" && splashSecs == 4 && prefRemoved().count("wmRecent"));
+  const std::string save = "<button class='send sv'>Save</button>";
+  // ---- every page with choices has one Save, and stays after it ----
+  auto stays = [&](const char* p, std::map<std::string, std::string> a) { std::string b = page(p); size_t at = b.find(save); CHECK(at != std::string::npos && b.find(save, at + 1) == std::string::npos);
+    std::string path = p; size_t q = path.find("?f="); if (q != std::string::npos) { a["f"] = path.substr(q + 3); path = path.substr(0, q); }
+    server.page("POST", path.c_str(), a); CHECK(server.lastCode == 303 && server.sent["Location"] == p); };
+  bool wasMini = alwaysClock;
+  stays("/display", {{"bright","40"},{"dark_from","21:00"},{"dark_to","05:30"}}); CHECK(brightnessPct() == 40 && darkFrom == 1260 && darkTo == 330 && !darkOn);
+  stays("/display/clock", {{"h24","1"},{"colour","green"}}); stays("/display/order", {{"k1","c"},{"t1","60"}});
+  stays("/settings/miniclock", {{"size","1"}}); CHECK(clockLarge && alwaysClock == wasMini);
+  stays("/settings/splash", {{"splash_secs","5"}}); CHECK(splashSecs == 5 && splashOn);
+  stays("/feeds/set?f=1", {{"newsUrl","https://example.com/rss"}}); stays("/mintyserver", {{"feedPfx","x"}});
+  { std::string b = page("/display"); size_t q = 0; int mine = 0; while ((q = b.find("<select form=bs name=dark_", q)) != std::string::npos) { mine++; q++; }
+    CHECK(mine == 2 && has(b, "<select name=bright form=bs>") && has(b, "<form method=post action=/display id=bs>")); }
+  CHECK(!has(sourceFile("tabs.js"), "form.now") && has(sourceFile("family.css"), ".js .sv:not(.chg)"));
+  // ---- the i on Mini clock setup ----
+  CHECK(has(page("/settings/miniclock"), "<p>The mini clock is a small clock in the top right corner of the display. It keeps the time in view while feeds and animations are showing.</p>") && has(server.lastBody, "aria-label='About the mini clock'"));
+  // ---- the splash screen ----
+  CHECK(has(page("/"), "<img class=by src='/by.png?v=" FW_VERSION "' width=480 "));
+  server.authOk = false; server.page("GET", "/by.png"); CHECK(server.lastCode == 200 && server.lastBody.size() == BY_PNG_LEN && server.lastBody.compare(1, 3, "PNG") == 0); server.authOk = true;
+  t.clear(); n.clear(); loadSettings(); loadFeatures(); applyBrightness(true); exitNote();
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }
 
@@ -1976,6 +2010,8 @@ int main() {
   v212tests(true);     // a board upgraded from 2.11.0
   v213tests(false);    // a brand-new board
   v213tests(true);     // a board upgraded from 2.12.0
+  v215tests(false);    // a brand-new board
+  v215tests(true);     // a board upgraded from 2.14.0
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
@@ -2044,7 +2080,7 @@ int main() {
     server.authOk = false; server.page("GET", "/login"); put("login.html", server.lastBody);
     server.page("POST", "/login", {{"password","nope"}}); put("login-wrong.html", server.lastBody);
     apMode = true; server.page("GET", "/setup"); put("setup.html", server.lastBody); apMode = false; server.authOk = true;    sendInstalling("2.2.1"); put("installing.html", server.lastBody);
-    server.page("GET", "/family.css"); put("family.css", server.lastBody); server.page("GET", "/tabs.js"); put("tabs.js", server.lastBody); server.page("GET", "/logo.png"); put("logo.png", server.lastBody);
+    server.page("GET", "/family.css"); put("family.css", server.lastBody); server.page("GET", "/tabs.js"); put("tabs.js", server.lastBody); server.page("GET", "/logo.png"); put("logo.png", server.lastBody); server.page("GET", "/by.png"); put("by.png", server.lastBody);
     server.page("GET", "/icon-192.png"); put("icon-192.png", server.lastBody);
   }
   std::cout << (fails ? "FAILURES: " : "ALL PASSED ") << fails << "\n";

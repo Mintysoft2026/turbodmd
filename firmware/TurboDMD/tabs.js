@@ -2,7 +2,8 @@
    A tab or a row changes only the content between the logo and the tabs, so nothing else is
    loaded or drawn again. The new page starts loading when the finger touches the link.
    An ON/OFF button changes the moment it is touched, and the board is told behind the scenes when the
-   finger lifts. So is a drop-down in a form.now: a page of these has no Save button.
+   finger lifts.
+   Save (button.sv) is grey while the page says what the board has, and coloured as soon as anything differs.
    Save, Send and the other buttons dim when touched and stay dim until the board has answered; the page
    stays where it is meanwhile, and changes only to what the board says.
    Leaving a page whose changes are not saved asks first, and Save is answered with "Saved".
@@ -11,10 +12,12 @@
   if (!window.fetch || !window.DOMParser || !history.pushState) return;
   var LINKS = 'nav a,a.srow,a.back,a.slim,a.cogb,a.btn,.banner a', KEEP = 3000, WAIT = 6000;
   var timeout = window.setTimeout, timers = [], early = null, turn = 0;
-  var asked = {}, sending = null, held = null, swap = null, lifted = 0, from = 0, said = false;
+  var asked = {}, sending = null, held = null, swap = null, lifted = 0, from = 0;
   var here = location.href, before = null, leaving = null, pressed = null;
   /* Forms that sign in or out, move the board to another network or start it again open their answer the usual way (so does a form with data-whole). */
   var WHOLE = /^\/(login|logout|setup|wifi|updates|revert|settings\/(password|panel))(\/|$)/, LONG = 20000;
+
+  document.documentElement.classList.add('js');          /* only with this script is Save grey to begin with */
 
   /* What a page's own scripts start must stop when that page goes. */
   ['setInterval', 'setTimeout'].forEach(function (n) {
@@ -64,6 +67,7 @@
       n.textContent = s.textContent;
       s.replaceWith(n);
     });
+    note();
   }
   function go(url, push) {
     var mine = ++turn, over = false;
@@ -101,23 +105,14 @@
     q.append('on', on);
     queue(b.form.getAttribute('action'), q.get('k'), q);
   }
-  function queue(url, k, q, then) {
+  function queue(url, k, q) {
     var key = url + ' ' + k;
     delete asked[key];
     asked[key] = { url: url, body: q.toString() };
     swap = null;
     from = turn;
-    if (then) said = true;
     if (!sending) send();
   }
-  /* A drop-down of a form.now: the choice counts at once. The page's own text is brought into line, so
-     that the board's answer, which says the same, doesn't have to be shown. */
-  document.addEventListener('change', function (e) {
-    var s = e.target, f = s.form;
-    if (s.tagName !== 'SELECT' || !f || !f.classList.contains('now')) return;
-    [].forEach.call(s.options, function (o) { o.toggleAttribute('selected', o.selected); });
-    queue(f.getAttribute('action'), s.name, new URLSearchParams([[s.name, s.value]]), true);
-  });
   function send() {
     var late, own;
     function all(got) {
@@ -130,20 +125,20 @@
       all().then(ok, no);
     }).then(function (got) {
       done();
-      if (said && from === turn) saved();
-      said = false;
       if (from === turn) { swap = got; settle(); }
     }, function () {                     /* the page as the board has it */
-      done(); asked = {}; said = false;
+      done(); asked = {};
       if (from === turn) location.reload();
     });
   }
   /* The board's answer can change more than the button: other rows, the squares, a message. It is shown
-     once nothing is being pressed, and not at all when the page already says the same. */
+     once nothing is being pressed, and not at all when the page already says the same or holds changes that
+     are not saved yet. */
   function settle() {
     if (!swap || held) return;
     var got = swap, here = location.href, main = got.doc.querySelector('main');
     swap = null;
+    if (changed()) return;
     if (main && got.url === here && main.innerHTML === document.querySelector('main').innerHTML) return;
     try {
       var same = got.url.split('?')[0] === here.split('?')[0];
@@ -172,6 +167,12 @@
   /* ---- Save, Send and the other forms ----
      Sent behind the scenes, after any ON/OFF pressed before. Nothing on the page claims that it worked until
      the board has said so; without an answer everything stays as it was typed, to be tried again. */
+  document.addEventListener('submit', function (e) {     /* a grey Save: there is nothing to save */
+    var f = e.target, b = saver(f);
+    if (!b || !b.classList.contains('sv') || (e.submitter && e.submitter !== b) || !before) return;
+    paint();
+    if (!b.classList.contains('chg')) e.preventDefault();
+  });
   function rest(b) { if (b) b.classList.remove('prs'); }
   document.addEventListener('submit', function (e) {
     var f = e.target, main = document.querySelector('main'), url = f.getAttribute('action') || location.href;
@@ -214,6 +215,7 @@
         var same = got.url.split('?')[0] === location.href.split('?')[0];
         show(got, !same, same);
         if (same) { history.replaceState(null, '', got.url); here = location.href; }
+        if (save && !r.redirected) { before.forEach(function (o) { o.was = null; }); paint(); }      /* the board refused it: still not saved */
         if (save && r.redirected && !document.querySelector('.undo:not(.saved)')) say('Saved');
       } catch (x) {                                      /* a page that stands by itself */
         if (r.ok && r.redirected) location.assign(got.url);
@@ -228,8 +230,8 @@
   addEventListener('pagehide', function () { for (var m; (m = next());) post(m).catch(function () {}); });
 
   /* ---- changes that are not saved ----
-     A form is compared with how it stood when the page was first touched, after its own script has set it
-     up. It is asked about only if its button says Save (or Change board password, or Link), or if it has data-ask: a
+     A form is compared with how it stood when the page appeared, after its own script has set it up.
+     It is asked about only if its button says Save (or Change board password, or Link), or if it has data-ask: a
      message, which would be lost but must not be sent by leaving the page. */
   function forms() {
     return [].filter.call(document.querySelectorAll('main form'), function (f) { return f.dataset.ask || saver(f); });
@@ -242,10 +244,21 @@
   function stands(f) { return new URLSearchParams(new FormData(f)).toString(); }
   function note() {
     if (!before) before = forms().map(function (f) { return { f: f, was: stands(f) }; });
+    paint();
   }
+  function differs(b) { return document.contains(b.f) && stands(b.f) !== b.was; }
+  function paint() {
+    (before || []).forEach(function (b) {
+      var s = saver(b.f);
+      if (s && s.classList.contains('sv')) s.classList.toggle('chg', differs(b));
+    });
+  }
+  /* A page's own script may set a field without the browser saying so: every tap is looked at as well, once it has done its work. */
+  ['input', 'change', 'click', 'keyup'].forEach(function (n) { document.addEventListener(n, function () { timeout(paint, 0); }); });
+  document.addEventListener('DOMContentLoaded', note);
   function changed() {
     return (before || []).filter(function (b) {
-      if (!document.contains(b.f) || stands(b.f) === b.was) return false;
+      if (!differs(b)) return false;
       var t = b.f.dataset.ask && b.f.querySelector('textarea');
       return !t || t.value.trim() !== '';
     }).map(function (b) { return b.f; })[0];
@@ -282,9 +295,8 @@
     try { at = +sessionStorage.getItem('saved'); sessionStorage.removeItem('saved'); } catch (x) {}
     if (!at || Date.now() - at > 15000 || !nav || nav.type !== 'navigate' || !nav.redirectCount ||
         !document.querySelector('nav') || document.querySelector('meta[http-equiv],.undo')) return;
-    saved();
+    say('Saved');
   });
-  function saved() { say('Saved'); }
   function say(what, ms) {
     var s = document.querySelector('.saved');
     if (s) s.remove();
@@ -295,8 +307,6 @@
     document.body.append(s);
     timeout(function () { s.remove(); }, ms || 2000);
   }
-
-  ['pointerdown', 'keydown', 'focusin'].forEach(function (n) { document.addEventListener(n, note, true); });
 
   /* every other button dims while it is touched */
   function up() { if (pressed && !(pressed.form && pressed.form.dataset.busy)) rest(pressed); pressed = null; }
