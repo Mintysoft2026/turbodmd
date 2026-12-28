@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: c67f7a4772b3759903b62f094a8579bdf2ea9f4750b12d1377b3ed02f03fbe99
+// SHA-256 of family.css: 5457cbedfc6ca51ad4489299b72e1e38770443915ede9f4140fd58cf54474a17
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -202,6 +202,6 @@ const char FAMILY_CSS[] PROGMEM =
   ".title.side{display:flex;align-items:center;justify-content:space-between}\n"
   "button.recb{min-height:44px;margin:-18px 0 -4px;padding:0 32px 0 12px;border:1px solid var(--line);border-radius:8px;background:var(--card) var(--dd) no-repeat right 10px center/12px 8px;color:var(--text);font-size:16px}\n"
   ".sheet .srow{min-height:54px}.sheet .stack{margin-bottom:12px}\n"
-  ".f input[type=time]{-webkit-appearance:none;appearance:none;min-width:0;min-height:42px}.f input::-webkit-date-and-time-value{text-align:left}\n"
+  ".f input[type=time]{-webkit-appearance:none;appearance:none;min-width:0;min-height:42px}.f input::-webkit-date-and-time-value{text-align:left}.f input::-webkit-calendar-picker-indicator{filter:invert(1)}.f input[type=time]::-webkit-calendar-picker-indicator{display:none}\n"
   ".f label.hide{display:none}\n"
   ".tight .srow{min-height:45px;min-height:clamp(45px,calc((100dvh - 345px)/7),60px);padding:0}.tight .srow .ic{flex-basis:36px;height:36px}.tight .oo,.tight .cogb{height:40px;min-height:40px}.tight~.gauge .fullmsg~*{display:none}.tight .pager{min-height:45px}.tight .pager .btn{min-height:40px;padding:8px 10px}\n";

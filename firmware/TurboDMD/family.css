@@ -217,7 +217,7 @@ button.ibtn{flex:none;display:flex;align-items:center;justify-content:center;wid
 .title.side{display:flex;align-items:center;justify-content:space-between}
 button.recb{min-height:44px;margin:-18px 0 -4px;padding:0 32px 0 12px;border:1px solid var(--line);border-radius:8px;background:var(--card) var(--dd) no-repeat right 10px center/12px 8px;color:var(--text);font-size:16px}
 .sheet .srow{min-height:54px}.sheet .stack{margin-bottom:12px}
-.f input[type=time]{-webkit-appearance:none;appearance:none;min-width:0;min-height:42px}.f input::-webkit-date-and-time-value{text-align:left}
+.f input[type=time]{-webkit-appearance:none;appearance:none;min-width:0;min-height:42px}.f input::-webkit-date-and-time-value{text-align:left}.f input::-webkit-calendar-picker-indicator{filter:invert(1)}.f input[type=time]::-webkit-calendar-picker-indicator{display:none}
 .f label.hide{display:none}
 /* six or seven groups on one screen: rows as tall as the screen allows */
 .tight .srow{min-height:45px;min-height:clamp(45px,calc((100dvh - 345px)/7),60px);padding:0}.tight .srow .ic{flex-basis:36px;height:36px}.tight .oo,.tight .cogb{height:40px;min-height:40px}.tight~.gauge .fullmsg~*{display:none}.tight .pager{min-height:45px}.tight .pager .btn{min-height:40px;padding:8px 10px}
