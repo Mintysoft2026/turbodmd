@@ -17,21 +17,16 @@ Run it from the top of the repository after changing any of those files:
 
 Needs Python 3 with Pillow (pip install pillow).
 """
+import gzip
 import hashlib
 import os
+import re
 import sys
 
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKETCH = os.path.join(HERE, "..", "firmware", "TurboDMD")
-
-
-def c_string(text):
-    out = []
-    for line in text.splitlines():
-        out.append('  "%s\\n"' % line.replace("\\", "\\\\").replace('"', '\\"'))
-    return "\n".join(out)
 
 
 def c_bytes(data):
@@ -41,23 +36,40 @@ def c_bytes(data):
     return "\n".join(rows)
 
 
+def packed(name, text):
+    """Text stored compressed (gzip), as it is sent to the browser."""
+    data = gzip.compress(text.encode("utf-8"), 9, mtime=0)
+    return ("// gzip, %d bytes when unpacked\nconst unsigned int %s_LEN = %d;\nconst uint8_t %s[] PROGMEM = {\n%s\n};\n"
+            % (len(text.encode("utf-8")), name, len(data), name, c_bytes(data)))
+
+
+def unpacked(header):
+    """The header with its compressed text unpacked: another gzip may pack the same text a little differently."""
+    if "\n// gzip," not in header:
+        return header
+    top, _, body = header.partition("PROGMEM = {")
+    top = re.sub(r"_LEN = \d+", "_LEN", top)
+    try:
+        return top + gzip.decompress(bytes(int(n) for n in re.findall(r"\d+", body))).decode("utf-8")
+    except (OSError, ValueError, EOFError):
+        return ""
+
+
 def family_css_h():
     css = open(os.path.join(SKETCH, "family.css"), "rb").read()
     text = css.decode("utf-8")
     # comments are for people; the board doesn't need to store or send them
-    import re
     small = re.sub(r"/\*.*?\*/\s*", "", text, flags=re.S)
     return ("// Made by tools/make_assets.py from family.css. Do not edit by hand.\n"
             "// SHA-256 of family.css: %s\n"
-            "const char FAMILY_CSS[] PROGMEM =\n%s;\n" % (hashlib.sha256(css).hexdigest(), c_string(small)))
+            "%s" % (hashlib.sha256(css).hexdigest(), packed("FAMILY_CSS", small)))
 
 
 def tabs_js_h():
     js = open(os.path.join(SKETCH, "tabs.js"), "rb").read()
-    import re
     small = re.sub(r"/\*.*?\*/\s*", "", js.decode("utf-8"), flags=re.S)
     return ("// Made by tools/make_assets.py from tabs.js. Do not edit by hand.\n"
-            "const char TABS_JS[] PROGMEM =\n%s;\n" % c_string("\n".join(ln.strip() for ln in small.splitlines() if ln.strip())))
+            "%s" % packed("TABS_JS", "\n".join(ln.strip() for ln in small.splitlines() if ln.strip()) + "\n"))
 
 
 def logo_h():
@@ -182,9 +194,9 @@ def fonts_h():
 # family.css and tabs.js are shared with TurboDMD Colour and must be the same files, byte for byte, in both
 # repositories. When one changes, change it in both and put the new SHA-256 here and in
 # turbodmd-colour/tests/test_family.py.
-FAMILY_CSS_SHA256 = "5457cbedfc6ca51ad4489299b72e1e38770443915ede9f4140fd58cf54474a17"
+FAMILY_CSS_SHA256 = "726c10d14a59de2af241b4e9becea1fca4a090704c2b18686b6da93df7268ddf"
 
-TABS_JS_SHA256 = "5064411e852e79cf908dc27a7caf9957b0a0b3572057e76ce9fc7065a1e4765f"
+TABS_JS_SHA256 = "003ef7ab22ec27ba26f68159dd01fa807c86a834645f260317c94e65e2a4b803"
 
 
 def main():
@@ -202,7 +214,7 @@ def main():
         path = os.path.join(SKETCH, name)
         want = make()
         have = open(path).read() if os.path.exists(path) else ""
-        if have == want:
+        if have == want or unpacked(have) == unpacked(want):
             print(name + ": up to date")
         elif check:
             print(name + ": OUT OF DATE, run python3 tools/make_assets.py")

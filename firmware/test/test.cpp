@@ -6,6 +6,7 @@
 unsigned long g_millis = 1000; SerialT Serial; WiFiT WiFi; MDNST MDNS; SPIT SPI; SDT SD;
 #include "TurboDMD.ino"
 #include <cassert>
+#include <fstream>
 #include <iostream>
 int fails = 0;
 const char* g_rawImgPath = nullptr; int g_rawReads = 0; int g_rawWrites = 0;
@@ -224,6 +225,8 @@ void rawtests() {
 }
 
 // ---------------- 2.0.0 "Family 2.0" ----------------
+// The shared style and script are sent compressed, so what they say is checked in the files they are made from.
+std::string sourceFile(const char* name) { std::ifstream f(std::string("../TurboDMD/") + name); return std::string(std::istreambuf_iterator<char>(f), {}); }
 bool has(const std::string& hay, const char* needle) { return hay.find(needle) != std::string::npos; }
 bool has(const std::string& hay, const std::string& needle) { return hay.find(needle) != std::string::npos; }
 // A tiny made-up Run-DMD card (the format in the comment above openRunDmdCard): 4 animations, one switched off
@@ -265,7 +268,8 @@ void familytests() {
     if (has(b, "unboard")) std::cout << "  old name on " << p << "\n";
   }
   CHECK(!has(diagReport().s, "unboard") && !has(diagReport().s, "Score"));
-  server.page("GET", "/family.css"); CHECK(server.lastCode == 200 && has(server.lastBody, "--accent") && has(server.lastBody, ".banner"));
+  server.page("GET", "/family.css"); CHECK(server.lastCode == 200 && server.lastBody.size() == FAMILY_CSS_LEN && server.lastBody.compare(0, 2, "\x1f\x8b") == 0 && server.sent["Content-Encoding"] == "gzip");   // stored compressed; tools/make_assets.py --check looks inside
+  server.page("GET", "/tabs.js"); CHECK(server.lastCode == 200 && server.lastBody.size() == TABS_JS_LEN && server.sent["Content-Encoding"] == "gzip");
   server.page("GET", "/logo.png"); CHECK(server.lastCode == 200 && server.lastBody.size() == LOGO_PNG_LEN && server.lastBody.compare(1, 3, "PNG") == 0);
   server.page("GET", "/settings"); CHECK(server.lastCode == 200 && has(server.lastBody, "Splash screen"));   // 2.4.0: the Settings tab (before 2.0.0 this was the Display page's address)
   // --- keys and passwords are never sent back to the browser ---
@@ -664,6 +668,11 @@ void v23tests(bool upgraded) {
   // --- Home: the panel's picture, two rows, no heading and no "Showing" line ---
   server.page("GET", "/"); { const std::string& b = server.lastBody;
     CHECK(has(b, "class=hpv") && has(b, "src=/preview.bmp") && has(b, "Display a message</b>") && has(b, "Display order") && has(b, "Feeds</b>") && !has(b, "Board setup") && !has(b, "What to display") && !has(b, "<div class=title>") && !has(b, "Showing") && !has(b, "Feeds and animations") && !has(b, "Colour test") && !has(b, "Restart") && !has(b, "Remove message now")); }
+  { server.page("GET", "/preview.bmp"); std::string sign = server.sent["X-Picture"]; CHECK(sign.size() && server.lastCode == 200);      // sent again only when it has changed
+    server.page("GET", ("/preview.bmp?seen=" + sign).c_str()); CHECK(server.lastCode == 204 && server.lastBody.empty() && server.sent["X-Picture"] == sign);
+    shadow[4095] ^= 0x10; server.page("GET", ("/preview.bmp?seen=" + sign).c_str()); CHECK(server.lastCode == 200 && server.lastBody.size() == 54 + 1024 + 4096 && server.sent["X-Picture"] != sign); shadow[4095] ^= 0x10;
+    server.page("GET", "/preview.bmp?seen="); CHECK(server.lastCode == 200);
+    server.page("GET", "/"); CHECK(has(server.lastBody, "/preview.bmp?seen=")); server.page("GET", "/settings/tests"); CHECK(has(server.lastBody, "/preview.bmp?seen=")); server.page("GET", "/settings/system"); CHECK(has(server.lastBody, "data-whole")); }
   server.page("GET", "/preview.bmp"); CHECK(server.lastCode == 200 && server.lastBody.size() == 54 + 1024 + 4096 && server.lastBody.substr(0, 2) == "BM" && bmpWidth(server.lastBody) == 128);
   { brightness = 26; applyBrightness(true); drawClock(); server.page("GET", "/preview.bmp");            // a dim panel, a bright picture
     int lit = 0; for (size_t i = 54 + 1024; i < server.lastBody.size(); i++) if ((uint8_t)server.lastBody[i] == 0xF0) lit++; CHECK(lit > 150); brightness = 128; applyBrightness(true); }
@@ -876,7 +885,7 @@ void v25tests(bool upgraded) {
     feedClear(); feedItemsOff = "\n"; feedGroupsOff = "\n"; feedSeen = "\n"; useHa = false; featFeed = false; saveFeatures(); tick(200); }
   // the cog is a toothed wheel, and every drop-down carries its arrow
   CHECK(String(IC_COG).indexOf("<path") >= 0 && String(IC_COG).length() > 200);
-  server.page("GET", "/family.css"); CHECK(has(server.lastBody, "appearance:none") && has(server.lastBody, "--dd:"));
+  CHECK(has(sourceFile("family.css"), "appearance:none") && has(sourceFile("family.css"), "--dd:"));
   prefStrOverride().clear(); prefIntOverride().clear(); loadSettings(); loadFeatures(); loadWaiting();
   feedLearn = -1; feedLearnSet = true; feedLearnEnd = 2000000000UL;
   if (fails != before) std::cout << "  FAILED\n";
@@ -1390,7 +1399,7 @@ void v291tests(bool upgraded) {
     server.page("GET", p, {{"v", FW_VERSION}}); CHECK(server.lastCode == 200 && server.sent["Cache-Control"] == "max-age=31536000, immutable");
     server.args.clear(); page(p); CHECK(server.lastCode == 200 && server.sent["Cache-Control"] == "max-age=3600");
   }
-  CHECK(has(page("/tabs.js"), "pointerdown") && !has(server.lastBody, "/*"));
+  CHECK(has(sourceFile("tabs.js"), "pointerdown"));
   server.authOk = true;
   // ---- a version not yet confirmed: no message, and /revert says to wait ----
   otaPending = true; Update.canRoll = false; updAvail = true; updLatest = "9.9.9";
@@ -1754,7 +1763,7 @@ void v212tests(bool upgraded) {
   CHECK(shows("no connection (-1)", ">No connection<") && shows("HTTP 502", ">Not working at the moment<") && shows("unexpected reply", ">Not working at the moment<") && shows("key refused (HTTP 401)", ">Key refused<") && shows("no headlines found", ">No headlines found<")); errNews = "";
   // ---- an update that is waiting is amber, up to date is green ----
   updAvail = true; updLatest = "99.0.0"; otaPending = false; CHECK(has(page("/"), "<div class='banner uup'><a href=/updates><b>Version 99.0.0 is available")); updAvail = false; updLatest = ""; CHECK(!has(page("/"), "uup"));
-  CHECK(has(page("/updates"), "'uup','Firmware version '") && has(server.lastBody, "'uok','Your board is running the latest firmware version'") && has(page("/family.css"), ".banner.uup{background:#ffb300"));
+  CHECK(has(page("/updates"), "'uup','Firmware version '") && has(server.lastBody, "'uok','Your board is running the latest firmware version'") && has(sourceFile("family.css"), ".banner.uup{background:#ffb300"));
   // ---- Display a message: its name, and an i after Vestaboard that explains the two choices ----
   CHECK(has(page("/"), "Display a message</b>") && has(page("/message"), "<div class=title>Display a message</div>") && server.lastBody.find("> DMD</label>") < server.lastBody.find("> Vestaboard</label><button type=button class=ibtn id=hi"));
   CHECK(has(server.lastBody, "of up to 255 characters in the colour you choose") && has(server.lastBody, "green, red or amber message on a virtual flip-flap board, up to 3 rows of 15 characters") && ROWS == 3 && COLS == 15 && WM_MAX_TEXT == 255);

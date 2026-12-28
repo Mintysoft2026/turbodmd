@@ -3869,8 +3869,8 @@ void handleLogout() {
 // ---------------- style and logo (no password: the sign-in and setup pages need them) ----------------
 // The pages ask for these three with the version in the address (?v=), so a phone keeps them until the next update
 void keepOnPhone() { server.sendHeader("Cache-Control", server.hasArg("v") ? "max-age=31536000, immutable" : "max-age=3600"); }
-void handleTabsJs() { keepOnPhone(); server.send_P(200, "application/javascript", TABS_JS); }
-void handleCss() { keepOnPhone(); server.send_P(200, "text/css", FAMILY_CSS); }
+void handleTabsJs() { keepOnPhone(); server.sendHeader("Content-Encoding", "gzip"); server.send_P(200, "application/javascript", (const char*)TABS_JS, TABS_JS_LEN); }   // stored compressed; every browser unpacks it
+void handleCss() { keepOnPhone(); server.sendHeader("Content-Encoding", "gzip"); server.send_P(200, "text/css", (const char*)FAMILY_CSS, FAMILY_CSS_LEN); }
 void handleLogoPng() { keepOnPhone(); server.send_P(200, "image/png", (const char*)LOGO_PNG, LOGO_PNG_LEN); }
 // Home-screen icons: a phone asks for these without signing in
 void handleIcon180() { server.sendHeader("Cache-Control", "max-age=86400"); server.send_P(200, "image/png", (const char*)ICON180_PNG, ICON180_PNG_LEN); }
@@ -4704,7 +4704,20 @@ void sendLevelsBmp(const uint8_t* levels) {       // 128 x 32 bytes, each red le
 }
 void handlePreviewBmp() {       // the panel as it is now, at full brightness whatever the panel's brightness is
   if (!adminOk()) return;
+  uint32_t sum = 2166136261UL;          // ?seen=<X-Picture of the picture the page has>: 204 and no picture while it is still the same one
+  for (int i = 0; i < W * H; i++) sum = (sum ^ shadow[i]) * 16777619UL;
+  String sign = String((unsigned long)sum);
+  server.sendHeader("X-Picture", sign.c_str());
+  if (server.arg("seen") == sign) { server.send(204); return; }
   sendLevelsBmp(shadow);
+}
+// Keeps the picture of the panel (id=pv) up to date: a new one is sent only when it has changed, and is not asked for before the last answer.
+String livePicture() {
+  return F("<script>(function(){var i=document.getElementById('pv'),seen='',busy=false;"
+           "setInterval(function(){if(busy||document.hidden)return;busy=true;var c=new AbortController(),t=setTimeout(function(){c.abort()},5000);"
+           "fetch('/preview.bmp?seen='+seen,{cache:'no-store',credentials:'same-origin',signal:c.signal}).then(function(r){if(r.status!=200)return;"
+           "return r.blob().then(function(b){var u=URL.createObjectURL(b);i.onload=i.onerror=function(){URL.revokeObjectURL(u)};i.src=u;seen=r.headers.get('X-Picture')||''})})"
+           ".catch(function(){}).then(function(){clearTimeout(t);busy=false})},1000)})()</script>");
 }
 String selOpts(const char* name, const char* const* keys, const char* const* names, int n, int cur);
 // ---- Clock setup (2.5.0): Settings > Clock setup. One screen, the picture follows the choices, Save at the bottom ----
@@ -4900,8 +4913,8 @@ void handleHome() {
   String h = oneHead("Home", "/", nullptr, "", "", false) + "<style>.one main{padding-bottom:78px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>";
   if (homeMsg.length()) { h += String("<div class='banner") + (homeMsgBad ? " warn" : "") + "'><b>" + esc(homeMsg) + "</b></div>"; homeMsg = ""; }
   h += banners();
-  h += F("<img id=pv class=hpv style='aspect-ratio:128/32' src=/preview.bmp alt='What the panel shows'>"
-         "<script>setInterval(function(){var i=document.getElementById('pv');if(i&&!document.hidden)i.src='/preview.bmp?'+Date.now()},1000)</script><div class='hst off' id=off hidden><b>Can't reach the board</b><span>Trying again</span></div>");
+  h += "<img id=pv class=hpv style='aspect-ratio:128/32' src=/preview.bmp alt='What the panel shows'>" + livePicture();
+  h += F("<div class='hst off' id=off hidden><b>Can't reach the board</b><span>Trying again</span></div>");
   String st = panelState();              // why the panel is dark; the line above shows while the board does not answer
   if (st == "paused") h += F("<div class=hst id=hst><b>The display is paused</b><form method=post action=/system><input type=hidden name=a value=resume><button>Resume</button></form></div>");
   else if (st == "dark") h += "<div class=hst id=hst><b>Dark period until " + fmtHHMM(darkTo) + "</b></div>";
@@ -4914,7 +4927,7 @@ void handleHome() {
   bool can = spotAvailable();          // only when Mintyserver or Home Assistant sends what is playing
   if (playMode) {                      // the drop-down is there only while the panel shows Spotify; a choice counts at once
     h += F("<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop Spotify &ldquo;Now Playing&rdquo;</button></form>"
-           "<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label><select name=how id=how onchange='this.form.submit()'>");
+           "<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label><select name=how id=how onchange='this.form.requestSubmit?this.form.requestSubmit():this.form.submit()'>");
     for (int i = 0; i < 5; i++) h += "<option value=" + String(i) + (i == playFor ? " selected>" : ">") + PLAY_NAMES[i] + "</option>";
     h += F("</select></form></div>");
   } else if (can) h += F("<form method=post action=/playing class=hplay><input type=hidden name=a value=show><button>Show Spotify &ldquo;Now Playing&rdquo;</button></form>");
@@ -5067,7 +5080,7 @@ void handleMessagePage() {
          "at.required=wh.value=='at';if(day.value=='0'&&past())day.value='1'}"
          "wh.onchange=day.onchange=when;at.onchange=function(){day.value=past()?'1':'0'};when();"
          "function open(){if(!f.reportValidity())return;when();sheet.hidden=false;shade.hidden=false}"
-         "function now(){if(!f.reportValidity())return;f.elements.when.value='now';f.submit()}"
+         "function now(){if(!f.reportValidity())return;f.elements.when.value='now';f.requestSubmit?f.requestSubmit():f.submit()}"
          "b.onpointerdown=function(){held=false;clearTimeout(t);t=setTimeout(function(){held=true;b.textContent='Schedule'},500)};"
          "b.onpointerup=function(){clearTimeout(t);if(held){held=false;b.textContent='Send now';open()}else now()};document.getElementById('sl').onclick=open;"
          "b.onpointerleave=b.onpointercancel=function(){clearTimeout(t);held=false;b.textContent='Send now'};"
@@ -5238,9 +5251,8 @@ void handleTestsPage() {
          "<form method=post action=/settings/tests id=stopf><input type=hidden name=t value=stop></form>"
          "<script>(function(){var t=document.getElementById('tt');function f(){var o=t.options[t.selectedIndex].dataset;"
          "document.getElementById('ok').textContent=o.ok?'You should see: '+o.ok:'';"
-         "document.getElementById('bad').textContent=o.bad?'If not: '+o.bad:''}t.onchange=f;f();"
-         "setInterval(function(){if(!document.hidden)document.getElementById('pv').src='/preview.bmp?'+Date.now()},1000)})()</script>");
-  server.send(200, "text/html", h + pageFoot());
+         "document.getElementById('bad').textContent=o.bad?'If not: '+o.bad:''}t.onchange=f;f()})()</script>");
+  server.send(200, "text/html", h + livePicture() + pageFoot());
 }
 void handleTestsDo() {
   if (!adminOk()) return;
@@ -5256,7 +5268,7 @@ void handleTestsDo() {
 }
 void handleSystemPage() {
   if (!adminOk()) return;
-  String h = oneHead("Pause or restart", "/settings", "/diag", "Diagnostics") + "<form method=post action=/system class=acts><input type=hidden name=back value=/settings/system>";
+  String h = oneHead("Pause or restart", "/settings", "/diag", "Diagnostics") + "<form method=post action=/system class=acts data-whole><input type=hidden name=back value=/settings/system>";
   h += displayPaused ? "<button class=alt name=a value=resume>Resume display</button>" : "<button class=alt name=a value=pause>Pause display</button>";
   h += F("<button class=alt name=a value=restart onclick=\"return confirm('Restart the board?')\">Restart</button></form>");
   server.send(200, "text/html", h + pageFoot());

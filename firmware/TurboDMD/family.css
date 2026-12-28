@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 16.
+/* TurboDMD Family web style, version 17.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -221,3 +221,5 @@ button.recb{min-height:44px;margin:-18px 0 -4px;padding:0 32px 0 12px;border:1px
 .f label.hide{display:none}
 /* six or seven groups on one screen: rows as tall as the screen allows */
 .tight .srow{min-height:45px;min-height:clamp(45px,calc((100dvh - 345px)/7),60px);padding:0}.tight .srow .ic{flex-basis:36px;height:36px}.tight .oo,.tight .cogb{height:40px;min-height:40px}.tight~.gauge .fullmsg~*{display:none}.tight .pager{min-height:45px}.tight .pager .btn{min-height:40px;padding:8px 10px}
+/* --- version 14: a button dims while it is touched, and until the board has answered it. --- */
+.prs{opacity:.55}

@@ -1,207 +1,226 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: 5457cbedfc6ca51ad4489299b72e1e38770443915ede9f4140fd58cf54474a17
-const char FAMILY_CSS[] PROGMEM =
-  ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
-  "*{box-sizing:border-box}\n"
-  "body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif}\n"
-  "main{max-width:860px;margin:0 auto;padding:12px 14px 96px}\n"
-  "header{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 14px 8px;background:#08090c;border-bottom:1px solid var(--line)}\n"
-  "header .brand{display:flex;justify-content:center;width:100%;text-decoration:none}\n"
-  "header .brand img{width:80%;max-width:480px;height:auto;display:block}\n"
-  "a{color:var(--accent)}\n"
-  "h1{font-size:22px;margin:14px 0 8px}\n"
-  "h2{font-size:16px;margin:0 0 8px}\n"
-  "fieldset,.card{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:12px 16px;margin:12px 0;min-width:0}\n"
-  "legend{font-weight:600;padding:0 6px}\n"
-  "label{display:inline-block;margin:4px 10px 4px 0;max-width:100%}\n"
-  "input,select,textarea,button{font:inherit;color:inherit;max-width:100%}\n"
-  "input[type=text],input[type=password],input[type=number],input[type=date],input[type=time],input[type=url],input:not([type]),select,textarea{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px}\n"
-  "input[type=checkbox],input[type=radio]{width:20px;height:20px;vertical-align:middle;accent-color:var(--accent)}\n"
-  "input[type=color]{width:46px;height:40px;border:none;background:none;padding:0;vertical-align:middle}\n"
-  "button,.btn{background:var(--accent);border:0;color:var(--on-accent);font-weight:600;border-radius:8px;padding:10px 16px;min-height:44px;margin:4px 4px 4px 0;cursor:pointer;text-decoration:none;display:inline-block}\n"
-  "button.alt,.btn.alt{background:var(--alt);color:var(--text)}\n"
-  "button.bad,.btn.bad{background:var(--danger);color:#fff}\n"
-  "button:focus-visible,.btn:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--text);outline-offset:2px}\n"
-  "small,.dim{color:var(--dim)}\n"
-  ".ok{color:var(--ok)}.bad-t{color:var(--bad)}\n"
-  ".banner{border:1px solid var(--accent);background:var(--card);border-radius:12px;padding:10px 16px;margin:12px 0}\n"
-  ".banner.warn{border-color:var(--bad)}\n"
-  ".banner b{color:var(--text)}\n"
-  ".row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}\n"
-  ".kv{display:flex;justify-content:space-between;gap:12px;font-size:14px;border-bottom:1px solid var(--line);padding:7px 0}\n"
-  ".kv span:first-child{color:var(--dim)}.kv span:last-child{text-align:right;overflow-wrap:anywhere}\n"
-  ".kv:last-child{border:none}\n"
-  ".switch{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px;padding:6px 0;border-bottom:1px solid var(--line)}\n"
-  ".switch:last-child{border:none}\n"
-  ".preview{width:100%;image-rendering:pixelated;background:#000;border-radius:8px;border:1px solid var(--line)}\n"
-  ".scroll{overflow-x:auto}\n"
-  "table{border-collapse:collapse;width:100%}\n"
-  "td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}\n"
-  "pre,textarea.mono{font:12px/1.35 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}\n"
-  "ul.problems li{color:var(--bad);margin:4px 0;overflow-wrap:anywhere}\n"
-  "p{overflow-wrap:anywhere}\n"
-  "footer{color:var(--dim);font-size:13px;text-align:center;margin-top:30px}\n"
-  ".big{font-size:18px;padding:12px 18px}\n"
-  "label.pw{display:block}\n"
-  "label.pw span{display:flex;gap:8px;align-items:center;margin-top:4px}\n"
-  "label.pw input{flex:1 1 auto;min-width:0;max-width:16em}\n"
-  "footer form{margin-top:8px}\n"
-  "footer button{font-size:13px;padding:6px 12px}\n"
-  ".one main{padding:8px 14px 136px}.one h1,.one footer{display:none}\n"
-  ".one header{padding:8px 14px 6px;gap:4px}.one header .brand img{width:46%}\n"
-  ".back{display:inline-flex;align-items:center;gap:4px;color:var(--accent);text-decoration:none;font-weight:600;margin:4px 0 2px}\n"
-  ".title{font-size:19px;font-weight:700;margin:2px 0 6px}\n"
-  ".stack{border-top:1px solid var(--line)}\n"
-  ".srow{display:flex;align-items:center;gap:12px;min-height:60px;padding:7px 0;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}\n"
-  ".srow .ic{flex:0 0 40px;height:40px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--accent);display:flex;align-items:center;justify-content:center}\n"
-  ".srow .tx{flex:1 1 auto;min-width:0}\n"
-  ".srow .tx b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n"
-  ".srow .tx span{display:block;font-size:13px;line-height:1.25;color:var(--dim);overflow-wrap:anywhere}\n"
-  ".srow .go{color:var(--dim);font-size:24px;padding:0 4px}\n"
-  ".srow.sup .tx b,.srow.sup .ic{opacity:.45}\n"
-  ".srow form{margin:0;flex:0 0 auto}\n"
-  ".cogb{flex:0 0 44px;height:44px;border-radius:8px;background:var(--alt);color:var(--text);display:flex;align-items:center;justify-content:center}\n"
-  ".cogb.na{background:#20232d;color:#5a6070}\n"
-  "button.oo{flex:0 0 64px;width:64px;height:44px;min-height:44px;margin:0;padding:0;border-radius:8px;font-weight:700;font-size:15px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}\n"
-  "button.oo.on{background:#1f8a3b;color:#fff}button.oo.off{background:#545c70;color:#fff}\n"
-  "button.oo.na{background:#20232d;color:#6d7384;cursor:default}\n"
-  ".st-ok{color:var(--ok)!important}.st-bad{color:var(--bad)!important}\n"
-  ".pill{display:inline-block;border-radius:999px;padding:4px 12px;font-weight:700;font-size:14px;background:var(--alt);color:var(--dim)}\n"
-  ".pill.ok{background:#12381f;color:var(--ok)}.pill.bad{background:#421a1a;color:var(--bad)}\n"
-  ".pillrow{margin:6px 0}\n"
-  "details.inf{display:inline;margin-left:8px}\n"
-  "details.inf summary{display:inline-flex;list-style:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--accent);color:var(--accent);align-items:center;justify-content:center;font-weight:700;font-style:italic;font-family:Georgia,serif;cursor:pointer;vertical-align:middle}\n"
-  "details.inf summary::-webkit-details-marker{display:none}\n"
-  "details.inf>div{display:block;font-size:13px;color:var(--dim);margin:6px 0;white-space:normal}\n"
-  ".f label{display:block;margin:6px 0}.f label>span{display:block;font-size:13px;color:var(--dim)}\n"
-  ".f input:not([type=checkbox]):not([type=color]):not([type=radio]),.f select{width:100%}\n"
-  ".f .two{display:flex;gap:10px}.f .two>label{flex:1;min-width:0}.f .two button{width:100%;margin:0}\n"
-  ".f label.clr{display:inline;margin:0;font-size:13px;color:var(--dim)}.f label.clr input{width:16px;height:16px}\n"
-  ".savebar{position:fixed;left:14px;bottom:82px;margin:0}.savebar button{margin:0}\n"
-  ".note{font-size:13px;color:var(--dim);margin:8px 0}\n"
-  ".skull .flag{font-size:56px;line-height:1.1;text-align:center;margin-top:6px}\n"
-  "#splash{position:fixed;inset:0;z-index:99;background:#000;display:flex;align-items:center;justify-content:center}\n"
-  "#splash img{width:90%}\n"
-  "#splash div{position:fixed;left:0;right:0;bottom:22px;text-align:center;color:#fff;font-size:15px}\n"
-  ".hpv{display:block;width:95vw;max-width:none;margin:6px 0 10px calc(50% - 47.5vw);image-rendering:pixelated;background:#000;border:1px solid var(--line);border-radius:6px}\n"
-  "button.rowbtn{width:100%;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;margin:0;font:inherit;text-align:left;cursor:pointer}\n"
-  ".mform textarea{width:100%;font-size:16px;margin:0}\n"
-  ".f .pair{display:flex!important;gap:6px}.f .pair select:first-child{flex:0 0 62px;width:62px;padding-left:6px;padding-right:20px;background-position:right 5px center}.f .pair select:last-child{flex:1;min-width:0;width:auto;padding-left:6px;padding-right:20px;background-position:right 5px center}\n"
-  ".csel{position:relative}\n"
-  ".csel .cbtn{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:0;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);font-weight:400;font-size:16px}\n"
-  ".csel i{flex:0 0 22px;width:22px;height:22px;border-radius:5px;border:1px solid #555;display:block}\n"
-  ".csel .cbtn b{margin-left:auto;flex:0 0 12px;width:12px;height:8px;background:var(--dd) no-repeat center/12px 8px}\n"
-  ".cmenu{position:absolute;left:0;right:0;top:48px;z-index:7;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}\n"
-  ".cmenu button{display:flex;align-items:center;gap:8px;width:100%;min-height:42px;margin:0;padding:0 10px;border-radius:0;background:none;color:var(--text);font-weight:400;font-size:16px}\n"
-  ".mled{margin-top:8px;background:#000;border:1px solid var(--line);border-radius:6px;overflow:hidden;position:relative}\n"
-  ".mled img{display:block;height:100%;max-width:none;margin:0 auto;image-rendering:pixelated}\n"
-  ".mled.sc img{margin:0;animation:mscroll var(--d,6s) linear infinite}\n"
-  "@keyframes mscroll{from{transform:translateX(var(--w,100%))}to{transform:translateX(-100%)}}\n"
-  ".actbar{position:fixed;left:14px;right:14px;bottom:80px}\n"
-  ".slim{display:block;text-align:center;color:var(--text);font-weight:600;text-decoration:none;padding:0 0 8px}\n"
-  "button.send{display:block;width:100%;height:52px;margin:0;border-radius:12px;font-weight:800;font-size:20px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}\n"
-  ".shade{position:fixed;inset:0;z-index:8;background:rgba(0,0,0,.6)}\n"
-  ".sheet{position:fixed;left:0;right:0;bottom:0;z-index:9;background:var(--card);border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:14px}\n"
-  ".sched{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}\n"
-  ".sched .l{flex:0 0 50%;min-width:0}.sched .l img{display:block;width:100%;image-rendering:pixelated;background:#000;border:1px solid var(--line);border-radius:6px}\n"
-  ".sched .l small{display:block;color:var(--dim);font-size:12px;margin-top:2px}\n"
-  ".sched form{margin:0 0 0 auto}.sched button,.sched .btn{margin:0;min-height:40px;padding:8px 10px}\n"
-  ".acts{display:grid;grid-template-columns:1fr;gap:8px;margin:8px 0}.acts.two{grid-template-columns:1fr 1fr}.acts button{width:100%;margin:0}\n"
-  ".gauge{position:fixed;left:14px;right:14px;bottom:82px}\n"
-  ".gauge .gcap{font-size:13px;color:var(--dim);margin-bottom:5px}.gauge .gcap b{color:var(--text)}\n"
-  ".gauge .gsq{display:grid;grid-template-columns:repeat(12,1fr);gap:4px}\n"
-  ".gauge .gsq i{display:block;height:14px;border-radius:3px;background:var(--card);border:1px solid var(--line)}\n"
-  ".gauge .gsq i.f{background:#1f8a3b;border-color:#1f8a3b}.gauge .gsq i.full{background:#b3261e;border-color:#b3261e}\n"
-  ".fullmsg{margin:0 0 6px;padding:6px 10px;border-radius:8px;background:#421a1a;color:#ffb4ab;font-size:13px;font-weight:600}\n"
-  ".srow.wrap .tx b{white-space:normal}.srow.wrap .tx span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}\n"
-  ":root{--dd:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1h10L6 7z' fill='%23eceef2'/%3E%3C/svg%3E\")}\n"
-  "select{-webkit-appearance:none;appearance:none;background-image:var(--dd);background-repeat:no-repeat;background-position:right 10px center;background-size:12px 8px;padding-right:30px}\n"
-  ".drow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;margin:0;border-top:1px solid var(--line)}\n"
-  ".drow b{font-size:17px}.drow select{min-width:110px;min-height:44px}\n"
-  ".drow input[type=checkbox]{width:28px;height:28px}\n"
-  ".dnote{font-size:15px;color:var(--dim);margin:0 0 10px}\n"
-  ".dtimes{display:flex;align-items:center;gap:10px;margin:0 0 12px;color:var(--dim)}.dtimes select{flex:1;min-width:0;min-height:44px}\n"
-  ".dform #dk0,.dform #dk1{border-top:1px solid var(--line);padding-top:10px}\n"
-  ".f label.drow{display:flex;margin:0}.cform .drow{border-bottom:1px solid var(--line)}.cform .mled{width:95vw;margin:8px 0 6px calc(50% - 47.5vw)}\n"
-  ".cform .mled img{width:100%;height:auto}\n"
-  ".cap{font-size:13px;color:var(--dim);margin:6px 0 0}\n"
-  ".rad{display:flex;gap:26px}.f .rad label{display:flex;align-items:center;gap:8px;margin:2px 0;white-space:nowrap}.f .rad input{flex:0 0 22px;width:22px;height:22px}\n"
-  ".cform .csel i{flex:0 0 34px;width:34px}\n"
-  ".urow{border-top:1px solid var(--line);padding:14px 0;font-size:17px}.back+.urow,main>.urow:first-child,#splash+.urow{border-top:0}\n"
-  ".urow form{margin:0}\n"
-  ".ulist{margin:10px 0 4px;padding-left:22px;line-height:1.7}\n"
-  ".umore{color:var(--dim);font-size:15px;margin-left:22px}\n"
-  "button.wide{display:block;width:100%;min-height:48px;margin:0;border-radius:12px;background:none;border:2px solid var(--dim);color:var(--text);font-weight:700;font-size:17px}\n"
-  ".mform .rad{align-items:center;gap:18px;margin:6px 0 2px}.mform .rad>span{font-size:13px;color:var(--dim)}.mform label.drow{border-top:0;min-height:48px}\n"
-  ".ostp{display:flex;gap:5px;align-items:center;margin:0 0 4px}.ostp[hidden]{display:none}\n"
-  ".ostp .n{flex:0 0 14px;text-align:center;color:var(--dim);font-weight:600}\n"
-  ".ostp select{flex:1 1 auto;min-width:0;min-height:36px;padding-top:4px;padding-bottom:4px;margin:0;font-size:13px}.ostp select.t{flex:0 0 116px}\n"
-  ".ostp .bin{flex:0 0 34px;height:36px;min-height:36px;padding:0;margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;color:var(--accent);display:flex;align-items:center;justify-content:center}\n"
-  ".oadd{width:100%;margin:2px 0;padding:5px;min-height:38px;background:var(--card);border:1px dashed var(--dim);color:var(--text);border-radius:10px;font-size:16px;font-weight:600}\n"
-  ".oadd[hidden]{display:none}.oagain{color:var(--dim);text-align:center;font-size:13px;margin:0 0 4px}\n"
-  ".f .otr{display:flex;align-items:center;gap:10px;margin:0}.f .otr select{flex:1;min-width:0;min-height:36px;padding-top:4px;padding-bottom:4px}.pform .two{margin-bottom:0}.pform label{margin:2px 12px 2px 0;white-space:nowrap}.pform input,.pform select{min-height:34px;padding-top:4px;padding-bottom:4px}\n"
-  ".ptick{flex:1;min-width:0;align-self:center;font-size:14px}.pform .ptick label{margin:4px 0}\n"
-  ".hplay{display:flex;flex-direction:column;gap:8px;width:244px;max-width:100%;margin:36px auto 8px}.banner~.hplay,.acts~.hplay{margin-top:14px}.hplay select,.hplay button{width:100%;margin:0}\n"
-  ".hplay button{padding:10px 8px;background:#1ed760;color:#111;font-weight:700}.hplay button.fb{background:#7a3ff2;color:#fff}.hplay button.alt{background:var(--alt);color:var(--text)}main .hplay~.hplay{margin-top:12px}\n"
-  ".signout{margin-top:14px}\n"
-  ".rpage{display:flex;flex-direction:column;gap:8px;height:calc(100vh - 285px);height:calc(100dvh - 285px);min-height:220px}\n"
-  ".rpage textarea{flex:1 1 auto;min-height:0;width:100%;resize:none}.rpage p,.rpage .plist{margin:0}\n"
-  ".plist{flex:0 1 auto;max-height:40%;overflow:auto;padding-left:20px;font-size:14px}\n"
-  ".about{font-size:13.5px;padding:4px 14px}.about ul{padding-left:18px}.about p{margin:8px 0}\n"
-  ".steps{padding-left:22px;margin:8px 0}.steps li{margin:8px 0}code{font:14px ui-monospace,Consolas,monospace;color:var(--accent);overflow-wrap:anywhere}\n"
-  ".actbar .wide+.send{margin-top:8px}.send.bad{background:var(--danger);color:#fff}\n"
-  ".wform label.pw input{max-width:none}.wform select{width:100%}\n"
-  "nav{position:fixed;left:0;right:0;bottom:0;z-index:6;height:72px;display:flex;justify-content:center;gap:4px;padding:5px 6px;background:#08090c;border-top:1px solid var(--line)}\n"
-  "nav a{flex:0 1 25%;min-width:0;max-width:210px;display:flex;flex-direction:column;align-items:center;gap:3px;padding-top:6px;border-radius:14px;color:var(--dim);text-decoration:none;font-size:11px;line-height:12px;font-weight:600;text-align:center}\n"
-  "nav a svg{width:23px;height:23px;flex:none}nav a.on{color:var(--accent);background:var(--card)}\n"
-  ".hplay label{margin:0;font-size:13px;color:var(--dim)}.hplay form{margin:0}\n"
-  ".uok{color:var(--ok);font-size:15px;margin-top:-8px}\n"
-  ".rcard{padding:8px 14px;margin:6px 0}.rcard .dim{font-size:14px}.rcard button,.rcard .btn{display:block;width:100%;margin:6px 0 0;min-height:42px;padding:8px;border-radius:12px;font-weight:700;font-size:17px;text-align:center}\n"
-  ".rcard .steps{font-size:14px;margin:4px 0}.rcard .steps li{margin:1px 0;line-height:1.3}\n"
-  ".srow.grey{opacity:.6}\n"
-  ".actbar .lineb,.lineb{display:flex;align-items:center;justify-content:center;width:100%;height:52px;margin:0;border-radius:12px;background:var(--alt);color:var(--text);text-decoration:none;font-weight:700;font-size:17px}\n"
-  "form>.lineb{margin-top:14px}.actbar form>.lineb{margin:0}\n"
-  ".gauge.up{bottom:144px}\n"
-  "button.binb{width:44px;min-height:44px;margin:0;padding:0;border:0}\n"
-  ".srow:has(.binb){gap:8px}\n"
-  ".find{display:flex;gap:8px;margin:0 0 6px}.find input[type=search]{flex:1;min-width:0;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:44px}.find button{margin:0}\n"
-  ".f label.tk{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:15px}\n"
-  ".drop{display:flex;flex-direction:column;align-items:center;padding:34px 12px;border-style:dashed;cursor:pointer}\n"
-  "details.under{display:block;margin:0 0 8px}\n"
-  ".upmsg div{margin:6px 0;overflow-wrap:anywhere}\n"
-  ".ucheck{color:#fff;font-style:italic;font-size:15px;margin-top:-8px}\n"
-  ".f label[hidden]{display:none}\n"
-  "input[type=password]::placeholder{color:var(--text);opacity:1}\n"
-  ".one main:not(:has(.actbar,.savebar,.gauge)){padding-bottom:78px}\n"
-  ".back{position:relative}.back::after{content:\"\";position:absolute;left:-14px;right:-30px;top:-11px;bottom:-11px}\n"
-  ".two2{display:flex;gap:8px}.two2 .send{flex:1;padding:0 8px}.send.sec{background:var(--alt);color:var(--text)}\n"
-  ".hst{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;margin:0 0 8px;padding:3px 4px 3px 14px;border:1px solid var(--accent);border-radius:12px;background:var(--card);font-weight:700}\n"
-  ".hst[hidden]{display:none}.hst form{margin:0}.hst button{margin:0;min-height:44px}.hst.off{border-color:var(--bad)}.hst.off span{color:var(--dim);font-weight:400;padding-right:10px}\n"
-  ".hst:not([hidden])~.stack .srow{min-height:52px;padding:4px 0}\n"
-  "@media(max-height:600px){.hst:not([hidden])~.hplay{margin-top:6px!important}}\n"
-  ".undo{position:fixed;left:14px;right:14px;bottom:80px;z-index:7;display:flex;align-items:center;justify-content:space-between;gap:10px;height:52px;padding:0 4px 0 14px;border-radius:12px;background:var(--text);color:#111}\n"
-  ".undo b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.undo form{margin:0;flex:none}.undo button{margin:0;background:none;color:#0b5394;font-weight:800;font-size:17px}\n"
-  ".sheet.ask .wide{margin-top:10px}\n"
-  ".ostp select{font-size:16px;padding-left:8px;padding-right:22px;background-position:right 6px center}.ostp select.t{flex:0 0 122px}\n"
-  ".oform.roomy .ostp{gap:6px;margin-bottom:6px}.oform.roomy .ostp select{min-height:46px}.oform.roomy .ostp .bin{flex-basis:44px;height:46px;min-height:46px}.oform.roomy .oadd{min-height:46px;margin:4px 0}\n"
-  ".saved{height:44px;justify-content:center;padding:0;pointer-events:none}\n"
-  ".two2 .sec{order:-1}\n"
-  ".cmenu.up{top:auto;bottom:48px}\n"
-  ".touch{display:none}@media(pointer:coarse){.touch{display:inline}.mouse{display:none}}\n"
-  ".mform .rad{gap:16px}.f .rad label{flex:none}\n"
-  "button.ibtn{flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;margin:-9px -10px -9px -14px;padding:0;background:none;color:var(--accent)}\n"
-  ".ibtn svg{width:26px;height:26px}\n"
-  ".sheet p{margin:10px 0;font-size:17px}.sheet p+.wide{margin-top:14px}\n"
-  "@media(max-width:350px){.mform .rad{gap:10px}}\n"
-  ".uup{margin:0 0 4px;padding:12px 14px;border-radius:12px;font-weight:600}.uup,.banner.uup{background:#ffb300;border-color:#ffb300;color:#111}.banner.uup b{color:#111}\n"
-  ".drow form,form.drow{margin:0}\n"
-  "#dk1{display:none}.drow:has(button.on)~#dk1{display:block}.drow:has(button.on)~#dk0{display:none}\n"
-  ".eight .srow{min-height:58px}\n"
-  ".pager{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:60px}.pager .btn{margin:0;min-width:104px;text-align:center}.pager small{white-space:nowrap}\n"
-  ".btn.none{visibility:hidden}.srow.pad{visibility:hidden}\n"
-  ".title.side{display:flex;align-items:center;justify-content:space-between}\n"
-  "button.recb{min-height:44px;margin:-18px 0 -4px;padding:0 32px 0 12px;border:1px solid var(--line);border-radius:8px;background:var(--card) var(--dd) no-repeat right 10px center/12px 8px;color:var(--text);font-size:16px}\n"
-  ".sheet .srow{min-height:54px}.sheet .stack{margin-bottom:12px}\n"
-  ".f input[type=time]{-webkit-appearance:none;appearance:none;min-width:0;min-height:42px}.f input::-webkit-date-and-time-value{text-align:left}.f input::-webkit-calendar-picker-indicator{filter:invert(1)}.f input[type=time]::-webkit-calendar-picker-indicator{display:none}\n"
-  ".f label.hide{display:none}\n"
-  ".tight .srow{min-height:45px;min-height:clamp(45px,calc((100dvh - 345px)/7),60px);padding:0}.tight .srow .ic{flex-basis:36px;height:36px}.tight .oo,.tight .cogb{height:40px;min-height:40px}.tight~.gauge .fullmsg~*{display:none}.tight .pager{min-height:45px}.tight .pager .btn{min-height:40px;padding:8px 10px}\n";
+// SHA-256 of family.css: 726c10d14a59de2af241b4e9becea1fca4a090704c2b18686b6da93df7268ddf
+// gzip, 20687 bytes when unpacked
+const unsigned int FAMILY_CSS_LEN = 5257;
+const uint8_t FAMILY_CSS[] PROGMEM = {
+  31,139,8,0,0,0,0,0,2,255,189,60,107,143,163,202,114,223,231,87,144,29,173,118,
+  124,215,176,128,177,199,131,181,171,171,92,69,81,164,228,75,162,72,145,174,246,67,3,141,
+  77,134,87,0,143,103,14,242,254,246,84,191,160,187,105,108,207,236,73,116,116,102,161,233,
+  87,85,215,187,170,29,54,85,213,245,182,29,237,195,123,55,113,83,47,216,217,118,140,154,
+  36,188,247,158,188,216,95,195,107,158,149,56,188,247,227,149,23,184,240,218,225,215,46,188,
+  199,49,198,169,15,175,73,86,132,247,8,71,65,76,222,210,12,231,137,52,21,202,161,239,
+  106,181,122,10,158,200,91,28,227,18,26,210,52,90,185,100,174,170,28,218,60,207,35,13,
+  207,225,253,38,77,226,109,12,47,17,74,72,223,45,252,71,22,66,229,30,55,176,150,231,
+  71,126,116,190,251,75,31,85,175,118,155,253,145,149,251,48,170,154,4,55,54,180,156,239,
+  162,42,121,235,11,212,236,179,50,116,119,17,138,159,247,77,117,44,147,240,5,53,15,4,
+  212,197,46,174,242,170,225,239,4,158,197,46,173,96,19,222,166,126,253,230,57,193,218,106,
+  223,218,14,23,246,49,91,218,168,174,115,108,179,134,229,167,255,192,251,10,91,255,249,47,
+  159,150,255,94,69,85,87,45,91,84,182,118,139,155,44,61,223,21,40,43,97,229,87,251,
+  148,37,221,33,220,110,220,250,117,39,118,98,161,99,87,237,106,148,36,100,195,158,95,191,
+  90,94,0,127,158,96,209,243,221,1,35,0,160,79,178,182,206,209,91,152,230,248,117,71,
+  254,0,126,27,28,119,89,85,134,176,233,99,81,238,80,158,237,75,59,131,221,180,33,65,
+  29,110,118,123,84,135,91,88,106,58,57,105,149,48,112,239,110,221,39,55,222,13,232,234,
+  186,170,8,61,232,216,86,121,150,88,12,35,228,192,23,98,75,150,19,53,168,76,212,157,
+  253,247,177,237,178,244,205,142,1,107,228,244,248,62,24,216,158,235,126,222,17,172,218,9,
+  142,171,6,209,205,151,85,137,181,41,173,172,216,247,28,83,48,98,196,91,176,37,120,59,
+  224,108,127,232,66,138,53,177,120,148,87,241,243,249,14,245,242,1,50,10,34,27,246,122,
+  114,140,132,38,112,232,251,35,238,41,42,92,130,12,232,228,75,157,200,129,143,7,196,123,
+  80,26,110,113,183,116,8,35,244,12,87,102,36,77,169,139,12,89,8,252,54,40,201,142,
+  45,61,14,237,108,164,117,105,131,187,43,178,146,131,239,158,239,114,188,199,128,115,186,209,
+  19,195,195,6,24,70,204,225,90,148,102,114,20,225,124,56,152,172,36,91,178,41,138,196,
+  220,4,110,15,144,105,5,108,141,1,197,228,140,206,119,89,89,31,187,101,139,115,160,176,
+  37,57,49,212,96,180,140,142,64,21,37,93,28,38,61,0,105,119,156,97,196,155,113,158,
+  191,119,111,53,254,78,102,249,185,148,26,106,212,182,39,64,135,210,88,30,139,8,55,74,
+  83,130,58,172,52,116,89,161,54,28,155,156,191,3,53,117,15,180,241,231,66,223,126,63,
+  57,18,122,158,226,76,230,206,81,57,48,153,151,182,28,133,244,128,56,77,6,46,65,191,
+  180,181,248,128,227,103,16,62,202,126,201,100,213,79,78,225,190,68,210,244,249,5,55,93,
+  22,163,220,166,252,28,22,89,146,228,120,199,104,217,54,146,183,188,30,249,46,166,14,54,
+  227,212,100,103,2,82,194,114,50,129,210,247,129,132,204,27,0,233,73,79,127,233,68,93,
+  57,69,37,223,139,88,193,85,4,233,32,204,153,52,149,9,119,30,189,148,58,25,59,72,
+  248,13,70,246,8,56,245,50,10,142,143,77,11,11,214,85,70,5,142,73,202,236,76,12,
+  33,224,114,64,33,81,216,200,131,1,190,188,51,40,135,97,48,40,36,54,24,30,166,131,
+  153,130,18,227,65,113,165,98,96,152,86,241,177,181,95,178,54,139,114,76,167,208,154,144,
+  246,206,200,92,109,99,132,174,53,10,178,87,155,251,234,216,81,181,237,107,212,206,148,29,
+  255,106,87,105,10,114,142,116,58,223,181,5,202,243,165,3,234,92,17,174,240,14,240,59,
+  213,179,210,90,61,47,206,4,9,118,167,52,67,11,233,28,161,178,4,93,54,195,112,3,
+  13,189,95,116,186,70,209,57,172,232,156,80,83,242,101,237,217,125,89,81,111,56,97,167,
+  169,78,170,142,19,74,149,106,225,83,3,111,228,143,65,253,194,224,231,151,203,250,177,173,
+  81,12,148,136,187,19,198,37,157,153,2,38,41,162,96,224,219,139,90,121,192,197,35,135,
+  252,249,197,130,201,129,156,178,166,5,185,113,200,242,100,122,126,67,175,28,13,157,40,235,
+  48,214,111,8,211,237,42,16,8,105,94,157,24,172,168,124,59,129,176,199,116,9,121,156,
+  36,92,224,91,123,202,186,248,160,2,111,48,80,110,196,135,38,98,7,96,55,148,247,111,
+  50,90,248,142,230,119,92,55,248,37,195,167,94,178,85,178,2,237,177,221,128,198,5,237,
+  6,203,213,217,43,206,65,29,37,170,233,100,148,99,151,180,10,217,77,220,84,121,222,15,
+  184,125,165,246,204,249,174,67,132,75,71,82,205,81,221,226,80,60,236,100,229,218,37,203,
+  238,208,11,84,16,49,184,185,145,86,164,35,206,113,218,157,239,0,246,65,96,56,69,85,
+  86,76,201,19,220,131,217,187,90,91,199,204,38,205,244,120,150,127,171,74,152,19,181,203,
+  161,105,119,58,192,177,218,244,57,132,201,40,169,204,18,206,49,7,100,87,0,103,209,90,
+  121,54,17,20,178,128,119,103,39,169,251,185,47,41,120,46,32,101,116,98,151,153,106,5,
+  136,146,144,192,137,145,173,107,119,85,29,174,168,34,119,162,108,47,27,133,83,83,122,59,
+  152,91,78,61,138,9,174,89,68,59,101,49,179,12,49,176,132,180,139,64,158,221,162,162,
+  191,39,195,67,207,242,152,215,32,25,135,178,241,181,193,133,192,131,149,86,77,209,75,147,
+  50,83,150,125,147,44,58,9,51,50,119,121,84,7,56,192,34,22,117,98,20,235,135,90,
+  145,43,98,114,210,14,7,111,73,255,229,7,32,0,230,252,69,123,48,103,102,50,9,33,
+  92,130,146,96,152,106,198,31,8,54,159,169,188,142,159,117,243,118,78,194,240,105,119,6,
+  203,201,108,37,232,38,138,76,141,22,195,70,151,117,192,164,18,214,158,132,204,230,227,30,
+  199,113,84,19,49,179,220,105,59,178,113,206,161,228,44,102,165,195,68,233,204,64,166,75,
+  199,141,44,29,31,111,149,142,6,183,215,236,166,209,141,89,78,22,51,50,36,158,81,224,
+  26,141,204,65,79,187,170,163,57,213,232,55,108,73,156,215,123,181,201,160,134,217,182,187,
+  215,121,238,145,58,129,29,160,48,242,78,115,11,101,89,87,86,138,164,11,15,96,44,131,
+  226,162,216,27,26,113,158,103,117,155,181,242,26,138,72,152,44,67,184,144,82,53,71,172,
+  231,248,235,221,68,160,205,42,102,182,202,190,186,36,3,253,64,162,20,215,10,24,129,194,
+  64,167,61,214,12,13,75,233,29,142,188,2,136,179,238,45,116,130,181,88,67,146,45,32,
+  128,6,154,96,170,204,137,171,125,36,17,74,32,17,74,48,33,148,173,137,78,204,102,247,
+  199,233,128,236,200,41,21,87,240,222,119,253,149,159,8,227,124,141,54,238,163,59,24,246,
+  85,53,2,176,33,155,102,228,178,209,97,153,241,81,36,207,220,0,174,46,49,36,2,88,
+  19,5,85,29,227,3,208,62,229,191,2,149,89,125,204,41,51,238,142,45,76,196,173,126,
+  42,179,96,150,232,57,235,236,217,15,108,46,112,234,242,234,216,113,102,30,64,4,137,171,
+  96,196,75,183,104,21,201,238,138,212,53,77,149,190,235,96,29,63,186,6,215,134,116,190,
+  136,233,77,242,184,218,6,194,113,75,112,138,142,121,71,133,164,61,117,42,254,33,43,234,
+  170,233,80,217,157,73,7,226,102,233,102,131,212,5,140,185,44,159,9,128,168,199,240,244,
+  244,36,177,65,192,21,222,165,147,9,110,162,83,238,29,145,109,16,23,73,193,174,191,218,
+  122,233,110,226,53,209,190,154,255,120,31,248,30,242,208,206,224,179,144,238,68,75,112,74,
+  219,48,179,63,193,29,202,242,214,201,202,84,3,95,216,21,196,224,99,54,128,212,215,106,
+  143,5,124,127,51,42,213,60,3,140,183,221,91,142,25,77,241,184,133,196,2,254,148,157,
+  215,96,62,115,249,238,207,248,121,38,9,127,51,51,207,28,17,221,101,214,193,52,49,107,
+  73,81,145,229,111,225,63,227,10,160,71,75,26,143,213,131,5,51,1,15,3,126,194,80,
+  48,20,255,104,67,235,243,196,214,145,70,254,72,178,151,203,114,126,34,163,229,19,213,148,
+  77,3,190,56,156,125,106,169,17,62,37,180,199,40,65,244,249,113,93,209,24,232,54,181,
+  180,112,218,24,200,90,200,141,52,218,36,183,176,208,214,98,9,51,48,49,212,203,30,11,
+  180,58,221,169,154,154,194,196,74,56,243,175,63,24,108,76,83,43,42,154,119,16,86,171,
+  228,168,9,113,59,226,198,137,243,198,204,1,161,123,21,1,242,36,220,236,22,134,245,72,
+  244,30,183,233,208,11,142,16,216,180,85,155,81,73,157,130,147,152,236,40,155,113,231,157,
+  26,94,91,41,236,12,160,240,97,2,22,9,0,64,38,238,111,164,145,45,119,246,219,231,
+  99,158,91,78,154,35,217,95,89,111,38,102,132,119,217,237,161,32,221,19,164,181,7,29,
+  162,172,36,33,33,119,247,135,157,129,63,252,10,162,115,226,5,127,84,47,243,21,37,59,
+  255,137,144,139,104,38,44,100,66,175,187,163,1,10,170,91,41,142,105,104,127,10,224,168,
+  156,52,21,11,152,59,212,58,123,242,13,172,95,78,146,71,69,5,159,204,96,44,122,14,
+  66,35,126,0,81,103,217,86,240,232,192,144,197,187,99,6,55,197,157,233,185,112,189,10,
+  66,159,132,96,37,234,215,67,185,67,16,246,22,211,95,93,200,85,153,100,8,236,107,17,
+  3,77,130,2,30,11,98,10,90,67,172,93,218,221,76,82,133,73,131,26,101,106,110,107,
+  212,226,84,48,108,184,92,32,253,44,17,231,148,34,90,163,113,230,143,198,153,20,26,100,
+  234,110,35,53,52,99,164,125,196,155,61,144,23,253,108,173,201,217,50,226,212,87,151,226,
+  71,83,17,197,119,32,39,244,126,127,7,96,182,194,218,35,7,52,132,158,178,23,204,63,
+  88,78,76,232,225,22,111,113,59,224,136,73,205,171,70,43,75,112,188,51,65,50,227,237,
+  153,83,171,66,133,7,170,149,197,100,43,5,47,27,15,217,31,15,153,62,10,243,195,159,
+  154,31,166,109,223,175,215,107,61,99,40,161,16,252,62,217,70,162,135,56,44,237,141,75,
+  123,210,210,70,120,147,100,97,149,21,200,128,26,163,142,159,226,55,26,47,218,50,176,10,
+  92,30,199,243,68,17,108,239,216,97,93,168,209,8,16,89,64,72,220,199,15,57,210,211,
+  3,210,188,85,177,35,161,139,126,147,146,252,171,148,52,10,27,93,114,125,128,70,138,28,
+  39,90,120,235,55,37,237,196,155,55,113,30,89,150,234,43,85,121,8,69,235,42,121,107,
+  89,123,240,116,255,172,154,224,115,59,109,76,167,31,48,9,254,95,193,66,49,5,139,29,
+  115,32,146,229,166,93,88,4,20,68,108,149,52,43,225,176,206,119,127,125,198,111,105,131,
+  10,220,90,188,127,159,54,85,209,119,13,42,91,34,171,67,250,68,150,252,175,7,54,211,
+  105,73,182,189,88,156,187,202,220,205,166,223,207,176,67,112,74,47,218,60,140,132,21,243,
+  135,5,84,219,60,43,52,148,205,233,235,57,42,32,49,57,99,224,110,164,53,158,175,231,
+  10,179,197,82,149,130,172,227,233,41,241,19,91,43,100,107,200,53,201,91,216,42,132,72,
+  37,249,255,181,179,238,180,7,148,224,107,54,217,86,38,253,102,31,161,7,119,73,254,115,
+  54,52,170,120,192,184,187,205,146,146,204,188,43,249,184,217,48,166,142,196,13,207,209,193,
+  233,140,114,193,227,113,39,112,47,146,155,5,207,187,227,155,98,5,203,201,71,101,178,230,
+  114,107,240,46,68,23,3,91,255,70,78,232,118,251,110,220,0,77,185,106,91,184,148,206,
+  24,105,151,30,135,47,205,166,68,232,172,33,56,199,191,138,156,62,95,153,216,17,3,15,
+  204,229,220,68,221,3,19,3,237,176,205,125,147,37,59,242,7,120,182,168,9,74,108,86,
+  152,4,103,159,142,135,167,120,46,116,6,234,18,206,14,180,224,127,214,239,178,223,183,71,
+  199,61,126,151,68,98,104,162,227,44,103,31,163,250,70,175,75,144,26,113,32,228,225,51,
+  249,99,209,163,253,159,91,80,197,140,134,7,207,95,2,220,139,33,41,34,79,3,22,145,
+  89,233,76,163,48,171,143,5,223,181,229,156,212,20,30,84,210,233,188,241,172,141,3,175,
+  84,25,26,173,252,141,135,181,161,172,145,248,3,208,189,104,247,50,185,110,244,116,148,123,
+  45,112,172,134,204,72,69,97,128,34,221,227,215,244,137,136,124,147,56,58,207,0,24,226,
+  46,90,31,37,176,34,68,119,84,189,238,164,103,187,106,50,226,232,138,8,211,240,141,122,
+  229,113,142,10,224,214,169,61,22,242,226,203,36,9,143,77,254,240,41,65,29,10,169,224,
+  249,214,190,236,191,190,22,249,242,243,234,111,240,104,193,99,217,126,255,114,232,186,58,252,
+  246,237,116,130,253,173,156,170,217,127,243,65,2,145,206,95,44,146,212,254,199,234,245,251,
+  23,102,198,90,219,47,159,87,255,4,195,107,212,129,107,253,253,203,191,121,150,119,240,220,
+  127,221,88,143,127,124,177,210,44,207,191,127,249,236,175,88,29,231,151,111,172,51,153,10,
+  158,62,1,105,240,184,142,128,4,213,64,176,96,35,196,60,58,168,191,75,46,14,133,96,
+  180,145,229,79,140,236,195,193,106,190,224,25,49,199,155,105,4,169,215,32,9,173,237,196,
+  215,226,217,220,228,150,172,218,251,43,18,214,27,131,233,112,41,187,71,246,1,36,38,209,
+  228,35,17,37,180,153,99,119,84,76,222,164,198,44,24,128,177,76,149,102,162,174,108,43,
+  57,72,204,239,72,244,208,210,250,66,104,201,229,49,14,50,142,84,220,181,183,229,35,93,
+  181,110,146,226,106,26,95,99,51,10,96,13,126,180,1,94,26,96,184,79,158,193,154,25,
+  158,189,171,201,212,129,18,104,15,6,143,136,238,77,233,97,140,207,197,116,9,214,229,22,
+  11,67,12,160,238,136,18,66,26,213,29,145,102,134,144,17,241,191,198,193,82,16,76,182,
+  79,69,74,237,102,45,197,195,84,68,182,129,160,156,134,92,125,17,90,129,175,90,56,249,
+  154,253,37,103,182,13,217,208,97,86,169,96,225,138,247,62,162,64,119,249,87,99,210,109,
+  197,8,225,40,29,201,213,99,231,21,190,59,157,215,136,224,248,74,167,90,146,178,134,31,
+  244,81,142,44,45,121,240,241,235,100,61,151,239,65,53,173,72,35,73,148,136,6,42,165,
+  104,90,85,13,4,81,200,213,152,236,35,25,91,84,13,190,88,178,178,30,109,188,97,162,
+  193,197,1,4,225,121,147,85,102,166,237,21,55,103,38,150,168,231,112,232,238,46,251,105,
+  90,222,236,145,121,235,236,148,9,69,206,73,16,105,135,155,161,230,66,26,200,50,26,87,
+  67,248,108,128,196,232,242,17,234,40,33,229,41,109,87,79,185,100,125,169,70,135,165,181,
+  105,201,10,12,254,59,211,222,63,39,117,47,240,205,114,202,145,164,169,157,118,217,235,29,
+  15,95,49,82,232,84,138,208,52,214,1,141,176,173,228,184,35,175,40,26,222,185,60,83,
+  34,127,42,90,207,242,138,142,196,202,30,15,190,48,216,162,172,212,24,86,94,126,102,59,
+  114,168,249,247,195,90,84,239,252,169,37,35,21,108,211,224,106,48,161,39,96,88,107,240,
+  109,111,178,183,19,144,43,248,10,39,25,192,211,2,233,6,242,128,93,153,169,16,62,237,
+  73,245,214,132,198,166,100,168,49,150,70,233,52,104,95,117,205,251,141,129,51,31,121,155,
+  210,191,145,112,207,78,205,228,2,113,33,85,239,204,21,223,152,110,147,142,143,26,137,243,
+  202,139,141,98,55,32,248,139,100,148,137,253,5,183,237,239,206,169,193,240,127,54,65,203,
+  144,6,83,167,6,212,203,176,209,25,84,48,2,158,247,59,144,51,184,229,110,144,26,179,
+  245,121,184,95,190,172,33,14,138,96,158,202,20,26,67,227,165,209,191,216,74,75,234,135,
+  243,23,57,232,202,246,75,155,57,178,150,252,237,162,207,174,116,81,138,185,117,167,206,195,
+  201,227,102,40,51,33,87,194,52,85,115,86,38,115,210,72,241,59,31,209,42,77,125,185,
+  74,69,237,254,158,154,127,98,47,88,108,184,9,19,60,248,2,103,91,29,187,9,142,192,
+  24,171,193,9,122,207,145,113,138,163,118,35,32,240,229,0,150,163,191,5,201,179,208,63,
+  37,242,55,137,88,125,223,29,151,30,115,116,83,13,194,251,187,178,241,208,96,74,145,76,
+  140,176,25,234,37,127,112,106,217,228,33,39,202,26,184,50,16,51,3,157,13,129,164,207,
+  163,183,59,205,146,249,238,164,246,157,68,153,34,130,73,89,46,57,107,189,104,135,210,31,
+  237,104,29,243,94,153,148,214,232,242,111,117,175,39,206,59,92,183,253,212,66,83,163,84,
+  180,23,41,85,86,154,227,42,193,188,78,154,236,225,90,137,180,73,59,205,86,240,177,0,
+  187,69,13,187,175,44,130,173,149,240,210,198,219,239,155,56,39,201,30,26,138,137,213,20,
+  197,153,119,50,84,110,148,232,229,189,129,227,141,32,207,71,130,208,91,110,9,138,82,93,
+  73,187,178,146,246,217,123,138,23,188,108,216,177,133,70,74,244,215,159,103,138,165,125,170,
+  166,62,126,191,114,165,105,130,205,180,6,54,48,185,105,243,197,199,140,202,61,221,81,240,
+  167,74,127,170,191,57,224,86,251,34,188,72,127,37,249,90,43,126,111,133,157,55,237,74,
+  170,255,76,180,105,182,99,6,169,173,232,163,27,74,106,216,168,137,207,52,45,245,155,113,
+  122,8,106,109,102,170,55,244,250,165,94,68,174,213,63,209,78,22,189,182,164,235,85,246,
+  73,196,190,121,71,57,135,62,245,160,20,151,122,146,238,148,182,114,45,117,52,245,138,76,
+  103,40,54,197,196,147,86,125,168,216,0,74,79,73,68,121,212,190,81,29,205,149,136,115,
+  238,27,252,54,150,243,110,36,121,67,6,68,75,246,79,255,49,219,249,35,201,181,91,11,
+  127,175,22,236,155,156,78,66,115,63,56,72,19,155,133,3,62,237,51,38,21,156,99,221,
+  139,216,15,11,70,137,91,127,89,25,137,123,9,239,42,2,30,202,205,195,3,106,31,232,
+  60,139,158,235,123,98,98,103,101,98,190,46,162,70,198,207,180,167,28,4,108,49,106,226,
+  195,79,147,185,249,255,113,251,53,24,246,52,45,107,19,65,183,238,249,221,190,195,86,15,
+  225,172,69,4,180,254,224,189,120,1,197,106,168,248,229,144,178,2,82,230,160,77,138,156,
+  68,89,231,177,148,111,228,43,197,151,67,238,25,136,166,104,247,180,116,77,169,231,156,213,
+  248,71,26,192,237,39,181,106,147,138,214,75,146,145,35,121,38,20,97,186,124,29,134,208,
+  33,198,135,42,79,180,59,83,252,70,40,151,18,158,116,9,136,214,123,50,210,101,236,179,
+  20,229,140,75,198,49,139,69,175,249,66,143,108,127,244,226,206,180,156,130,182,135,33,74,
+  217,189,45,38,77,62,125,218,205,148,200,216,82,70,207,94,177,236,59,160,128,106,76,190,
+  30,125,33,55,117,78,149,111,100,165,51,253,100,49,211,138,179,203,88,64,48,26,88,45,
+  142,111,191,13,236,28,192,248,253,19,18,12,238,5,97,194,8,108,164,96,126,3,122,37,
+  180,224,181,203,181,55,8,95,22,176,208,29,44,10,221,76,120,1,190,104,170,157,54,105,
+  82,96,42,43,160,19,187,81,48,115,53,87,116,96,201,182,139,17,178,96,252,25,4,158,
+  245,225,209,126,152,130,21,40,243,173,47,126,177,123,88,22,187,101,37,39,114,124,205,173,
+  0,160,255,90,224,36,67,15,146,15,3,102,23,248,87,189,105,222,137,55,8,60,47,93,
+  75,32,92,94,38,213,123,203,102,164,250,175,63,137,182,76,240,186,236,34,189,101,200,34,
+  155,169,132,201,135,209,35,231,208,145,42,58,73,237,220,118,51,202,24,136,161,179,25,110,
+  24,49,146,99,107,105,4,102,174,39,187,119,163,245,234,41,184,80,194,195,163,211,180,64,
+  198,65,237,51,115,188,20,107,193,29,3,158,34,130,165,198,227,20,39,114,154,131,244,253,
+  139,245,158,27,169,226,116,46,232,202,51,37,21,193,137,211,84,85,241,102,177,176,53,175,
+  148,213,234,19,216,189,76,189,179,33,152,21,204,244,28,2,187,192,140,112,72,161,114,131,
+  75,255,101,6,195,28,36,130,170,117,217,105,1,44,162,55,146,94,150,115,51,70,229,104,
+  66,113,117,108,227,23,248,210,138,40,187,144,230,113,207,228,159,237,137,178,70,98,190,145,
+  19,164,225,6,17,154,99,234,136,22,90,169,162,140,243,59,95,4,76,8,212,180,24,184,
+  93,237,202,46,20,156,157,162,58,182,88,157,64,77,114,80,150,155,102,218,70,58,22,182,
+  100,70,252,143,161,121,247,91,166,119,112,227,237,52,251,9,78,193,166,241,54,254,168,220,
+  9,188,88,157,57,252,248,8,221,185,236,110,74,87,36,252,205,200,86,99,236,133,165,198,
+  38,41,57,222,235,235,148,245,168,205,45,9,98,158,14,92,51,57,172,99,155,48,42,145,
+  69,199,186,87,131,215,211,95,65,186,230,172,145,176,58,153,104,41,126,71,130,76,42,71,
+  35,248,239,85,169,245,44,188,81,146,140,210,240,161,72,136,139,204,68,100,18,151,148,117,
+  18,233,74,23,240,7,77,113,171,170,54,17,110,131,184,102,87,46,126,41,221,88,97,243,
+  92,63,87,79,79,81,72,13,186,144,113,8,9,243,53,127,130,73,179,157,94,83,62,179,
+  201,13,85,103,194,129,52,230,201,196,48,86,35,103,208,27,119,244,135,88,8,116,61,253,
+  209,147,44,39,246,43,47,173,97,254,47,16,130,225,27,191,215,237,180,114,50,245,67,32,
+  143,119,53,112,28,245,115,220,231,177,162,0,91,189,136,187,98,23,198,37,167,228,55,11,
+  239,45,83,81,250,164,148,102,168,79,159,203,234,202,53,215,140,85,167,52,19,140,124,204,
+  239,186,171,26,137,7,199,83,75,255,53,167,155,171,137,230,106,68,124,38,98,217,173,181,
+  241,146,30,169,172,67,160,108,201,34,246,11,202,143,184,215,127,251,98,58,42,70,57,88,
+  254,168,177,235,44,126,6,12,131,241,149,197,168,171,154,62,205,114,162,20,178,146,212,115,
+  61,120,139,179,1,148,91,230,209,88,80,184,198,7,153,240,132,94,51,179,103,160,101,30,
+  105,41,217,3,105,93,210,108,192,152,14,88,145,198,197,183,199,197,146,48,221,88,24,1,
+  146,77,154,123,184,211,207,85,253,106,163,102,113,135,206,85,181,20,143,244,122,183,92,33,
+  170,255,16,22,235,248,75,212,4,242,242,190,95,127,209,36,26,159,142,137,26,13,70,245,
+  43,151,21,215,11,83,235,166,29,227,91,235,245,249,238,127,1,62,97,143,121,207,80,0,
+  0,
+};
