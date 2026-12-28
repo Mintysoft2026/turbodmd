@@ -140,7 +140,7 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.11.0 = a feed that is switched on joins the Display order; a Schedule button; Home says when the panel is paused, dark or not answering; Undo after a bin;
 //          leaving a page with changes on it asks first; the way back is easier to hit
 // 2.12.0 = larger controls in the Display order; "Saved" after Save; plain errors; the same Save button everywhere; icons of their own
-#define FW_VERSION "2.13.0"
+#define FW_VERSION "2.14.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
