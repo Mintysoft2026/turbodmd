@@ -3,6 +3,8 @@
    loaded or drawn again. The new page starts loading when the finger touches the link.
    An ON/OFF button changes the moment it is touched, and the board is told behind the scenes when the
    finger lifts. So is a drop-down in a form.now: a page of these has no Save button.
+   Save, Send and the other buttons dim when touched and stay dim until the board has answered; the page
+   stays where it is meanwhile, and changes only to what the board says.
    Leaving a page whose changes are not saved asks first, and Save is answered with "Saved".
    Whenever anything is out of the ordinary, the link opens the usual way. */
 (function () {
@@ -10,7 +12,9 @@
   var LINKS = 'nav a,a.srow,a.back,a.slim,a.cogb,a.btn,.banner a', KEEP = 3000, WAIT = 6000;
   var timeout = window.setTimeout, timers = [], early = null, turn = 0;
   var asked = {}, sending = null, held = null, swap = null, lifted = 0, from = 0, said = false;
-  var here = location.href, before = null, leaving = null;
+  var here = location.href, before = null, leaving = null, pressed = null;
+  /* Forms that sign in or out, move the board to another network or start it again open their answer the usual way (so does a form with data-whole). */
+  var WHOLE = /^\/(login|logout|setup|wifi|updates|revert|settings\/(password|panel))(\/|$)/, LONG = 20000;
 
   /* What a page's own scripts start must stop when that page goes. */
   ['setInterval', 'setTimeout'].forEach(function (n) {
@@ -115,13 +119,13 @@
     queue(f.getAttribute('action'), s.name, new URLSearchParams([[s.name, s.value]]), true);
   });
   function send() {
-    var late;
+    var late, own;
     function all(got) {
       var m = next();
       return m ? post(m).then(read).then(all) : got;
     }
-    function done() { clearTimeout(late); sending = null; }
-    sending = new Promise(function (ok, no) {
+    function done() { clearTimeout(late); if (sending === own) sending = null; }
+    own = sending = new Promise(function (ok, no) {
       late = timeout(no, 2 * WAIT);      /* no answer at all */
       all().then(ok, no);
     }).then(function (got) {
@@ -163,6 +167,63 @@
     if (!b || b.type === 'button' || e.defaultPrevented) return;
     e.preventDefault();
     if (!held && Date.now() - lifted > 700) { flip(b); tell(b); }      /* the keyboard; a finger was dealt with when it touched */
+  });
+
+  /* ---- Save, Send and the other forms ----
+     Sent behind the scenes, after any ON/OFF pressed before. Nothing on the page claims that it worked until
+     the board has said so; without an answer everything stays as it was typed, to be tried again. */
+  function rest(b) { if (b) b.classList.remove('prs'); }
+  document.addEventListener('submit', function (e) {
+    var f = e.target, main = document.querySelector('main'), url = f.getAttribute('action') || location.href;
+    if (e.defaultPrevented || !('submitter' in e) || !window.URLSearchParams || f.getAttribute('method') !== 'post' ||
+        f.enctype === 'multipart/form-data' || f.hasAttribute('data-whole') || !main || !main.contains(f) ||
+        !document.querySelector('nav') || WHOLE.test(new URL(url, location.href).pathname)) return;
+    e.preventDefault();
+    if (f.dataset.busy) return;                          /* pressed twice */
+    var b = e.submitter || pressed, q = new URLSearchParams(), mine = ++turn, was = before, own, late;
+    var save = b && b === saver(f) && b.textContent === 'Save';
+    new FormData(f).forEach(function (v, k) { q.append(k, String(v).replace(/\r?\n/g, '\r\n')); });
+    if (e.submitter && e.submitter.name) q.append(e.submitter.name, e.submitter.value);
+    f.dataset.busy = 1;
+    if (b) b.classList.add('prs');
+    before = swap = early = null;
+    function waiting() { for (var k in asked) return true; }
+    function free() {
+      clearTimeout(late);
+      delete f.dataset.busy;
+      rest(b);
+      if (sending !== own) return;
+      sending = null;
+      if (waiting()) { from = turn; send(); }            /* an ON/OFF pressed meanwhile: its answer is the newer page */
+    }
+    own = sending = Promise.resolve(sending).then(function () {
+      return new Promise(function (ok, no) {
+        late = timeout(no, LONG);
+        post({ url: url, body: q.toString() }).then(function (r) {
+          return r.text().then(function (t) { ok({ r: r, url: r.url, text: t, html: /text\/html/.test(r.headers.get('Content-Type') || '') }); });
+        }).catch(no);
+      });
+    }).then(function (got) {
+      var newer = waiting(), r = got.r;
+      free();
+      if (r.status === 401) { location.assign('/login'); return; }
+      if (mine !== turn || newer) { if (save && r.redirected && r.ok) say('Saved'); return; }
+      try {
+        if (!r.ok || !got.html) throw 0;
+        got.doc = new DOMParser().parseFromString(got.text, 'text/html');
+        var same = got.url.split('?')[0] === location.href.split('?')[0];
+        show(got, !same, same);
+        if (same) { history.replaceState(null, '', got.url); here = location.href; }
+        if (save && r.redirected && !document.querySelector('.undo:not(.saved)')) say('Saved');
+      } catch (x) {                                      /* a page that stands by itself */
+        if (r.ok && r.redirected) location.assign(got.url);
+        else { document.open(); document.write(got.text); document.close(); }
+      }
+    }, function () {
+      free();
+      if (mine === turn) before = was;
+      say('No answer from the board. Try again.', 5000);
+    });
   });
   addEventListener('pagehide', function () { for (var m; (m = next());) post(m).catch(function () {}); });
 
@@ -223,22 +284,30 @@
         !document.querySelector('nav') || document.querySelector('meta[http-equiv],.undo')) return;
     saved();
   });
-  function saved() {
+  function saved() { say('Saved'); }
+  function say(what, ms) {
     var s = document.querySelector('.saved');
     if (s) s.remove();
     s = document.createElement('div');
     s.className = 'undo saved';
     s.setAttribute('role', 'status');
-    s.innerHTML = '<b>Saved</b>';
+    s.appendChild(document.createElement('b')).textContent = what;
     document.body.append(s);
-    timeout(function () { s.remove(); }, 2000);
+    timeout(function () { s.remove(); }, ms || 2000);
   }
 
   ['pointerdown', 'keydown', 'focusin'].forEach(function (n) { document.addEventListener(n, note, true); });
 
+  /* every other button dims while it is touched */
+  function up() { if (pressed && !(pressed.form && pressed.form.dataset.busy)) rest(pressed); pressed = null; }
+  document.addEventListener('pointerup', up);
+  document.addEventListener('pointercancel', up);
   document.addEventListener('pointerdown', function (e) {
     var b = e.isPrimary && !e.button && button(e);
     if (b) { held = b; flip(b); return; }
+    up();
+    pressed = e.isPrimary && !e.button && e.target.closest && e.target.closest('button:not(.oo):not(:disabled),a.btn') || null;
+    if (pressed) pressed.classList.add('prs');
     var a = e.isPrimary && !e.button && link(e);
     if (a) early = { url: a.href, at: Date.now(), p: load(a.href) };
   });
