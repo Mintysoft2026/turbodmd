@@ -140,7 +140,7 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.11.0 = a feed that is switched on joins the Display order; a Schedule button; Home says when the panel is paused, dark or not answering; Undo after a bin;
 //          leaving a page with changes on it asks first; the way back is easier to hit
 // 2.12.0 = larger controls in the Display order; "Saved" after Save; plain errors; the same Save button everywhere; icons of their own
-#define FW_VERSION "2.12.0"
+#define FW_VERSION "2.13.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -154,8 +154,9 @@ String hostName = DEFAULT_HOSTNAME;      // name on the network, changed on the 
 struct WFace { const MFont* f; uint8_t scale, gap; };
 struct WSched { uint32_t id, at, holdS; String text; uint8_t font, size, col;
                 uint8_t as = 0, flap = 0, strat = 0, vcol = 0; };   // 2.6.0: as 1 = sent as a Vestaboard, with its flap flips, transition and colour
+struct Place { String name, about, lat, lon; };                      // one answer to "Find" on the weather's page (2.13.0)
 struct WLayout { bool scroll = false; std::vector<String> lines; String line; int stripW = 0; };
-// Time zones offered on the Wi-Fi page (same names as TurboDMD Colour) and their clock-change rules
+// Time zones offered on the Clock setup page (same names as TurboDMD Colour) and their clock-change rules
 // One piece of the data feed (see "data feed" further down). It is defined here, before the first
 // function, because the Arduino builder lists every function at that point and they must know the type.
 struct FeedPiece {
@@ -1118,7 +1119,7 @@ bool haReady() { return useHa && haLinked && haUrl.length() && haToken.length();
 // Updates
 String updateUrl; bool updateVerify;
 extern bool autoUpdate;
-// Admin password + Wi-Fi (set in the setup hotspot)
+// Board password + Wi-Fi (set in the setup hotspot)
 String adminPass, wifiSsid, wifiPass;
 
 void saveFeatures();
@@ -1714,25 +1715,34 @@ void showVestaMessage(const String& text, bool flap, int strat, int col, uint32_
 }
 // --- messages waiting to be shown (kept through a restart) ---
 std::vector<WSched> wmWaiting; unsigned long wmSchedCheck = 0; uint32_t wmSeq = 0;
-void saveWaiting() {
+std::vector<WSched> wmRecent;         // the last five messages sent from the web page, newest first (2.13.0)
+void saveMessages(const char* key, const std::vector<WSched>& list) {
   JsonDocument d; JsonArray a = d.to<JsonArray>();
-  for (auto& m : wmWaiting) { JsonObject o = a.add<JsonObject>(); o["id"] = m.id; o["at"] = m.at; o["hold"] = m.holdS; o["t"] = m.text; o["f"] = m.font; o["z"] = m.size; o["c"] = m.col;
+  for (auto& m : list) { JsonObject o = a.add<JsonObject>(); o["id"] = m.id; o["at"] = m.at; o["hold"] = m.holdS; o["t"] = m.text; o["f"] = m.font; o["z"] = m.size; o["c"] = m.col;
     if (m.as) { o["as"] = 1; o["fl"] = m.flap; o["st"] = m.strat; o["vc"] = m.vcol; } }
   String out; serializeJson(d, out);
-  prefs.begin("runboard", false); prefs.putString("wmSched", out); prefs.end();
+  prefs.begin("runboard", false); prefs.putString(key, out); prefs.end();
 }
-void loadWaiting() {
-  prefs.begin("runboard", true); String in = prefs.getString("wmSched", "[]"); prefs.end();
-  wmWaiting.clear();
+void saveWaiting() { saveMessages("wmSched", wmWaiting); }
+void loadMessages(const char* key, std::vector<WSched>& list) {
+  prefs.begin("runboard", true); String in = prefs.getString(key, "[]"); prefs.end();
+  list.clear();
   JsonDocument d;
   if (deserializeJson(d, in) || !d.is<JsonArray>()) return;
   for (JsonObjectConst o : d.as<JsonArrayConst>()) {
-    if ((int)wmWaiting.size() >= WM_MAX_WAITING || !o["t"].is<const char*>()) continue;
+    if ((int)list.size() >= WM_MAX_WAITING || !o["t"].is<const char*>()) continue;
     WSched m; m.id = o["id"] | 0u; m.at = o["at"] | 0u; m.holdS = o["hold"] | 0u; m.text = o["t"].as<const char*>();
     m.font = constrain((int)(o["f"] | 1), 0, WM_FONTS - 1); m.size = constrain((int)(o["z"] | 1), 0, WM_SIZES - 1); m.col = constrain((int)(o["c"] | 2), 0, WM_COLS - 1);
     m.as = (o["as"] | 0) ? 1 : 0; m.flap = (o["fl"] | 0) ? 1 : 0; m.strat = constrain((int)(o["st"] | 0), 0, VB_STRATS - 1); m.vcol = constrain((int)(o["vc"] | 0), 0, VB_COLS - 1);
-    wmWaiting.push_back(m);
+    list.push_back(m);
   }
+}
+void loadWaiting() { loadMessages("wmSched", wmWaiting); loadMessages("wmRecent", wmRecent); }
+void addRecent(const WSched& m) {       // the same words again move to the top, with the look they have now
+  for (size_t i = wmRecent.size(); i-- > 0;) if (wmRecent[i].text == m.text) wmRecent.erase(wmRecent.begin() + i);
+  wmRecent.insert(wmRecent.begin(), m);
+  if ((int)wmRecent.size() > WM_MAX_WAITING) wmRecent.pop_back();
+  saveMessages("wmRecent", wmRecent);
 }
 Undo undo;
 void undoForget() { if (undo.kind && millis() - undo.at > 60000UL) undo = Undo(); }        // its memory is needed for other things
@@ -1873,6 +1883,66 @@ void fetchWeather() {
   int code = httpGet(url, [&](HTTPClient& h) { JsonDocument d; if (!deserializeJson(d, h.getStream())) parsed = parseWeather(d); });
   errWx = code == 200 ? (parsed ? "" : "unexpected reply") : httpErr(code);
   if (errWx.length() == 0) errWx = "ok at " + nowText();
+}
+// ---- a place by its name (2.13.0) ----
+String urlEncode(const String& v);
+String degrees4(JsonVariantConst v) { char b[16]; snprintf(b, sizeof(b), "%.4f", v.as<double>()); return b; }
+// Up to five places for what was typed: a town anywhere in the world (a country may follow after a comma)
+// or a postcode. Returns the answer's code.
+int findPlaces(String q, std::vector<Place>& out) {
+  q.trim(); out.clear();
+  String pc; bool odd = false; int digits = 0;
+  for (size_t i = 0; i < q.length(); i++) { char c = toupper(q[i]); if (c == ' ') continue; if (!isalnum((unsigned char)c)) odd = true; if (isDigit(c)) digits++; pc += c; }
+  size_t n = pc.length();
+  if (!odd && digits && n >= 2 && n <= 7 && isalpha((unsigned char)pc[0])) {              // a UK postcode, or the first half of one
+    bool whole = n >= 5 && isDigit(pc[n - 3]) && isalpha((unsigned char)pc[n - 2]) && isalpha((unsigned char)pc[n - 1]); JsonDocument d, f;
+    for (const char* k : {"latitude", "longitude", "admin_district"}) f["result"][k] = true;
+    int code = httpGet(String("https://api.postcodes.io/") + (whole ? "postcodes/" : "outcodes/") + pc, [&](HTTPClient& h) { deserializeJson(d, h.getStream(), DeserializationOption::Filter(f)); });
+    if (code < 0) return code;
+    JsonVariantConst r = d["result"];
+    if (r["latitude"].is<double>()) {
+      const char* name = whole ? r["admin_district"] | (const char*)nullptr : r["admin_district"][0] | (const char*)nullptr;
+      out.push_back({name ? String(name) : pc, pc, degrees4(r["latitude"]), degrees4(r["longitude"])});
+      return 200;
+    }
+  }
+  String low = q; low.toLowerCase(); low.replace(" ", "");                                 // the look-up knows the two-letter codes
+  if (low.endsWith(",uk")) q = q.substring(0, q.lastIndexOf(',')) + ", GB"; else if (low.endsWith(",usa")) q = q.substring(0, q.lastIndexOf(',')) + ", US";
+  JsonDocument d, f; bool ok = false;
+  for (const char* k : {"name", "admin1", "admin2", "country", "latitude", "longitude"}) f["results"][0][k] = true;
+  int code = httpGet("https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&format=json&name=" + urlEncode(q), [&](HTTPClient& h) {
+    ok = !deserializeJson(d, h.getStream(), DeserializationOption::Filter(f)); });
+  if (code != 200) return code;
+  if (!ok) return 500;
+  for (JsonObjectConst r : d["results"].as<JsonArrayConst>()) {
+    Place p; p.name = r["name"] | ""; String last = p.name;
+    if (!p.name.length() || !r["latitude"].is<double>()) continue;
+    for (const char* k : {"admin2", "admin1", "country"}) { String v = r[k] | ""; if (v.length() && v != last && v != p.name) { p.about += (p.about.length() ? ", " : "") + v; last = v; } }
+    p.lat = degrees4(r["latitude"]); p.lon = degrees4(r["longitude"]);
+    out.push_back(p);
+  }
+  return 200;
+}
+// A place's name as the panel shows it: capitals without accents, at most 12 characters, whole words where it can
+String panelPlace(const String& name) {
+  static const char FOLD[] = "AAAAAAACEEEEIIIIDNOOOOO OUUUUYTSAAAAAAACEEEEIIIIDNOOOOO OUUUUYTYAAAAAACCCCCCCCDDDDEEEEEEEEEEGGGGGGGGHHHHIIIIIIIIIIIIJJKKKLLLLLLLLLLNNNNNNNNNOOOOOOOORRRRRRSSSSSSSSTTTTTTUUUUUUUUUUUUWWYYYZZZZZZS";      // U+00C0 to U+017F
+  String s;
+  for (size_t i = 0; i < name.length(); i++) {
+    unsigned char c = name[i], next = i + 1 < name.length() ? name[i + 1] : 0;
+    if (c < 128) s += (char)toupper(c);
+    else if (c >= 0xC3 && c <= 0xC5) { int u = (c & 31) << 6 | (next & 63); s += u >= 0xC0 && u < 0x180 ? FOLD[u - 0xC0] : ' '; i++; }
+  }
+  if (s.length() <= 12) return s;
+  String w = s;
+  while (true) {
+    int cut = max(w.lastIndexOf(' '), w.lastIndexOf('-'));
+    if (cut < 0) break;
+    String end = w.substring(cut + 1);
+    if (w.length() <= 12 && end != "ON" && end != "UPON" && end != "IN" && end != "LE" && end != "THE" && end != "OF" && end != "UNDER" && end != "NEXT" && end != "BY") break;
+    w = w.substring(0, cut);
+  }
+  if (w.length() >= 5 && w.length() <= 12) return w;
+  s = s.substring(0, 12); s.trim(); return s;
 }
 void fetchNews() {
   int code = httpGet(newsUrl, [&](HTTPClient& h) {
@@ -2738,7 +2808,9 @@ bool haList(int kind = -1, const String& find = "") {
     if (it.kind != kind) return;
     if (low.length()) { String n = it.full; n.toLowerCase(); if (n.indexOf(low.c_str()) < 0) return; }
     all++;
-    size_t at = 0; while (at < rows.size() && strcasecmp(rows[at].name.c_str(), it.full.c_str()) <= 0) at++;
+    // in order of name, with those that are on in front while they are gathered, so that the limit never leaves one out
+    auto before = [&](const String& id, const String& name) { bool a = feedListHas(haOn, id), b = feedListHas(haOn, it.id); return a != b ? a : strcasecmp(name.c_str(), it.full.c_str()) <= 0; };
+    size_t at = 0; while (at < rows.size() && before(rows[at].id, rows[at].name)) at++;
     if (at >= (size_t)HA_ROWS_MAX) return;
     rows.insert(rows.begin() + at, HaRow{it.id, it.full, it.text});
     if (rows.size() > (size_t)HA_ROWS_MAX) rows.pop_back();
@@ -2746,6 +2818,7 @@ bool haList(int kind = -1, const String& find = "") {
   if (!ok) { haFailed(haProblem(code, haUrl)); return false; }
   for (size_t i = feedPieces.size(); i-- > 0;) if (feedPieces[i].src == 'h' && std::find(seen.begin(), seen.end(), feedPieces[i].id) == seen.end()) feedPieces.erase(feedPieces.begin() + i);
   memcpy(haCount, count, sizeof(haCount)); haMusic = player; if (!player.length()) spotForget('h');
+  std::stable_sort(rows.begin(), rows.end(), [](const HaRow& a, const HaRow& b) { return strcasecmp(a.name.c_str(), b.name.c_str()) < 0; });
   if (kind >= 0) { haRows.swap(rows); haRowsKind = kind; haRowsFind = find; haRowsAll = all; haRowsAt = millis(); }
   haListed = true; haWant = false; haListAt = haValueAt = millis(); haOk();
   return true;
@@ -3472,7 +3545,7 @@ std::vector<String> diagProblems() {
   auto bad = [&](bool on, const String& e, const char* n) { if (builtinOn && on && e.length() && !e.startsWith("ok")) p.push_back(String(n) + ": " + e); };
   bad(featWeather, errWx, "Weather"); bad(featNews, errNews, "News"); bad(featFootball, errFoot, "Football");
   if (updErr.length()) p.push_back("Updates: " + updErr);
-  if (adminPass == ADMIN_PASS) p.push_back("The web pages still use the starting password. Change it under Settings, Wi-Fi settings.");
+  if (adminPass == ADMIN_PASS) p.push_back("The board password is still the starting one. Change it under Settings, Board password.");
   return p;
 }
 // ---------------- brightness and the dark period (2.5.0) ----------------
@@ -3690,9 +3763,9 @@ String kv(const char* k, const String& v) { return String("<div class=kv><span>"
 // What is wrong with a new password ("" = nothing). The same rules and words as TurboDMD Colour.
 String passwordProblem(const String& p1, const String& p2) {
   String t = p1; t.trim();
-  if (t != p1) return "NOT changed: the password has a space at the start or the end. Type it again without the space.";
-  if (p1.length() < 6) return "NOT changed: the password needs at least 6 characters.";
-  if (p1 != p2) return "NOT changed: the two passwords don't match.";
+  if (t != p1) return "NOT changed: the board password has a space at the start or the end. Type it again without the space.";
+  if (p1.length() < 6) return "NOT changed: the board password needs at least 6 characters.";
+  if (p1 != p2) return "NOT changed: the two board passwords don't match.";
   return "";
 }
 
@@ -3756,10 +3829,10 @@ void sendLogin(const String& msg) {
   if (msg.length()) h += "<div class='banner warn'><b>" + msg + "</b></div>";
   h += F("<form method=post action=/login class=card>"
          "<label>User name <input name=username value=admin autocomplete=username readonly size=12></label><br>");
-  h += pwField("password", "Password", "current-password") + "<br>" + chk("keep", true, "Keep me signed in on this device") +
+  h += pwField("password", "Board password", "current-password") + "<br>" + chk("keep", true, "Keep me signed in on this device") +
        "<br><button class=big>Sign in</button></form>"
-       "<p><small>Forgotten the password? Hold the BOOT button on the ESP32 for 5 seconds. The board forgets its Wi-Fi and opens the "
-       "<b>TurboDMD-Setup</b> hotspot, where you set the Wi-Fi and a new password. Nothing else is lost.</small></p>";
+       "<p><small>Forgotten the board password? Hold the BOOT button on the ESP32 for 5 seconds. The board forgets its Wi-Fi and opens the "
+       "<b>TurboDMD-Setup</b> hotspot, where you set the Wi-Fi and a new board password. Nothing else is lost.</small></p>";
   server.send(200, "text/html", h + pageFoot(false));
 }
 void handleLoginPage() { if (sessionOk()) { redirectHome(); return; } sendLogin(""); }
@@ -3767,8 +3840,8 @@ void handleLoginDo() {
   if ((long)(millis() - loginLockUntil) < 0) { sendLogin("Too many wrong tries. Wait a minute, then try again."); return; }
   if (server.arg("password") != adminPass) {
     if (++loginFails >= 5) { loginFails = 0; loginLockUntil = millis() + 60000UL; }
-    logEvent("Wrong password on the sign-in page");
-    sendLogin("Wrong password. Capital letters matter.");
+    logEvent("Wrong board password on the sign-in page");
+    sendLogin("Wrong board password. Capital letters matter.");
     return;
   }
   loginFails = 0;
@@ -3846,7 +3919,7 @@ void sendInstalling(const String& version) {
 String homeMsg; bool homeMsgBad = false;
 String banners() {
   String h;
-  if (adminPass == ADMIN_PASS) h += F("<div class='banner warn'><a href=/wifi/password><b>Change the password</b></a></div>");
+  if (adminPass == ADMIN_PASS) h += F("<div class='banner warn'><a href=/settings/password><b>Change the board password</b></a></div>");
   if (updAvail && !otaPending) h += "<div class='banner uup'><a href=/updates><b>Version " + esc(updLatest) + " is available</b></a></div>";
   return h;
 }
@@ -3923,43 +3996,39 @@ String timeSelect(const char* name, int cur) {       // every half hour of the d
 extern const char* const IC_LIST; extern const char* const IC_BIN; extern const char* const IC_CHIP;
 String oneHead(const String& title, const char* active, const char* backHref = nullptr, const String& backName = "", const String& msg = "", bool heading = true);
 String clockSummary() {
-  return String(CLOCK_FONT_NAME[clockFont]) + " " + String(clockNearestSize(clockFont, clockSize)) + " &middot; " + CLOCK_COL_NAME[clockCol] + " &middot; " + (clock24 ? "24h" : "12h");
+  String zone = tzName.substring(tzName.lastIndexOf('/') + 1); zone.replace("_", " ");
+  return String(CLOCK_FONT_NAME[clockFont]) + " " + String(clockNearestSize(clockFont, clockSize)) + " &middot; " + CLOCK_COL_NAME[clockCol] + " &middot; " + (clock24 ? "24h" : "12h") + " &middot; " + zone;
 }
 void handleDisplayPage() {       // Settings > Board setup: brightness and the dark period
   if (!adminOk()) return;
-  String h = oneHead("Board setup", "/settings", "/settings", "Settings") + "<form method=post action=/display class=dform><div class=drow><b>Display brightness</b><select name=bright>";
+  String h = oneHead("Board setup", "/settings", "/settings", "Settings") + "<div class=dform><form method=post action=/display class='now drow'><b>Display brightness</b><select name=bright>";
   { int cur = brightnessPct();
     if (cur <= 0) h += "<option value=0 selected>Off</option>";
     for (int v = 1; v <= 100; v++) if (v % 10 == 0 || v == cur) h += "<option value=" + String(v) + (v == cur ? " selected>" : ">") + String(v) + "%</option>"; }
-  h += "</select></div>";
-  h += "<label class=drow><b>Dark period</b><input type=hidden name=dark value=1><input type=checkbox name=dark_on value=1 id=dk" + String(darkOn ? " checked" : "") + "></label>"
+  h += "</select></form><div class=drow><b>Dark period</b><form method=post action=/display><input type=hidden name=k value=dark><button class='oo " + String(darkOn ? "on'>ON" : "off'>OFF") + "</button></form></div>"
        "<div class=dnote id=dk0>Screen stays on all the time</div>"
-       "<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>" + timeSelect("dark_from", darkFrom) + "<span>and</span>" + timeSelect("dark_to", darkTo) + "</div></div>"
-       "<div class=actbar><button class=send>Save</button></div></form>"
-       "<script>(function(){var c=document.getElementById('dk');function f(){document.getElementById('dk0').hidden=c.checked;"
-       "document.getElementById('dk1').hidden=!c.checked}c.onchange=f;f()})()</script>";
+       "<div id=dk1><div class=dnote>Turn off the screen between these times</div><form method=post action=/display class='now dtimes'>" + timeSelect("dark_from", darkFrom) + "<span>and</span>" + timeSelect("dark_to", darkTo) + "</form></div></div>";
   server.send(200, "text/html", h + pageFoot());
 }
-void handleDisplaySave() {
+bool already(int now);
+void handleDisplaySave() {         // each control on the page counts at once, so a request holds one of them
   if (!adminOk()) return;
+  if (server.arg("k") == "dark" && !already(darkOn)) darkOn = !darkOn;
   if (server.hasArg("bright")) brightness = pctToBrightness((int)server.arg("bright").toInt());
-  if (server.arg("dark") == "1") {                 // not sent by a page still open from before 2.9.0
-    darkOn = server.hasArg("dark_on");
-    int a = parseHHMM(server.arg("dark_from")), b = parseHHMM(server.arg("dark_to"));
-    if (a >= 0 && a < 1440 && a % 30 == 0) darkFrom = a;
-    if (b >= 0 && b < 1440 && b % 30 == 0) darkTo = b;
-  }
+  int a = parseHHMM(server.arg("dark_from")), b = parseHHMM(server.arg("dark_to"));
+  if (a >= 0 && a < 1440 && a % 30 == 0) darkFrom = a;
+  if (b >= 0 && b < 1440 && b % 30 == 0) darkTo = b;
   saveSettings();
   applyBrightness(true);
   if (!player.active && !testActive) showCurrent();
-  redirectTo("/settings");
+  redirectTo("/display");
 }
 
 // ---------------- Feeds (2.2.0) ----------------
 // One rule for every page here: it fits a single phone screen with no scrolling. So the pages are
 // short stacks of rows, and anything longer is split into sub-pages. A row is either a way in
 // (name, one status line, an arrow) or a feed (name, status, a cog for its settings, and an ON/OFF
-// button that never changes size: green ON, red OFF, grey OFF until the feed is fully set up).
+// button that never changes size: green ON, grey OFF, a darker OFF that can't be pressed until the feed is fully set up).
 //   /feeds                    the menu
 //   /feeds/builtin            the board's own feeds, with one switch for them all
 //   /feeds/set?f=0..4         one feed's settings
@@ -4011,6 +4080,7 @@ const char* const IC_MUSIC  = "<path d='M9 18V5l11-2v13'/><circle cx=6 cy=18 r=3
 const char* const IC_BOLT   = "<path d='M13 2L4 14h7l-1 8 9-12h-7z'/>";
 const int GAUGE_PER_PAGE = 5;            // rows of readings on a phone screen that also shows the 24 squares
 const int BUTTON_PER_PAGE = 4;           // and with a button or a search box as well
+const int GROUPS_PER_PAGE = 6;           // Mintyserver's groups, in lower rows: seven fit when there is no Previous and Next
 const int SEARCH_FROM = 12;              // a group with more readings than this gets a search box
 // The board's own feeds, in the order they are listed
 const int BI_N = 4;
@@ -4147,11 +4217,28 @@ void handleFeedsBuiltin() {
   }
   server.send(200, "text/html", h + "</div>" + feedsFoot());
 }
+String findBox(const String& q) {
+  return "<form method=get action=/feeds/set class=find><input type=hidden name=f value=0><input type=search name=town value=\"" + esc(q) + "\" placeholder='Town or postcode' required><button class=alt>Find</button></form>";
+}
+void sendPlaces(const String& q) {          // the places called that: a tap on one fills in the weather's place
+  std::vector<Place> found; int code = findPlaces(q, found);
+  String h = feedsHead("Weather place", "/feeds/set?f=0", "Weather") + findBox(q);
+  if (found.empty()) h += String("<div class=note>") + (code == 200 ? "Nothing found. Check the spelling." : "No connection") + "</div>";
+  else {
+    h += "<div class=stack>";
+    for (auto& p : found)
+      h += "<form method=post action='/feeds/set?f=0'><input type=hidden name=wxPlace value=\"" + esc(panelPlace(p.name)) + "\"><input type=hidden name=wxLat value=\"" + p.lat + "\"><input type=hidden name=wxLon value=\"" + p.lon +
+           "\"><button class='srow rowbtn'><span class=tx><b>" + esc(p.name) + "</b><span>" + esc(p.about) + "</span></span><span class=go>&rsaquo;</span></button></form>";
+    h += "</div>";
+    if (found.size() > 4) h += "<div class=note>Not there? Add the country, such as Newport, Wales.</div>";
+  }
+  server.send(200, "text/html", h + feedsFoot());
+}
 void sendFeedSet(int i, const String& msg) {
-  String h = feedsHead(BI_NAME[i], "/feeds/builtin", "Built-in feeds", msg);
+  String h = feedsHead(BI_NAME[i], "/feeds/builtin", "Built-in feeds", msg) + (i == BI_WEATHER ? findBox("") : String(""));
   h += "<form method=post action=\"/feeds/set?f=" + String(i) + "\" class=f>";
   switch (i) {
-    case BI_WEATHER: h += fField("Place name" + infoI("The board uses Open-Meteo, which is free and needs no key. Find your latitude and longitude by right-clicking your town in Google Maps."), "wxPlace", wxPlace, "text", "maxlength=12") +
+    case BI_WEATHER: h += fField("Place name on the panel", "wxPlace", wxPlace, "text", "maxlength=12") +
                  "<div class=two>" + fField("Latitude", "wxLat", wxLat) + fField("Longitude", "wxLon", wxLon) + "</div>"; break;
     case BI_NEWS: h += fField("Feed address" + infoI("Any RSS feed. The board starts with BBC News."), "newsUrl", newsUrl, "url"); break;
     case BI_FOOT: h += fKey("football-data.org key", "fbKey", fbKey.length() > 0, "Free from football-data.org. Scores may be late, and red cards need a paid plan."); break;
@@ -4164,6 +4251,8 @@ void handleFeedSetPage() {
   if (!adminOk()) return;
   int i = feedSetIndex();
   if (i < 0) { redirectTo("/feeds/builtin"); return; }
+  String town = server.arg("town").substring(0, 60); town.trim();
+  if (i == BI_WEATHER && town.length()) { sendPlaces(town); return; }
   sendFeedSet(i, "");
 }
 void feedsChanged() {
@@ -4191,16 +4280,35 @@ void handleFeedSetSave() {
   feedsChanged();
   redirectTo("/feeds/builtin");
 }
-// Rows that would run off the screen are split over pages, with a way on and back
+// Previous, "Page 2 of 5", Next: the last row of every list that runs over pages. base ends in ? or &
+String pager(const String& base, int p, int last) {
+  auto go = [&](int to, const char* name) {
+    return to >= 0 && to <= last ? "<a class='btn alt' href=\"" + base + "p=" + String(to) + "\">" + name + "</a>" : String("<span class='btn none'>") + name + "</span>"; };
+  return "<div class=pager>" + go(p - 1, "Previous") + "<small>Page " + String(p + 1) + " of " + String(last + 1) + "</small>" + go(p + 1, "Next") + "</div>";
+}
+// What is on comes first, worked out when the list is opened: pressing a button, turning a page or Undo
+// (keep=1) never moves a row. ids and on belong to the rows, one each.
+String openedList; std::vector<String> openedOrder;
+void onFirst(const String& base, std::vector<String>& rows, const std::vector<String>& ids, const std::vector<bool>& on) {
+  bool keep = server.hasArg("keep") && openedList == base;
+  std::vector<std::pair<int, int>> at;
+  for (size_t i = 0; i < rows.size(); i++)
+    at.push_back({keep ? (int)(std::find(openedOrder.begin(), openedOrder.end(), ids[i]) - openedOrder.begin()) : on[i] ? 0 : 1, (int)i});
+  std::sort(at.begin(), at.end());
+  std::vector<String> out; for (auto& a : at) out.push_back(std::move(rows[a.second]));
+  rows.swap(out);
+  if (!keep) { openedList = base; openedOrder.clear(); for (auto& a : at) openedOrder.push_back(ids[a.second]); }
+}
+// Rows that would run off the screen are split over pages. A short last page is filled up with empty
+// rows, so that Previous and Next stay where they are.
 String feedsPaged(const std::vector<String>& rows, const String& base, int per) {
   int n = rows.size(), p = max(0, (int)server.arg("p").toInt());
   String h;
   if (n <= per + 1) { for (auto& r : rows) h += r; return h; }
   int last = (n - 1) / per;
   p = min(p, last);
-  for (int i = p * per; i < n && i < (p + 1) * per; i++) h += rows[i];
-  return h + "<a class=srow href=\"" + base + "&p=" + String(p < last ? p + 1 : 0) + "\"><span class=tx><b>" + (p < last ? "More" : "Back to the first") +
-         "</b><span>Page " + String(p + 1) + " of " + String(last + 1) + "</span></span><span class=go>&rsaquo;</span></a>";
+  for (int i = p * per; i < (p + 1) * per; i++) h += i < n ? rows[i] : String("<div class='srow pad'></div>");
+  return h + pager(base + "&", p, last);
 }
 // Two rows of twelve squares: one fills for each reading switched on
 int feedPickedIn(const String& group);
@@ -4271,7 +4379,8 @@ void handleFeedsSource() {
     for (auto& g : groups) { int all = 0; for (auto& p : feedPieces) if (feedGroupKey(p) == g) all++; add(IC_DOT, esc(feedGroupName(g)), g, feedPickedIn(g), all); }
   }
   String h = feedsHead(whoSends(src) + " feeds", "/feeds", "Feeds");
-  h += rows.size() ? "<div class=stack>" + feedsPaged(rows, base, BUTTON_PER_PAGE) + "</div>" : "<p class=note>No readings have arrived from " + whoSends(src) + " yet.</p>";
+  bool tight = src == 'm' && rows.size() > 5;
+  h += rows.size() ? String("<div class='stack") + (tight ? " tight" : "") + "'>" + feedsPaged(rows, base, tight ? GROUPS_PER_PAGE : BUTTON_PER_PAGE) + "</div>" : "<p class=note>No readings have arrived from " + whoSends(src) + " yet.</p>";
   h += feedsGauge(src, true) + "<div class=actbar><a class=lineb href=\"/feeds/connection?src=" + String(src) + "\">Connection information</a></div>";
   server.send(200, "text/html", h + undoBar('h') + feedsFoot());
 }
@@ -4281,7 +4390,7 @@ void handleFeedsReadings() {
   String gname = server.arg("g"); gname.toLowerCase();
   String g = String(src) + ":" + gname, q = server.arg("q"), parent = String("/feeds/source?src=") + src; q.trim(); q = q.substring(0, min((int)q.length(), 30));
   String base = "/feeds/readings?src=" + String(src) + "&g=" + urlEncode(gname) + (q.length() ? "&q=" + urlEncode(q) : String("")), title;
-  std::vector<String> rows; int all = 0;
+  std::vector<String> rows, ids; std::vector<bool> on; int all = 0;
   if (src == 'h') {
     int k = haKindOf(gname);
     if (k < 0 || !haReady() || (haListed && !haCount[k])) { redirectTo(parent.c_str()); return; }
@@ -4289,8 +4398,9 @@ void handleFeedsReadings() {
     title = HA_KIND[k][1]; all = haCount[k];
     if (haRowsKind == k && haRowsFind == q) for (auto& r : haRows) {
       const FeedPiece* p = nullptr; for (auto& x : feedPieces) if (x.src == 'h' && x.id == r.id) p = &x;      // one that is on has the newest value
+      ids.push_back(r.id); on.push_back(feedListHas(haOn, r.id));
       rows.push_back(feedRow(nullptr, esc(r.name), esc(p ? p->text : r.text) + (p && feedStale(*p) ? " &middot; old reading" : ""), "/feeds/reading?i=" + urlEncode(r.id),
-                             feedListHas(haOn, r.id) ? 1 : 0, "i:h:" + r.id, base + "&p=" + pageArg(), "", true));
+                             feedListHas(haOn, r.id) ? 1 : 0, "i:h:" + r.id, base + "&keep=1&p=" + pageArg(), "", true));
     }
   } else {
     if (!featFeed) { redirectTo("/feeds"); return; }
@@ -4299,15 +4409,17 @@ void handleFeedsReadings() {
       if (feedGroupKey(p) != g) continue;
       all++; String n = p.label; n.toLowerCase();
       if (low.length() && n.indexOf(low.c_str()) < 0) continue;
-      rows.push_back(feedRow(nullptr, esc(p.label), esc(p.text) + (feedStale(p) ? " &middot; old reading" : ""), "", feedPicked(p) ? 1 : 0, "i:" + feedItemKey(p), base + "&p=" + pageArg()));
+      ids.push_back(p.id); on.push_back(feedPicked(p));
+      rows.push_back(feedRow(nullptr, esc(p.label), esc(p.text) + (feedStale(p) ? " &middot; old reading" : ""), "", feedPicked(p) ? 1 : 0, "i:" + feedItemKey(p), base + "&keep=1&p=" + pageArg()));
     }
     if (!all) { redirectTo(parent.c_str()); return; }
   }
   bool find = all > SEARCH_FROM;
+  onFirst(base, rows, ids, on);
   String h = feedsHead(title, parent.c_str(), whoSends(src) + " feeds");
   if (find) h += "<form method=get action=/feeds/readings class=find><input type=hidden name=src value=" + String(src) + "><input type=hidden name=g value=\"" + esc(gname) + "\"><input type=search name=q value=\"" + esc(q) +
                  "\" placeholder=\"Search" + (src == 'h' && all > HA_ROWS_MAX ? " all " + String(all) : String("")) + "\" autocapitalize=off><button class=alt>Search</button></form>";
-  h += "<div class=stack>" + (rows.size() ? feedsPaged(rows, base, find ? BUTTON_PER_PAGE : GAUGE_PER_PAGE) : String("<div class=note>Nothing found</div>")) + "</div>";
+  h += "<div class=stack>" + (rows.size() ? feedsPaged(rows, base + "&keep=1", find ? BUTTON_PER_PAGE : GAUGE_PER_PAGE) : String("<div class=note>Nothing found</div>")) + "</div>";
   server.send(200, "text/html", h + feedsGauge(src) + undoBar('h') + feedsFoot());
 }
 // One Home Assistant reading: the name the panel shows for it
@@ -4471,11 +4583,11 @@ void handleFeedsConnectionPage() {
   if (srcArg() == 'h') { if (haReady()) sendHaConnection(haUrl, ""); else redirectTo("/feeds/source?src=h"); return; }
   if (!featFeed) { redirectTo("/feeds"); return; }
   bool ok = mqtt.connected(); String st = ok ? "Connected to " + esc(mqHost) : String("Not connected"); int why = mqtt.state();        // PubSubClient's reason for the last failure
-  if (!ok && mqHost.length()) st += why == -2 || why == -4 ? ": nothing answers at " + esc(mqHost) : why == 4 || why == 5 ? String(": user name or password refused") : why == -3 ? String(": the connection was lost") : String("");
+  if (!ok && mqHost.length()) st += why == -2 || why == -4 ? ": nothing answers at " + esc(mqHost) : why == 4 || why == 5 ? String(": broker user name or password refused") : why == -3 ? String(": the connection was lost") : String("");
   String h = feedsHead("Connection information", "/feeds/source?src=m", "Mintyserver feeds") + "<p class=pillrow><span class='pill " + (ok ? "ok" : "bad") + "'>" + st + "</span></p>"
        "<form method=post action=\"/feeds/connection?src=m\" class=f><div class=two><label style='flex:2'><span>Broker address</span><input name=mqHost value=\"" + esc(mqHost) +
        "\" autocapitalize=off autocorrect=off></label>" + fField("Port", "mqPort", String(mqPort), "number", "min=1 max=65535") + "</div><div class=two>" +
-       fField("User name", "mqUser", mqUser, "text", "autocapitalize=off autocomplete=off") + fKey("Password", "mqPass", mqPass.length() > 0) + "</div>" + sendButton() + "</form>";
+       fField("Broker user name", "mqUser", mqUser, "text", "autocapitalize=off autocomplete=off") + fKey("Broker password", "mqPass", mqPass.length() > 0) + "</div>" + sendButton() + "</form>";
   server.send(200, "text/html", h + feedsFoot());
 }
 void handleFeedsConnectionSave() {
@@ -4546,7 +4658,8 @@ template <class Fn> void eachAnimation(Fn fn) {
 //   /message/scheduled    the messages waiting, each with Edit and Cancel
 //   /settings             Clock setup, Board setup, Animation and font manager, Wi-Fi settings, Diagnostics, Splash screen
 //   /display/clock        Clock setup        /display   Board setup: brightness and the dark period
-//   /files  /files/animations  /files/fonts      /wifi  /wifi/network  /wifi/password  /wifi/name  /wifi/timezone
+//   /settings/password    the board password (for signing in to these pages), and Sign out
+//   /files  /files/animations  /files/fonts      /wifi  /wifi/network  /wifi/name
 //   /diag   /settings/tests  /diag/report  /settings/panel  /settings/system
 String oneHead(const String& title, const char* active, const char* backHref, const String& backName, const String& msg, bool heading) {
   String h = pageHead(title.c_str(), active, true, "", true);
@@ -4608,7 +4721,9 @@ void handleClockPage() {
   for (int i = 0; i < CLOCK_COL_N; i++) h += String("<button type=button data-v=") + CLOCK_COL_KEY[i] + " data-c='" + CLOCK_COL_CSS[i] + "'><i style='background:" + CLOCK_COL_CSS[i] + "'></i>" + CLOCK_COL_NAME[i] + "</button>";
   h += "</div></div></label><div class=two><label><span>Font</span>" + selOpts("font", CLOCK_FONT_KEY, CLOCK_FONT_NAME, CLOCK_FONT_N, clockFont) + "</label><label><span>Size</span><select name=size>";
   for (int i = 0; i < 3; i++) { int v = CLOCK_SIZES[clockFont][i]; if (v) h += "<option" + String(v == size ? " selected>" : ">") + String(v) + "</option>"; }
-  h += "</select></label></div><div class=actbar><button class=send>Save</button></div></form>";
+  h += "</select></label></div><label><span>Time zone</span><select name=tz>";
+  for (int i = 0; i < TZ_N; i++) h += String("<option value=\"") + TZ_ZONES[i].name + "\"" + (tzName == TZ_ZONES[i].name ? " selected" : "") + ">" + TZ_ZONES[i].label + "</option>";
+  h += "</select></label><div class=actbar><button class=send>Save</button></div></form>";
   h += F("<script>(function(){var f=document.getElementById('cf'),img=document.getElementById('cp'),\nsizes={");
   for (int k = 0; k < CLOCK_FONT_N; k++) {
     h += String(k ? "," : "") + CLOCK_FONT_KEY[k] + ":[";
@@ -4638,6 +4753,8 @@ void handleClockSave() {
     if (font >= 0) { clockFont = font; clockSize = clockNearestSize(font, server.hasArg("size") ? (int)server.arg("size").toInt() : clockSize); }
   }
   saveSettings();
+  String z = server.arg("tz");
+  for (int i = 0; i < TZ_N; i++) if (z == TZ_ZONES[i].name && z != tzName) { tzName = z; saveFeatures(); applyTimezone(); logEvent("Time zone set to " + tzName); refetchAllSoon(); }
   if (!player.active && !testActive) showCurrent();
   redirectTo("/settings");
 }
@@ -4832,26 +4949,56 @@ String selMinutes(const char* name, int cur) {    // the same numbers, as minute
   for (int n : v) h += String("<option value=") + String(n) + (n == cur ? " selected>" : ">") + String(n) + (n == 1 ? " minute" : " minutes") + "</option>";
   return h + "</select>";
 }
+// A minute of the day, today (days = 0) or that many days on, by the board's own clock
+time_t dayTime(int days, int minute) {
+  time_t n = time(nullptr); struct tm t; localtime_r(&n, &t);
+  t.tm_mday += days; t.tm_hour = minute / 60; t.tm_min = minute % 60; t.tm_sec = 0; t.tm_isdst = -1;
+  return mktime(&t);
+}
+// When a scheduled message is due: in so many minutes or hours, or at a time today or tomorrow
+uint32_t sendTime() {
+  int m = server.arg("when") == "at" ? parseHHMM(server.arg("at_t")) : -1;
+  if (m >= 0 && m < 1440) {
+    time_t at = dayTime(server.arg("at_day") == "1" ? 1 : 0, m);
+    return at > time(nullptr) ? at : dayTime(1, m);                    // a time that has passed today means tomorrow
+  }
+  return (uint32_t)time(nullptr) + (uint32_t)constrain((int)server.arg("in_n").toInt(), 1, 999) * (server.arg("in_unit") == "hours" ? 3600UL : 60UL);
+}
+void handleMessageForget() {
+  if (!adminOk()) return;
+  wmRecent.clear(); saveMessages("wmRecent", wmRecent);
+  redirectTo("/message");
+}
 void handleMessagePage() {
   if (!adminOk()) return;
   int font = wmSetFont, size = wmSetSize, col = wmSetCol, holdN = wmHoldN, holdU = wmHoldUnit, inN = 15, inU = 0;
   bool vesta = wmSetAs == 1, flap = flipEffect; int strat = vbSetStrat, vcol = vbSetCol, vmin = holdMin > 0 ? holdMin : 10;
   String text, editId;
-  int e = server.hasArg("edit") ? waitingIndex(strtoul(server.arg("edit").c_str(), nullptr, 10)) : -1;
-  if (e >= 0) {
-    const WSched& m = wmWaiting[e];
-    editId = String(m.id); text = m.text; font = m.font; size = m.size; col = m.col;
+  int e = server.hasArg("edit") ? waitingIndex(strtoul(server.arg("edit").c_str(), nullptr, 10)) : -1, again = server.hasArg("again") && e < 0 ? (int)server.arg("again").toInt() : -1;
+  time_t now = time(nullptr), half = now + 1800 - now % 1800;                     // "At" starts at the next half hour
+  struct tm tn, th; localtime_r(&now, &tn); localtime_r(&half, &th);
+  int when = 0, atMin = th.tm_hour * 60 + th.tm_min, atDay = th.tm_mday != tn.tm_mday;
+  if (e >= 0 || (again >= 0 && again < (int)wmRecent.size())) {                   // one that is waiting, or a recent one to send again
+    const WSched& m = e >= 0 ? wmWaiting[e] : wmRecent[again];
+    if (e >= 0) editId = String(m.id);
+    text = m.text; font = m.font; size = m.size; col = m.col;
     vesta = m.as == 1;
     if (vesta) { flap = m.flap; strat = m.strat; vcol = m.vcol; vmin = max(1, (int)(m.holdS / 60)); }
     else if (m.holdS == 0) { holdN = 30; holdU = 2; } else if (m.holdS % 3600 == 0) { holdN = m.holdS / 3600; holdU = 1; } else { holdN = max(1, (int)(m.holdS / 60)); holdU = 0; }
-    long left = max(60L, (long)m.at - (long)time(nullptr));
-    if (left >= 5400) { inN = max(1L, (left + 1800) / 3600); inU = 1; } else inN = max(1L, (left + 30) / 60);
+    if (e >= 0) {
+      long left = max(60L, (long)m.at - (long)now);
+      if (left >= 5400) { inN = max(1L, (left + 1800) / 3600); inU = 1; } else inN = max(1L, (left + 30) / 60);
+      for (int d = 0; d < 2; d++) if (dayTime(d, 0) <= (time_t)m.at && (time_t)m.at < dayTime(d + 1, 0)) {      // today or tomorrow: the exact time it is waiting for
+        time_t at = m.at; localtime_r(&at, &th); when = 1; atMin = th.tm_hour * 60 + th.tm_min; atDay = d; }
+    }
   }
   static const char* const HU_KEY[3] = {"minutes", "hours", "forever"}; static const char* const HU_NAME[3] = {"minutes", "hours", "Until I change it"};
-  static const char* const WHEN_KEY[2] = {"in", "now"}; static const char* const WHEN_NAME[2] = {"In", "Now"};
+  static const char* const WHEN_KEY[3] = {"in", "at", "now"}; static const char* const WHEN_NAME[3] = {"In", "At", "Now"};
+  static const char* const DAY_KEY[2] = {"0", "1"}; static const char* const DAY_NAME[2] = {"Today", "Tomorrow"};
   String msg = server.hasArg("full") ? "Five messages are already waiting" : server.hasArg("clock") ? "The board does not have the time yet" : "";
   String h = oneHead("Display a message", "/", "/", "Home", msg);
-  h += "<style>.mform:has([value=vesta]:checked) textarea{height:46px}#vb .drow{min-height:36px;padding:0}</style>"      // the Vestaboard choices have a row more
+  if (wmRecent.size()) h.replace("<div class=title>Display a message</div>", "<div class='title side'>Display a message<button type=button class=recb id=rb>Recent</button></div>");
+  h += "<style>.mform:has([value=vesta]:checked) textarea{height:46px}#vb .drow{min-height:36px;padding:0}#vb .oo{height:36px;min-height:36px}</style>"      // the Vestaboard choices have a row more
        "<form method=post action=/message class='f mform' id=mf data-ask='Leave without sending?'><input type=hidden name=edit value='" + editId + "'>"
        "<textarea name=text id=mt rows=2 maxlength=255 required>" + esc(text) + "</textarea>"
        "<div class=rad><span>Send as</span><label><input type=radio name=as value=dmd" + (vesta ? "" : " checked") + "> DMD</label>"
@@ -4862,7 +5009,7 @@ void handleMessagePage() {
        "'></i><span>" + WM_COL_NAME[col] + "</span><b></b></button><div class=cmenu id=cm hidden>";
   for (int i = 0; i < WM_COLS; i++) h += String("<button type=button data-v=") + WM_COL_KEY[i] + " data-c='" + WM_COL_HEX[i] + "'><i style='background:" + WM_COL_HEX[i] + "'></i>" + WM_COL_NAME[i] + "</button>";
   h += "</div></div></label><label><span>Display message for</span><span class=pair>" + selNumber("hold_n", holdN) + selOpts("hold_unit", HU_KEY, HU_NAME, 3, holdU) + "</span></label></div></div>"
-       "<div id=vb hidden><label class=drow><b>Virtual flip flaps</b><input type=checkbox name=flap value=1" + (flap ? " checked" : "") + "></label>"
+       "<div id=vb hidden><div class=drow><b>Virtual flip flaps</b><input type=hidden name=flap value=" + (flap ? "1><button type=button class='oo on'>ON" : "0><button type=button class='oo off'>OFF") + "</button></div>"
        "<div class=two><label><span>Transition</span>" + selOpts("strategy", VB_STRAT_KEY, VB_STRAT_NAME, VB_STRATS, strat) + "</label>"
        "<label><span>Show a message for</span>" + selMinutes("vmin", vmin) + "</label></div>"
        "<label><span>Text colour</span><div class=csel><input type=hidden name=vcolour value=" + VB_COL_KEY[vcol] + ">"
@@ -4874,12 +5021,18 @@ void handleMessagePage() {
        "<div class=actbar><a class=slim href=/message/scheduled>Scheduled messages &middot; " + String((int)wmWaiting.size()) + " of " + String(WM_MAX_WAITING) + " waiting &rsaquo;</a>"
        "<div class=two2><button type=button class='send sec' id=sl>Schedule</button><button type=button class=send id=sb>Send now</button></div></div>"
        "<div class=shade id=sh hidden></div><div class=sheet id=st hidden><div class=title>When to send</div>"
-       "<div class=two><label><span>Send</span>" + selOpts("when", WHEN_KEY, WHEN_NAME, 2, 0) + "</label><label><span>&nbsp;</span>" + selNumber("in_n", inN) +
-       "</label><label><span>&nbsp;</span>" + selOpts("in_unit", HU_KEY, HU_NAME, 2, inU) + "</label></div><button class=send>Schedule</button></div>"
+       "<div class=two><label><span>Send</span>" + selOpts("when", WHEN_KEY, WHEN_NAME, 3, when) + "</label><label class=w-in><span>&nbsp;</span>" + selNumber("in_n", inN) +
+       "</label><label class=w-in><span>&nbsp;</span>" + selOpts("in_unit", HU_KEY, HU_NAME, 2, inU) +
+       "</label><label class=w-at><span>&nbsp;</span><input type=time name=at_t value='" + fmtHHMM(atMin) + "'></label><label class=w-at><span>&nbsp;</span>" + selOpts("at_day", DAY_KEY, DAY_NAME, 2, atDay) + "</label></div><button class=send>Schedule</button></div>"
        "<div class=sheet id=hs hidden><div class=title>DMD or Vestaboard</div>"
        "<p><b>DMD</b> shows a message of up to " + String(WM_MAX_TEXT) + " characters in the colour you choose. A long one scrolls.</p>"
        "<p><b>Vestaboard</b> shows a green, red or amber message on a virtual flip-flap board, up to 3 rows of 15 characters.</p>"
        "<button type=button class=wide id=hc>Close</button></div></form>";
+  if (wmRecent.size()) {
+    h += "<div class=sheet id=rs hidden><div class=title>Recent messages</div><div class=stack>";
+    for (size_t i = 0; i < wmRecent.size(); i++) h += "<a class=srow href='/message?again=" + String((int)i) + "'><span class=tx><b>" + esc(wmRecent[i].text) + "</b></span><span class=go>&rsaquo;</span></a>";
+    h += "</div><button type=button class=wide id=rc>Clear recent messages</button></div>";
+  }
   // The page's own script: the picture follows the choices, the colour list opens and closes, and
   // holding the button for half a second turns Send now into Schedule, as before 2.11.0 had a button for it.
   h += F("<script>(function(){var f=document.getElementById('mf'),b=document.getElementById('sb'),sheet=document.getElementById('st'),"
@@ -4905,7 +5058,15 @@ void handleMessagePage() {
          "Array.prototype.forEach.call(cm.children,function(o){o.onclick=function(){f.elements[n].value=o.dataset.v;"
          "cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}})}"
          "csel('cb','cm','colour');csel('vcb','vcm','vcolour');"
-         "function open(){if(!f.reportValidity())return;sheet.hidden=false;shade.hidden=false}"
+         // the board's own clock, in minutes after midnight, so that a time that has passed today means tomorrow
+         "var clock=");
+  h += String(tn.tm_hour * 60 + tn.tm_min);
+  h += F(",t0=Date.now(),wh=f.elements.when,at=f.elements.at_t,day=f.elements.at_day;"
+         "function past(){var m=/^(\\d+):(\\d+)/.exec(at.value);return m&&m[1]*60+ +m[2]<=clock+(Date.now()-t0)/60000}"
+         "function when(){[].forEach.call(f.querySelectorAll('.w-in,.w-at'),function(l){l.classList.toggle('hide',l.className.indexOf('w-'+wh.value)<0)});"
+         "at.required=wh.value=='at';if(day.value=='0'&&past())day.value='1'}"
+         "wh.onchange=day.onchange=when;at.onchange=function(){day.value=past()?'1':'0'};when();"
+         "function open(){if(!f.reportValidity())return;when();sheet.hidden=false;shade.hidden=false}"
          "function now(){if(!f.reportValidity())return;f.elements.when.value='now';f.submit()}"
          "b.onpointerdown=function(){held=false;clearTimeout(t);t=setTimeout(function(){held=true;b.textContent='Schedule'},500)};"
          "b.onpointerup=function(){clearTimeout(t);if(held){held=false;b.textContent='Send now';open()}else now()};document.getElementById('sl').onclick=open;"
@@ -4914,7 +5075,10 @@ void handleMessagePage() {
          "b.onkeydown=function(e){if(e.key=='Enter'||e.key==' '){e.preventDefault();now()}};"
          "var help=document.getElementById('hs');"
          "document.getElementById('hi').onclick=function(){help.hidden=false;shade.hidden=false};"
-         "document.getElementById('hc').onclick=shade.onclick=function(){sheet.hidden=help.hidden=shade.hidden=true};"
+         "document.getElementById('hc').onclick=shade.onclick=function(){sheet.hidden=help.hidden=shade.hidden=true;if(rs)rs.hidden=true};"
+         "var rs=document.getElementById('rs'),rb=document.getElementById('rb');"
+         "if(rb){rb.onclick=function(){rs.hidden=false;shade.hidden=false};document.getElementById('rc').onclick=function(){"
+         "fetch('/message/forget',{method:'POST',credentials:'same-origin'}).then(function(r){if(!r.ok)throw 0;rs.hidden=shade.hidden=true;rb.style.visibility='hidden'}).catch(function(){location.reload()})}}"
          "mode()})()</script>");
   server.send(200, "text/html", h + pageFoot());
 }
@@ -4923,14 +5087,15 @@ void handleMessageSend() {
   String text = server.arg("text"); text.trim(); text = text.substring(0, WM_MAX_TEXT);
   if (!wmPrepare(text, false).length()) { redirectTo("/message"); return; }
   uint32_t editId = strtoul(server.arg("edit").c_str(), nullptr, 10);
-  bool later = server.arg("when") == "in";
+  bool later = server.arg("when") == "in" || server.arg("when") == "at";
   if (later && !timeValid()) { redirectTo("/message?clock=1"); return; }      // a time to send it at cannot be worked out yet
-  uint32_t at = (uint32_t)time(nullptr) + (uint32_t)constrain((int)server.arg("in_n").toInt(), 1, 999) * (server.arg("in_unit") == "hours" ? 3600UL : 60UL);
+  uint32_t at = sendTime();
   if (server.arg("as") == "vesta") {             // as a Vestaboard (2.6.0)
     if (!vbFits(text)) { redirectTo("/message"); return; }
-    WSched v; v.flap = server.hasArg("flap"); v.strat = wmIndex(server.arg("strategy"), VB_STRAT_KEY, VB_STRATS, 0); v.vcol = wmIndex(server.arg("vcolour"), VB_COL_KEY, VB_COLS, 0);
+    WSched v; v.flap = server.arg("flap") == "1"; v.strat = wmIndex(server.arg("strategy"), VB_STRAT_KEY, VB_STRATS, 0); v.vcol = wmIndex(server.arg("vcolour"), VB_COL_KEY, VB_COLS, 0);
     int vmin = constrain((int)server.arg("vmin").toInt(), 1, 999);
     wmSetAs = 1; flipEffect = v.flap; vbSetStrat = v.strat; vbSetCol = v.vcol; holdMin = vmin; saveSettings(); saveFeatures();
+    v.id = v.at = 0; v.holdS = (uint32_t)vmin * 60UL; v.text = text; v.font = wmSetFont; v.size = wmSetSize; v.col = wmSetCol; v.as = 1; addRecent(v);
     if (later) {
       if (!addWaiting(text, wmSetFont, wmSetSize, wmSetCol, (uint32_t)vmin * 60UL, at, editId, &v)) { redirectTo("/message?full=1"); return; }
       redirectTo("/message/scheduled"); return;
@@ -4945,6 +5110,7 @@ void handleMessageSend() {
   int holdU = unit == "hours" ? 1 : unit == "forever" ? 2 : 0, n = constrain((int)server.arg("hold_n").toInt(), 1, 999);
   uint32_t holdS = holdU == 2 ? 0 : (uint32_t)n * (holdU == 1 ? 3600UL : 60UL);
   wmSetAs = 0; wmSetFont = font; wmSetSize = size; wmSetCol = col; wmHoldN = n; wmHoldUnit = holdU; saveFeatures();
+  { WSched r; r.id = r.at = 0; r.holdS = holdS; r.text = text; r.font = font; r.size = size; r.col = col; addRecent(r); }
   if (later) {
     if (!addWaiting(text, font, size, col, holdS, at, editId)) { redirectTo("/message?full=1"); return; }
     redirectTo("/message/scheduled"); return;
@@ -5013,22 +5179,23 @@ String thingsToLookAt(int n) { return n ? String(n) + (n == 1 ? " thing" : " thi
 const int INST_FONT_N = 6;
 void handleSettingsPage() {
   if (!adminOk()) return;
-  String h = oneHead("Settings", "/settings") + "<div class=stack>" +
+  String h = oneHead("Settings", "/settings") + "<div class='stack eight'>" +
              wrapRow(IC_CLOCK, "Clock setup", clockSummary(), "/display/clock") +
              wrapRow(IC_MINI, "Mini clock setup", alwaysClock ? (clockLarge ? "Large" : "Regular") : "Off", "/settings/miniclock") +
              wrapRow(IC_SLIDE, "Board setup", "Brightness " + String(brightnessPct()) + "% &middot; Dark period " + (darkOn ? fmtHHMM(darkFrom) + " to " + fmtHHMM(darkTo) : String("off")), "/display") +
              wrapRow(IC_FILM, "Animation and font manager", String(animTotal) + " animations &middot; " + String(INST_FONT_N) + " fonts", "/files") +
              wrapRow(IC_LINK, "Wi-Fi settings", wifiUp() ? "Connected" : "Not connected", "/wifi") +
              wrapRow(IC_PULSE, "Diagnostics", displayPaused ? String("Paused") : thingsToLookAt(diagProblems().size()), "/diag") +
-             wrapRow(IC_STAR, "Splash screen", splashOn ? String(splashSecs) + (splashSecs == 1 ? " second" : " seconds") : String("Off"), "/settings/splash") + "</div>";
+             wrapRow(IC_STAR, "Splash screen", splashOn ? String(splashSecs) + (splashSecs == 1 ? " second" : " seconds") : String("Off"), "/settings/splash") +
+             navRow(IC_LOCK, "Board password", adminPass == ADMIN_PASS ? "Still the starting one" : "Set", "/settings/password", adminPass == ADMIN_PASS ? "st-bad" : "") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
 // The small clock at the top right of feeds and animations
 void handleMiniClockPage() {
   if (!adminOk()) return;
   String h = oneHead("Mini clock setup", "/settings", "/settings", "Settings") + "<div class=stack>" + switchRow("Show mini clock", "/settings/miniclock", "clock", alwaysClock, IC_MINI) +
-             "</div><form method=post action=/settings/miniclock class=f><label><span>Mini clock size</span><select name=size><option value=0>Regular</option><option value=1" +
-             (clockLarge ? " selected" : "") + ">Large</option></select></label>" + sendButton() + "</form>";
+             "</div><form method=post action=/settings/miniclock class='f now'><label><span>Mini clock size</span><select name=size><option value=0>Regular</option><option value=1" +
+             (clockLarge ? " selected" : "") + ">Large</option></select></label></form>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleMiniClockSave() {
@@ -5037,22 +5204,22 @@ void handleMiniClockSave() {
   if (flip && already(alwaysClock)) { redirectTo("/settings/miniclock"); return; }
   if (flip) alwaysClock = !alwaysClock; else if (server.hasArg("size")) clockLarge = server.arg("size") == "1";
   feedsChanged();
-  redirectTo(flip ? "/settings/miniclock" : "/settings");
+  redirectTo("/settings/miniclock");
 }
 void handleSplashPage() {
   if (!adminOk()) return;
   String h = oneHead("Splash screen", "/settings", "/settings", "Settings") + "<div class=stack>" + switchRow("Splash screen", "/settings/splash", "splash", splashOn) +
-             "</div><form method=post action=/settings/splash class=f><label><span>Seconds</span><select name=splash_secs>";
+             "</div><form method=post action=/settings/splash class='f now'><label><span>Seconds</span><select name=splash_secs>";
   static const int SECS[] = {1, 2, 3, 4, 5, 8, 10};
   for (int v : SECS) h += String("<option") + (v == splashSecs ? " selected>" : ">") + String(v) + "</option>";
-  h += String("</select></label>") + sendButton() + "</form>";
+  h += "</select></label></form>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleSplashSave() {
   if (!adminOk()) return;
   if (server.arg("k") == "splash") { if (!already(splashOn)) { splashOn = !splashOn; saveFeatures(); } redirectTo("/settings/splash"); return; }
   splashSecs = constrain((int)server.arg("splash_secs").toInt(), 1, 10); saveFeatures();
-  redirectTo("/settings");
+  redirectTo("/settings/splash");
 }
 // ---- Diagnostics > Panel tests: pick one, see what it should look like, start it ----
 void handleTestsPage() {
@@ -5131,11 +5298,11 @@ void handleAnimationsPage() {
          "<button class=alt style='margin:0'>Search</button></form>";
     if (!matches) h += q.length() ? "<p>No animation has \"" + esc(q) + "\" in its name.</p>" : String("<p>No animations could be read from the card.</p>");
     else {
-      auto go = [&](bool can, int p, const char* name) {
-        return can ? "<a class='btn alt' style='margin:0' href=\"/files/animations?p=" + String(p) + "&amp;q=" + qUrl + "\">" + name + "</a>" : String("<span></span>"); };
+      if (pages > 1) {
+        for (int i = matches; i < (page + 1) * ANIMS_PER_PAGE; i++) rows += "<div class='srow pad' style='min-height:52px;padding:3px 0'></div>";
+        rows += pager("/files/animations?q=" + qUrl + "&amp;", page, pages - 1);
+      }
       h += "<div class=stack>" + rows + "</div>";
-      if (pages > 1) h += "<div class=row style='justify-content:space-between;margin-top:8px'>" + go(page > 0, page - 1, "Previous") + "<small>Page " + String(page + 1) + " of " + String(pages) + "</small>" +
-                          go(page + 1 < pages, page + 1, "Next") + "</div>";
     }
   }
   server.send(200, "text/html", h + pageFoot());
@@ -5161,16 +5328,12 @@ String cleanHost(const String& in) {        // letters, digits and hyphens, as a
   while (o.length() && o[o.length() - 1] == '-') o = o.substring(0, o.length() - 1);
   return o.length() ? o : String(DEFAULT_HOSTNAME);
 }
-// 2.8.0: a menu of short pages. They all send their form to /wifi.
+// 2.8.0: a menu of short pages. They all send their form to /wifi. Only about Wi-Fi since 2.13.0.
 void handleWifiPage() {
   if (!adminOk()) return;
-  bool starting = adminPass == ADMIN_PASS;
-  String zone = tzName; for (int i = 0; i < TZ_N; i++) if (tzName == TZ_ZONES[i].name) zone = TZ_ZONES[i].label;
   String h = oneHead("Wi-Fi settings", "/settings", "/settings", "Settings") + "<div class=stack>" +
              navRow(IC_LINK, "Network", wifiUp() ? esc(WiFi.SSID()) : String("Not connected"), "/wifi/network", wifiUp() ? "" : "st-bad") +
-             navRow(IC_LOCK, "Admin password", starting ? "Still the starting password" : "Set", "/wifi/password", starting ? "st-bad" : "") +
-             navRow(IC_SERVER, "Name on the network", esc(hostName) + ".local", "/wifi/name") +
-             navRow(IC_GLOBE, "Time zone", esc(zone), "/wifi/timezone") + "</div>";
+             navRow(IC_SERVER, "Name on the network", esc(hostName) + ".local", "/wifi/name") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
 String wifiHead(const char* title) { return oneHead(title, "/settings", "/wifi", "Wi-Fi settings"); }
@@ -5189,23 +5352,29 @@ void handleWifiNetwork() {
   server.send(200, "text/html", h + pageFoot());
 }
 void sendPasswordPage(const String& msg) {
-  String h = wifiHead("Admin password");
+  String h = oneHead("Board password", "/settings", "/settings", "Settings");
   if (msg.length()) h += "<div class='banner warn'><b>" + esc(msg) + "</b></div>";
-  h += String(WIFI_FORM) + "<p>User name: <b>admin</b></p>" + pwField("p1", "New password", "new-password", 14) + pwField("p2", "Again", "new-password", 14) +
-       "<div class=note>At least 6 characters. Changing it signs out every device and restarts the board.</div>" + wifiSave("pass", "Change");
+  h += "<p>For signing in to these pages. It is not your Wi&#8209;Fi password.</p><p>User name: <b>admin</b></p><form method=post action=/settings/password class=wform>" +
+       pwField("p1", "New board password", "new-password", 14) + pwField("p2", "Type it again", "new-password", 14) +
+       "<div class=note>At least 6 characters. Changing it signs out every device and restarts the board.</div>"
+       "<div class=actbar><button class=wide form=sout>Sign out</button><button class=send>Change board password</button></div></form>"
+       "<form method=post action=/logout id=sout></form>";
   server.send(200, "text/html", h + pageFoot());
 }
-void handleWifiPassword() { if (!adminOk()) return; sendPasswordPage(""); }
+void handlePasswordPage() { if (!adminOk()) return; sendPasswordPage(""); }
+void handlePasswordSave() {
+  if (!adminOk()) return;
+  String bad = passwordProblem(server.arg("p1"), server.arg("p2"));
+  if (bad.length()) { sendPasswordPage(bad); return; }
+  adminPass = server.arg("p1"); saveCredentials(); forgetSessions();
+  logEvent("Board password changed");
+  sendMsg("Board password changed", "<p><b>Board password changed.</b> The board is restarting. You will be asked to sign in again: user name admin and the new board password.</p>", 12, "/login");
+  restartPending = true; restartAt = millis() + 1000;
+}
 void handleWifiName() {
   if (!adminOk()) return;
   String h = wifiHead("Name on the network") + WIFI_FORM + "<p><input name=host size=16 value=\"" + esc(hostName) + "\"> <b>.local</b></p><div class=note>The board restarts to take the new name.</div>" + wifiSave("host", "Save");
   server.send(200, "text/html", h + pageFoot());
-}
-void handleWifiZone() {
-  if (!adminOk()) return;
-  String h = wifiHead("Time zone") + WIFI_FORM + "<p><select name=tz>";
-  for (int i = 0; i < TZ_N; i++) h += String("<option value=\"") + TZ_ZONES[i].name + "\"" + (tzName == TZ_ZONES[i].name ? " selected" : "") + ">" + TZ_ZONES[i].label + "</option>";
-  server.send(200, "text/html", h + "</select></p>" + wifiSave("tz", "Save") + pageFoot());
 }
 void handleWifiSave() {
   if (!adminOk()) return;
@@ -5215,14 +5384,6 @@ void handleWifiSave() {
     sendMsg("Wi-Fi setup", "<p>The setup hotspot <b>TurboDMD-Setup</b> is open. Join that network on your phone and the setup page opens (or go to http://192.168.4.1).</p>");
     return;
   }
-  if (a == "pass") {
-    String bad = passwordProblem(server.arg("p1"), server.arg("p2"));
-    if (bad.length()) { sendPasswordPage(bad); return; }
-    adminPass = server.arg("p1"); saveCredentials(); forgetSessions();
-    logEvent("Admin password changed");
-    sendMsg("Password changed", "<p><b>Password changed.</b> The board is restarting. You will be asked to sign in again: user name admin and the new password.</p>", 12, "/login");
-    restartPending = true; restartAt = millis() + 1000; return;
-  }
   if (a == "host") {
     String name = cleanHost(server.arg("host"));
     if (name != hostName) {
@@ -5231,14 +5392,10 @@ void handleWifiSave() {
       restartPending = true; restartAt = millis() + 1000; return;
     }
   }
-  if (a == "tz") {
-    String z = server.arg("tz");
-    for (int i = 0; i < TZ_N; i++) if (z == TZ_ZONES[i].name) { tzName = z; saveFeatures(); applyTimezone(); logEvent("Time zone set to " + tzName); refetchAllSoon(); }
-  }
   redirectTo("/wifi");
 }
 
-// Setup hotspot pages (only while the hotspot is open, no password: nobody could sign in yet)
+// Setup hotspot pages (only while the hotspot is open, no board password: nobody could sign in yet)
 String networkOptions() {
   String o; int n = WiFi.scanNetworks();
   std::vector<String> seen;
@@ -5253,15 +5410,15 @@ void sendSetup(const String& msg) {
   if (msg.length()) h += "<div class='banner warn'><b>" + esc(msg) + "</b></div>";
   h += "<form method=post action=/setup class=card><label>Your home Wi-Fi network <select name=ssid><option value=''>choose...</option>" + networkOptions() + "</select></label><br>"
        "<label>or type its name <input name=ssid2 size=20></label><br>" + pwField("pass", "Wi-Fi password", "off", 20) + "<br>";
-  if (wifiSsid.length()) h += pwField("cur", "Current admin password", "current-password") + "<br><small>Needed because this board is already set up.</small><br>";
-  h += pwField("apass", "New admin password", "new-password", 16) +
+  if (wifiSsid.length()) h += pwField("cur", "Current board password", "current-password") + "<br><small>Needed because this board is already set up.</small><br>";
+  h += pwField("apass", "New board password", "new-password", 16) +
        " <small>(at least 6 characters; user name admin; leave empty to keep the current one)</small><br><button class=big>Join</button></form>";
   server.send(200, "text/html", h + pageFoot(false));
 }
 void handleSetup() { if (!apMode) { redirectHome(); return; } sendSetup(""); }
 void handleSetupSave() {
   if (!apMode) { redirectHome(); return; }
-  if (wifiSsid.length() && server.arg("cur") != adminPass) { sendSetup("Wrong admin password."); return; }
+  if (wifiSsid.length() && server.arg("cur") != adminPass) { sendSetup("Wrong board password."); return; }
   String ssid = server.arg("ssid2"); ssid.trim(); if (!ssid.length()) ssid = server.arg("ssid");
   if (!ssid.length()) { sendSetup("Pick a network first."); return; }
   String np = server.arg("apass");
@@ -5379,7 +5536,6 @@ void handleDiagPage() {
              navRow(IC_DOC, "Status report", thingsToLookAt(n), "/diag/report", n ? "st-bad" : "") +
              navRow(IC_CHIP, "Display panel hardware", "128 x 32 &middot; 2 panels", "/settings/panel") +
              navRow(IC_POWER, "Pause or restart", displayPaused ? "Paused" : "", "/settings/system") + "</div>";
-  h += F("<div class=signout><form method=post action=/logout><button class=alt>Sign out</button></form></div>");
   server.send(200, "text/html", h + pageFoot());
 }
 void handleReportPage() {
@@ -5498,6 +5654,7 @@ void setup() {
   server.on("/message/preview.bmp", HTTP_GET, handleMessagePreview);
   server.on("/message/scheduled", HTTP_GET, handleScheduledPage);
   server.on("/message/cancel", HTTP_POST, handleMessageCancel);
+  server.on("/message/forget", HTTP_POST, handleMessageForget);
   server.on("/settings", HTTP_GET, handleSettingsPage);
   server.on("/settings/miniclock", HTTP_GET, handleMiniClockPage);
   server.on("/settings/miniclock", HTTP_POST, handleMiniClockSave);
@@ -5538,9 +5695,11 @@ void setup() {
   server.on("/wifi", HTTP_GET, handleWifiPage);
   server.on("/wifi", HTTP_POST, handleWifiSave);
   server.on("/wifi/network", HTTP_GET, handleWifiNetwork);
-  server.on("/wifi/password", HTTP_GET, handleWifiPassword);
+  server.on("/settings/password", HTTP_GET, handlePasswordPage);
+  server.on("/settings/password", HTTP_POST, handlePasswordSave);
+  server.on("/wifi/password", HTTP_GET, []() { redirectTo("/settings/password"); });      // their places before 2.13.0
   server.on("/wifi/name", HTTP_GET, handleWifiName);
-  server.on("/wifi/timezone", HTTP_GET, handleWifiZone);
+  server.on("/wifi/timezone", HTTP_GET, []() { redirectTo("/display/clock"); });
   server.on("/setup", HTTP_GET, handleSetup);
   server.on("/setup", HTTP_POST, handleSetupSave);
   server.on("/updates", HTTP_GET, handleUpdatesPage);

@@ -1,14 +1,15 @@
 /* Shared by TurboDMD Colour and TurboDMD: the same file, byte for byte, in both repositories.
    A tab or a row changes only the content between the logo and the tabs, so nothing else is
    loaded or drawn again. The new page starts loading when the finger touches the link.
-   An ON/OFF button changes the moment it is touched, and the board is told behind the scenes.
+   An ON/OFF button changes the moment it is touched, and the board is told behind the scenes when the
+   finger lifts. So is a drop-down in a form.now: a page of these has no Save button.
    Leaving a page whose changes are not saved asks first, and Save is answered with "Saved".
    Whenever anything is out of the ordinary, the link opens the usual way. */
 (function () {
   if (!window.fetch || !window.DOMParser || !history.pushState) return;
   var LINKS = 'nav a,a.srow,a.back,a.slim,a.cogb,a.btn,.banner a', KEEP = 3000, WAIT = 6000;
   var timeout = window.setTimeout, timers = [], early = null, turn = 0;
-  var asked = {}, sending = null, held = null, swap = null, lifted = 0, from = 0;
+  var asked = {}, sending = null, held = null, swap = null, lifted = 0, from = 0, said = false;
   var here = location.href, before = null, leaving = null;
 
   /* What a page's own scripts start must stop when that page goes. */
@@ -71,30 +72,48 @@
 
   /* ---- ON/OFF buttons ----
      The board is told which way the button now stands, not just "change", so quick presses can't end up
-     the wrong way round. One message at a time; of several presses on one button only the last is sent. */
+     the wrong way round. One message at a time; of several presses on one button only the last is sent.
+     A button with type=button belongs to a form that is sent later (Display a message): it only sets the
+     hidden field in front of it. */
   function button(e) {
     var b = e.target.closest && e.target.closest('button.oo');
     return b && !b.disabled && b.form ? b : null;
+  }
+  function flip(b) {
+    var on = !b.classList.contains('on');
+    b.classList.toggle('on', on);
+    b.classList.toggle('off', !on);
+    b.textContent = on ? 'ON' : 'OFF';
   }
   function post(m) {
     return fetch(m.url, { method: 'POST', body: m.body, cache: 'no-store', credentials: 'same-origin', keepalive: true,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
   }
   function next() { for (var k in asked) { var m = asked[k]; delete asked[k]; return m; } }
-  function press(b) {
-    var on = !b.classList.contains('on'), q = new URLSearchParams();
-    b.classList.toggle('on', on);
-    b.classList.toggle('off', !on);
-    b.textContent = on ? 'ON' : 'OFF';
+  function tell(b) {
+    var on = b.classList.contains('on') ? '1' : '0', q = new URLSearchParams();
+    if (b.type === 'button') { b.previousElementSibling.value = on; return; }
     [].forEach.call(b.form.querySelectorAll('input[name]'), function (i) { q.append(i.name, i.value); });
-    q.append('on', on ? '1' : '0');
-    var url = b.form.getAttribute('action'), key = url + ' ' + q.get('k');
+    q.append('on', on);
+    queue(b.form.getAttribute('action'), q.get('k'), q);
+  }
+  function queue(url, k, q, then) {
+    var key = url + ' ' + k;
     delete asked[key];
     asked[key] = { url: url, body: q.toString() };
     swap = null;
     from = turn;
+    if (then) said = true;
     if (!sending) send();
   }
+  /* A drop-down of a form.now: the choice counts at once. The page's own text is brought into line, so
+     that the board's answer, which says the same, doesn't have to be shown. */
+  document.addEventListener('change', function (e) {
+    var s = e.target, f = s.form;
+    if (s.tagName !== 'SELECT' || !f || !f.classList.contains('now')) return;
+    [].forEach.call(s.options, function (o) { o.toggleAttribute('selected', o.selected); });
+    queue(f.getAttribute('action'), s.name, new URLSearchParams([[s.name, s.value]]), true);
+  });
   function send() {
     var late;
     function all(got) {
@@ -107,9 +126,11 @@
       all().then(ok, no);
     }).then(function (got) {
       done();
+      if (said && from === turn) saved();
+      said = false;
       if (from === turn) { swap = got; settle(); }
     }, function () {                     /* the page as the board has it */
-      done(); asked = {};
+      done(); asked = {}; said = false;
       if (from === turn) location.reload();
     });
   }
@@ -128,31 +149,33 @@
   }
   function lift(e) {
     if (!held || !e.isPrimary) return;
-    var b = held;
+    var b = held, r = b.getBoundingClientRect(), x = e.clientX, y = e.clientY, near = 24;
     held = null; lifted = Date.now();
-    if (e.type === 'pointercancel') press(b);      /* it was a scroll, not a press */
+    /* a scroll, or a finger that slid off the button, was not a press: nothing is sent */
+    if (e.type === 'pointercancel' || x < r.left - near || x > r.right + near || y < r.top - near || y > r.bottom + near) flip(b);
+    else tell(b);
     settle();
   }
   document.addEventListener('pointerup', lift);
   document.addEventListener('pointercancel', lift);
   document.addEventListener('submit', function (e) {
     var b = e.target.querySelector('button.oo');
-    if (!b || e.defaultPrevented) return;
+    if (!b || b.type === 'button' || e.defaultPrevented) return;
     e.preventDefault();
-    if (!held && Date.now() - lifted > 700) press(b);      /* the keyboard; a finger was dealt with when it touched */
+    if (!held && Date.now() - lifted > 700) { flip(b); tell(b); }      /* the keyboard; a finger was dealt with when it touched */
   });
   addEventListener('pagehide', function () { for (var m; (m = next());) post(m).catch(function () {}); });
 
   /* ---- changes that are not saved ----
      A form is compared with how it stood when the page was first touched, after its own script has set it
-     up. It is asked about only if its button says Save (or Change, or Link), or if it has data-ask: a
+     up. It is asked about only if its button says Save (or Change board password, or Link), or if it has data-ask: a
      message, which would be lost but must not be sent by leaving the page. */
   function forms() {
     return [].filter.call(document.querySelectorAll('main form'), function (f) { return f.dataset.ask || saver(f); });
   }
   function saver(f) {
     return [].filter.call(f.querySelectorAll('button.send,.savebar button'), function (b) {
-      return b.type === 'submit' && b.form === f && /^(Save|Change|Link)$/.test(b.textContent);
+      return b.type === 'submit' && b.form === f && /^(Save|Change board password|Link)$/.test(b.textContent);
     })[0];
   }
   function stands(f) { return new URLSearchParams(new FormData(f)).toString(); }
@@ -198,23 +221,30 @@
     try { at = +sessionStorage.getItem('saved'); sessionStorage.removeItem('saved'); } catch (x) {}
     if (!at || Date.now() - at > 15000 || !nav || nav.type !== 'navigate' || !nav.redirectCount ||
         !document.querySelector('nav') || document.querySelector('meta[http-equiv],.undo')) return;
-    var s = document.createElement('div');
+    saved();
+  });
+  function saved() {
+    var s = document.querySelector('.saved');
+    if (s) s.remove();
+    s = document.createElement('div');
     s.className = 'undo saved';
     s.setAttribute('role', 'status');
     s.innerHTML = '<b>Saved</b>';
     document.body.append(s);
     timeout(function () { s.remove(); }, 2000);
-  });
+  }
 
   ['pointerdown', 'keydown', 'focusin'].forEach(function (n) { document.addEventListener(n, note, true); });
 
   document.addEventListener('pointerdown', function (e) {
     var b = e.isPrimary && !e.button && button(e);
-    if (b) { held = b; press(b); return; }
+    if (b) { held = b; flip(b); return; }
     var a = e.isPrimary && !e.button && link(e);
     if (a) early = { url: a.href, at: Date.now(), p: load(a.href) };
   });
   document.addEventListener('click', function (e) {
+    var o = button(e);      /* the keyboard on a button that doesn't send */
+    if (o && o.type === 'button' && !held && Date.now() - lifted > 700) { flip(o); tell(o); }
     var any = e.target.closest && e.target.closest('a[href]'), a = link(e), f;
     if (!any || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     if (!any.target && !any.hasAttribute('download') && (f = changed())) {
