@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 17.
+/* TurboDMD Family web style, version 18.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -208,15 +208,12 @@ button.ibtn{flex:none;display:flex;align-items:center;justify-content:center;wid
 .sheet p{margin:10px 0;font-size:17px}.sheet p+.wide{margin-top:14px}
 @media(max-width:350px){.mform .rad{gap:10px}}
 .uup{margin:0 0 4px;padding:12px 14px;border-radius:12px;font-weight:600}.uup,.banner.uup{background:#ffb300;border-color:#ffb300;color:#111}.banner.uup b{color:#111}
-/* --- version 13: OFF is grey (red means careful), pages without Save, Previous and Next, recent messages, a clock time. --- */
+/* --- version 13: OFF is grey (red means careful), pages without Save, Previous and Next, a clock time. --- */
 .drow form,form.drow{margin:0}
 #dk1{display:none}.drow:has(button.on)~#dk1{display:block}.drow:has(button.on)~#dk0{display:none}
 .eight .srow{min-height:58px}
 .pager{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:60px}.pager .btn{margin:0;min-width:104px;text-align:center}.pager small{white-space:nowrap}
 .btn.none{visibility:hidden}.srow.pad{visibility:hidden}
-.title.side{display:flex;align-items:center;justify-content:space-between}
-button.recb{min-height:44px;margin:-18px 0 -4px;padding:0 32px 0 12px;border:1px solid var(--line);border-radius:8px;background:var(--card) var(--dd) no-repeat right 10px center/12px 8px;color:var(--text);font-size:16px}
-.sheet .srow{min-height:54px}.sheet .stack{margin-bottom:12px}
 .f input[type=time]{-webkit-appearance:none;appearance:none;min-width:0;min-height:42px}.f input::-webkit-date-and-time-value{text-align:left}.f input::-webkit-calendar-picker-indicator{filter:invert(1)}.f input[type=time]::-webkit-calendar-picker-indicator{display:none}
 .f label.hide{display:none}
 /* six or seven groups on one screen: rows as tall as the screen allows */

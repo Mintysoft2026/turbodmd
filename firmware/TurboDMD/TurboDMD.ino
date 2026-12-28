@@ -1172,13 +1172,14 @@ void loadFeatures() {
   adminPass    = prefs.getString("apass", ADMIN_PASS);
   wifiSsid     = prefs.getString("wssid", ""); setupDone = prefs.getBool("wnew", false);
   wifiPass     = prefs.getString("wpass", "");
-  static const char* const GONE_2101[] = {"fStock", "stIdx", "stShr", "fbComps", "fbTeams", "fbOnly", "fbGoals"};      // 2.10.0 only: the stock market, and choosing competitions and teams
-  bool hadGone = false; for (auto k : GONE_2101) hadGone |= prefs.isKey(k);
+  static const char* const GONE[] = {"fStock", "stIdx", "stShr", "fbComps", "fbTeams", "fbOnly", "fbGoals",      // 2.10.0 only: the stock market, and choosing competitions and teams
+                                     "wmRecent"};                                                              // 2.13.0 and 2.14.0: recent messages
+  bool hadGone = false; for (auto k : GONE) hadGone |= prefs.isKey(k);
   prefs.end();
   if (!hostName.length()) hostName = DEFAULT_HOSTNAME;
   if (hadGone) {
     prefs.begin("runboard", false);
-    for (auto k : GONE_2101) if (prefs.isKey(k)) prefs.remove(k);
+    for (auto k : GONE) if (prefs.isKey(k)) prefs.remove(k);
     prefs.end();
   }
   if (before210) upgradeTo210();

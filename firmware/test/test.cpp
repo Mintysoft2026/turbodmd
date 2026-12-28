@@ -1783,7 +1783,7 @@ void v212tests(bool upgraded) {
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }
 
-// 2.13.0: the rest of the usability review: recent messages, an exact time, the weather's place by name, lists that keep still,
+// 2.13.0: the rest of the usability review: an exact time, the weather's place by name, lists that keep still,
 // a page for the board password and choices kept without a Save (the buttons themselves are tried in a browser)
 void v213tests(bool upgraded) {
   std::cout << (upgraded ? "2.13.0 on a board upgraded from 2.12.0\n" : "2.13.0 on a new board\n");
@@ -1795,20 +1795,11 @@ void v213tests(bool upgraded) {
   server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; darkOn = false; testActive = false; WiFi.connected = true; restartPending = false; exitNote();
   auto page = [&](const std::string& p) { server.page("GET", p.c_str()); return server.lastBody; };
   if (upgraded) CHECK(featWeather && wxPlace == "LEEDS" && ordText() == "c45,a60,b30,c20,a20,b45" && haOn == "\nsensor.a\nsensor.b\n" && adminPass == "pauls-own-pass" && tzName == "Europe/Paris");
-  // ---- recent messages ----
+  // ---- a message for an exact time (the recent messages of 2.13.0 are gone, and what was kept of them) ----
   auto send = [&](const char* text, std::map<std::string, std::string> more) { std::map<std::string, std::string> a = {{"text",text},{"as","dmd"},{"font","classic"},{"size","small"},{"colour","green"},{"hold_n","5"},{"hold_unit","minutes"},{"when","now"}};
     for (auto& m : more) a[m.first] = m.second; server.page("POST", "/message", a); };
-  CHECK(wmRecent.empty() && !has(page("/message"), ">Recent<"));
-  for (const char* m : {"One", "Two <b>&", "Three", "Four", "Five", "Six"}) send(m, {});
-  send("Three", {{"font","arcade"},{"colour","red"}});                               // the same words again: to the top, not twice
-  CHECK(wmRecent.size() == 5 && wmRecent[0].text == "Three" && wmRecent[1].text == "Six" && wmRecent[4].text == "Two <b>&");
-  CHECK(has(page("/message"), ">Recent</button>") && has(server.lastBody, "Two &lt;b>&amp;") && !has(server.lastBody, "Two <b>&"));
-  server.page("GET", "/message", {{"again","0"}}); CHECK(has(server.lastBody, ">Three</textarea>") && has(server.lastBody, "value=arcade selected"));
-  for (const char* bad : {"9", "-1", ""}) { server.page("GET", "/message", {{"again",bad}}); CHECK(server.lastCode == 200); }
-  send("Dinner", {{"as","vesta"},{"flap","0"},{"strategy","row"},{"vcolour","red"},{"vmin","15"}});
-  server.page("GET", "/message", {{"again","0"}}); CHECK(has(server.lastBody, "value=vesta checked") && has(server.lastBody, "name=flap value=0>") && has(server.lastBody, "value=row selected") && has(server.lastBody, "value=15 selected"));
-  { std::string kept = prefPut()["wmRecent"]; t["wmRecent"] = kept; loadWaiting(); CHECK(wmRecent.size() == 5 && wmRecent[0].text == "Dinner" && wmRecent[0].as == 1 && !wmRecent[0].flap); t["wmRecent"] = "{broken"; loadWaiting(); CHECK(wmRecent.empty()); t["wmRecent"] = kept; loadWaiting(); t.erase("wmRecent"); }      // through a restart
-  CHECK(!server.routes.count("GET /message/forget")); server.page("POST", "/message/forget"); CHECK(wmRecent.empty() && prefPut()["wmRecent"] == "[]" && !has(page("/message"), ">Recent<"));
+  t["wmRecent"] = "[{\"t\":\"Private\"}]"; prefRemoved().clear(); loadFeatures(); CHECK(prefRemoved().count("wmRecent")); t.erase("wmRecent");
+  send("Dinner", {}); CHECK(!has(page("/message"), "Recent") && !has(server.lastBody, "Dinner") && has(server.lastBody, "<div class=title>Display a message</div>") && !server.routes.count("POST /message/forget") && !prefPut().count("wmRecent"));
   exitNote();
   // ---- a message for an exact time ----
   { wmWaiting.clear(); time_t now = time(nullptr); struct tm a, b; localtime_r(&now, &a);
