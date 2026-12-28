@@ -1,5 +1,5 @@
 // Made by tools/make_assets.py from family.css. Do not edit by hand.
-// SHA-256 of family.css: cd58435a3d9ca03c6d0334afe5b5ebcc2bb7ee4a9dba59ab0c879a4a523dfe79
+// SHA-256 of family.css: 5457cbedfc6ca51ad4489299b72e1e38770443915ede9f4140fd58cf54474a17
 const char FAMILY_CSS[] PROGMEM =
   ":root{--bg:#0d0f14;--card:#191c25;--line:#2c3140;--text:#eceef2;--dim:#aeb4c2;--field:#0d0f14;--alt:#333949;--accent:#ffb300;--on-accent:#111;--ok:#6fdc8c;--bad:#ff8f8f;--danger:#a12b2b}\n"
   "*{box-sizing:border-box}\n"
@@ -63,8 +63,8 @@ const char FAMILY_CSS[] PROGMEM =
   ".cogb{flex:0 0 44px;height:44px;border-radius:8px;background:var(--alt);color:var(--text);display:flex;align-items:center;justify-content:center}\n"
   ".cogb.na{background:#20232d;color:#5a6070}\n"
   "button.oo{flex:0 0 64px;width:64px;height:44px;min-height:44px;margin:0;padding:0;border-radius:8px;font-weight:700;font-size:15px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}\n"
-  "button.oo.on{background:#1f8a3b;color:#fff}button.oo.off{background:#b3261e;color:#fff}\n"
-  "button.oo.na{background:#2a2e3a;color:#6d7384;cursor:default}\n"
+  "button.oo.on{background:#1f8a3b;color:#fff}button.oo.off{background:#545c70;color:#fff}\n"
+  "button.oo.na{background:#20232d;color:#6d7384;cursor:default}\n"
   ".st-ok{color:var(--ok)!important}.st-bad{color:var(--bad)!important}\n"
   ".pill{display:inline-block;border-radius:999px;padding:4px 12px;font-weight:700;font-size:14px;background:var(--alt);color:var(--dim)}\n"
   ".pill.ok{background:#12381f;color:var(--ok)}.pill.bad{background:#421a1a;color:var(--bad)}\n"
@@ -193,4 +193,15 @@ const char FAMILY_CSS[] PROGMEM =
   ".ibtn svg{width:26px;height:26px}\n"
   ".sheet p{margin:10px 0;font-size:17px}.sheet p+.wide{margin-top:14px}\n"
   "@media(max-width:350px){.mform .rad{gap:10px}}\n"
-  ".uup{margin:0 0 4px;padding:12px 14px;border-radius:12px;font-weight:600}.uup,.banner.uup{background:#ffb300;border-color:#ffb300;color:#111}.banner.uup b{color:#111}\n";
+  ".uup{margin:0 0 4px;padding:12px 14px;border-radius:12px;font-weight:600}.uup,.banner.uup{background:#ffb300;border-color:#ffb300;color:#111}.banner.uup b{color:#111}\n"
+  ".drow form,form.drow{margin:0}\n"
+  "#dk1{display:none}.drow:has(button.on)~#dk1{display:block}.drow:has(button.on)~#dk0{display:none}\n"
+  ".eight .srow{min-height:58px}\n"
+  ".pager{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:60px}.pager .btn{margin:0;min-width:104px;text-align:center}.pager small{white-space:nowrap}\n"
+  ".btn.none{visibility:hidden}.srow.pad{visibility:hidden}\n"
+  ".title.side{display:flex;align-items:center;justify-content:space-between}\n"
+  "button.recb{min-height:44px;margin:-18px 0 -4px;padding:0 32px 0 12px;border:1px solid var(--line);border-radius:8px;background:var(--card) var(--dd) no-repeat right 10px center/12px 8px;color:var(--text);font-size:16px}\n"
+  ".sheet .srow{min-height:54px}.sheet .stack{margin-bottom:12px}\n"
+  ".f input[type=time]{-webkit-appearance:none;appearance:none;min-width:0;min-height:42px}.f input::-webkit-date-and-time-value{text-align:left}.f input::-webkit-calendar-picker-indicator{filter:invert(1)}.f input[type=time]::-webkit-calendar-picker-indicator{display:none}\n"
+  ".f label.hide{display:none}\n"
+  ".tight .srow{min-height:45px;min-height:clamp(45px,calc((100dvh - 345px)/7),60px);padding:0}.tight .srow .ic{flex-basis:36px;height:36px}.tight .oo,.tight .cogb{height:40px;min-height:40px}.tight~.gauge .fullmsg~*{display:none}.tight .pager{min-height:45px}.tight .pager .btn{min-height:40px;padding:8px 10px}\n";

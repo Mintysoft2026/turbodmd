@@ -136,16 +136,16 @@ void v12tests() {
   // the dark period (2.5.0; before that a brightness schedule with six periods)
   { CHECK(parseHHMM("8") == 480 && parseHHMM("08:30") == 510 && parseHHMM("24:00") == 1440 && parseHHMM("25:00") == -1 && parseHHMM("x") == -1 && parseHHMM("") == -1);
     // the form on the Board setup page: brightness and the dark period
-    auto post = [&](std::map<std::string, std::string> a) { a["dark"] = "1"; a["bright"] = "50"; server.args = a; server.routes["POST /display"](); };
+    auto post = [&](std::map<std::string, std::string> a) { a["k"] = "dark"; a["bright"] = "50"; server.args = a; server.routes["POST /display"](); };
     std::map<std::string, std::string> bd = {{"holdmin","10"},{"bright","50"},{"animevery","5"},{"animspeed","100"},{"flipms","60"},{"flipsteps","12"},{"clkmhz",std::to_string(clkMHz)},{"latblank",std::to_string(latBlank)}};
     if (clkPhase) bd["clkphase"] = "1";
     server.args = bd; server.routes["POST /display"]();
     std::map<std::string, std::string> bs;
-    bs["dark_on"] = "1"; bs["dark_from"] = "22:00"; bs["dark_to"] = "07:00";
+    bs["on"] = "1"; bs["dark_from"] = "22:00"; bs["dark_to"] = "07:00";
     post(bs); CHECK(darkOn && darkFrom == 1320 && darkTo == 420 && brightnessPct() == 50);
     bs["dark_from"] = "22:10"; bs["dark_to"] = "nonsense"; post(bs); CHECK(darkOn && darkFrom == 1320 && darkTo == 420);      // only the half hours offered
     server.request("GET", "/display", "", ""); CHECK(server.lastBody.find("Dark period") != std::string::npos && server.lastBody.find("Use a schedule") == std::string::npos);
-    server.request("GET", "/display", "", ""); CHECK(server.lastBody.find("<option selected>22:00") != std::string::npos && server.lastBody.find("id=dk checked") != std::string::npos);
+    server.request("GET", "/display", "", ""); CHECK(server.lastBody.find("<option selected>22:00") != std::string::npos && server.lastBody.find("class='oo on'>ON") != std::string::npos);
     // the dark period blanks the screen; a message wakes it to 40 %
     time_t nowT = time(nullptr); struct tm nt; localtime_r(&nowT, &nt); int m = nt.tm_hour * 60 + nt.tm_min;
     brightness = 200; darkOn = true; darkFrom = m; darkTo = (m + 120) % 1440; wakeSet = false; tick(1100);
@@ -155,7 +155,7 @@ void v12tests() {
     darkFrom = (m + 120) % 1440; darkTo = (m + 240) % 1440; tick(1100); CHECK(dma->bright == 200 && !screenDark());            // outside the two times: on
     darkFrom = m; darkTo = m; tick(1100); CHECK(dma->bright == 200);                                                           // the same time twice: never dark
     darkFrom = m; darkTo = (m + 120) % 1440; tick(1100); CHECK(dma->bright == 0);
-    bs.erase("dark_on"); post(bs); CHECK(!darkOn);
+    bs["on"] = "0"; post(bs); CHECK(!darkOn);
     server.request("GET", "/display", "", ""); CHECK(server.lastBody.find("Screen stays on all the time") != std::string::npos);
     exitNote(); brightness = 128; darkFrom = 0; darkTo = 480; applyBrightness(true); }
   // diagnostics
@@ -243,11 +243,11 @@ void familytests() {
   // every page, and the tab it belongs to (2.9.0: four tabs)
   const std::vector<const char*> PAGES = {"/", "/message", "/message/scheduled", "/display", "/display/order", "/display/clock", "/feeds", "/feeds/builtin", "/feeds/set?f=0", "/feeds/set?f=2", "/feeds/set?f=3", "/feeds/source?src=h",
     "/settings", "/settings/miniclock", "/settings/splash", "/settings/panel", "/settings/tests", "/settings/system", "/files", "/files/animations", "/files/fonts",
-    "/wifi", "/wifi/network", "/wifi/password", "/wifi/name", "/wifi/timezone", "/updates", "/diag", "/diag/report", "/info"};
+    "/wifi", "/wifi/network", "/settings/password", "/wifi/name", "/updates", "/diag", "/diag/report", "/info"};
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.12.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.13.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -259,7 +259,7 @@ void familytests() {
       size_t on = nav.find(" class=on>"); if (on != std::string::npos) { size_t h = nav.rfind("href=", on); lit = nav.substr(h + 5, on - h - 5); } CHECK(nav.find(" class=on", on + 1) == std::string::npos); }
     CHECK(names == "Home|Settings|Firmware<br>update|About|" && lit == tabOf(p));
     if (names != "Home|Settings|Firmware<br>update|About|" || lit != tabOf(p)) std::cout << "  menu on " << p << ": " << names << " " << lit << "\n";
-    CHECK(has(b, "href='/family.css?v=" FW_VERSION "'") && has(b, "src='/tabs.js?v=" FW_VERSION "'") && has(b, "<a class=brand href=/><img src='/logo.png?v=" FW_VERSION "' width=480 height=120 style='aspect-ratio:4/1'") && has(b, "<footer>TurboDMD v" FW_VERSION " &middot; TD-A3A4A5") && has(b, "Sign out") == (std::string(p) == "/diag"));   // 2.4.0: Sign out on Diagnostics only
+    CHECK(has(b, "href='/family.css?v=" FW_VERSION "'") && has(b, "src='/tabs.js?v=" FW_VERSION "'") && has(b, "<a class=brand href=/><img src='/logo.png?v=" FW_VERSION "' width=480 height=120 style='aspect-ratio:4/1'") && has(b, "<footer>TurboDMD v" FW_VERSION " &middot; TD-A3A4A5") && has(b, "Sign out") == (std::string(p) == "/settings/password"));   // 2.13.0: Sign out with the board password only
     CHECK(has(b, "<body class=one>"));
     CHECK(!has(b, "Runboard") && !has(b, "runboard") && !has(b, "RUNBOARD") && !has(b, "coreboard") && !has(b, "corekeeper"));
     if (has(b, "unboard")) std::cout << "  old name on " << p << "\n";
@@ -295,10 +295,10 @@ void familytests() {
   server.page("GET", "/"); CHECK(!has(server.lastBody, "No animation"));                               // said once
   // --- Home: warning until the starting password is changed, update banner, pause and restart ---
   adminPass = ADMIN_PASS; updAvail = false; otaPending = false;
-  server.page("GET", "/"); CHECK(has(server.lastBody, "Change the password") && !has(server.lastBody, "is available"));
-  { bool found = false; for (auto& p : diagProblems()) if (p.indexOf("starting password") >= 0) found = true; CHECK(found); }
+  server.page("GET", "/"); CHECK(has(server.lastBody, "Change the board password") && !has(server.lastBody, "is available"));
+  { bool found = false; for (auto& p : diagProblems()) if (p.indexOf("still the starting one") >= 0) found = true; CHECK(found); }
   adminPass = "something-else"; updAvail = true; updLatest = "2.6";
-  server.page("GET", "/"); CHECK(!has(server.lastBody, "Change the password") && has(server.lastBody, "Version 2.6 is available"));
+  server.page("GET", "/"); CHECK(!has(server.lastBody, "Change the board password") && has(server.lastBody, "Version 2.6 is available"));
   otaPending = true; server.page("GET", "/"); CHECK(!has(server.lastBody, "trial") && !has(server.lastBody, "is available")); otaPending = false; updAvail = false; updLatest = "";
   brightness = 128; applyBrightness(true); CHECK(dma->bright == 128);
   server.page("POST", "/system", {{"a","pause"}}); CHECK(displayPaused && dma->bright == 0 && showingText() == "paused (panel dark)");
@@ -456,7 +456,7 @@ void familytests() {
       server.authOk = true;
       server.page("GET", "/settings"); CHECK(has(server.lastBody, "Mini clock setup") && has(server.lastBody, "href=\"/settings/miniclock\""));
       server.page("GET", "/settings/miniclock"); CHECK(has(server.lastBody, "<body class=one>") && has(server.lastBody, "Show mini clock") && has(server.lastBody, "Mini clock size") && !has(server.lastBody, "olour"));
-      server.page("POST", "/settings/miniclock", {{"size","1"}}); CHECK(alwaysClock && clockLarge && server.sent["Location"] == "/settings");
+      server.page("POST", "/settings/miniclock", {{"size","1"}}); CHECK(alwaysClock && clockLarge && server.sent["Location"] == "/settings/miniclock");
       server.page("POST", "/settings/miniclock", {{"size","0"}}); CHECK(alwaysClock && !clockLarge);
       server.page("POST", "/settings/miniclock", {{"k","clock"}}); CHECK(!alwaysClock && !clockLarge && server.sent["Location"] == "/settings/miniclock"); server.page("POST", "/settings/miniclock", {{"k","clock"}}); CHECK(alwaysClock);
       server.page("GET", "/feeds/setup"); CHECK(server.sent["Location"] == "/settings/miniclock");
@@ -540,7 +540,7 @@ void familytests() {
     server.page("GET", "/diag.txt"); CHECK(server.lastCode == 303);
     server.page("GET", "/family.css"); CHECK(server.lastCode == 200); server.page("GET", "/logo.png"); CHECK(server.lastCode == 200);
     server.page("GET", "/login"); CHECK(server.lastCode == 200 && has(server.lastBody, "Keep me signed in") && has(server.lastBody, ">Show</button>") && has(server.lastBody, "autocomplete=current-password") && !has(server.lastBody, "<nav>"));
-    server.page("POST", "/login", {{"password","Open Sesame"},{"keep","1"}}); CHECK(server.lastCode == 200 && has(server.lastBody, "Wrong password") && !server.sent.count("Set-Cookie"));
+    server.page("POST", "/login", {{"password","Open Sesame"},{"keep","1"}}); CHECK(server.lastCode == 200 && has(server.lastBody, "Wrong board password") && !server.sent.count("Set-Cookie"));
     server.page("POST", "/login", {{"password","open sesame"},{"keep","1"}});
     std::string ck = server.sent["Set-Cookie"]; CHECK(server.lastCode == 303 && server.sent["Location"] == "/" && ck.rfind("td=", 0) == 0 && has(ck, "Max-Age=31536000") && has(ck, "HttpOnly"));
     std::string tok = ck.substr(3, 32); CHECK(tok.find(';') == std::string::npos);
@@ -572,10 +572,10 @@ void familytests() {
       tok = last; }
     // changing the password signs every device out
     server.headers["Cookie"] = "td=" + tok;
-    server.page("POST", "/wifi", {{"a","pass"},{"p1","secret1 "},{"p2","secret1 "}}); CHECK(has(server.lastBody, "NOT changed: the password has a space") && adminPass == "open sesame");
-    server.page("POST", "/wifi", {{"a","pass"},{"p1","secret1"},{"p2","secret2"}}); CHECK(has(server.lastBody, "NOT changed: the two passwords") && adminPass == "open sesame");
-    server.page("POST", "/wifi", {{"a","pass"},{"p1","abc"},{"p2","abc"}}); CHECK(has(server.lastBody, "NOT changed: the password needs at least 6") && adminPass == "open sesame" && !restartPending);
-    server.page("POST", "/wifi", {{"a","pass"},{"p1","secret1"},{"p2","secret1"}}); CHECK(has(server.lastBody, "Password changed") && adminPass == "secret1" && restartPending);
+    server.page("POST", "/settings/password", {{"p1","secret1 "},{"p2","secret1 "}}); CHECK(has(server.lastBody, "NOT changed: the board password has a space") && adminPass == "open sesame");
+    server.page("POST", "/settings/password", {{"p1","secret1"},{"p2","secret2"}}); CHECK(has(server.lastBody, "NOT changed: the two board passwords") && adminPass == "open sesame");
+    server.page("POST", "/settings/password", {{"p1","abc"},{"p2","abc"}}); CHECK(has(server.lastBody, "NOT changed: the board password needs at least 6") && adminPass == "open sesame" && !restartPending);
+    server.page("POST", "/settings/password", {{"p1","secret1"},{"p2","secret1"}}); CHECK(has(server.lastBody, "Board password changed") && adminPass == "secret1" && restartPending);
     restartPending = false; server.page("GET", "/"); CHECK(server.lastCode == 303);
     server.headers.clear(); server.authOk = true; }
   // --- Wi-Fi page: name on the network and time zone ---
@@ -586,9 +586,9 @@ void familytests() {
   restartPending = false; drawStartupInfo(); testActive = false; server.page("GET", "/wifi/name"); CHECK(has(server.lastBody, "value=\"gamesroom\"")); server.page("GET", "/wifi"); CHECK(has(server.lastBody, "gamesroom.local"));
   hostName = "turbodmd"; saveFeatures();
   CHECK(tzName == "Europe/London" && String(tzPosix()) == "GMT0BST,M3.5.0/1,M10.5.0");
-  server.page("POST", "/wifi", {{"a","tz"},{"tz","America/New_York"}}); CHECK(tzName == "America/New_York" && String(tzPosix()) == "EST5EDT,M3.2.0,M11.1.0" && prefPut()["tz"] == "America/New_York");
-  server.page("POST", "/wifi", {{"a","tz"},{"tz","Mars/Olympus"}}); CHECK(tzName == "America/New_York");
-  server.page("GET", "/wifi/timezone"); CHECK(has(server.lastBody, "value=\"America/New_York\" selected"));
+  server.page("POST", "/display/clock", {{"tz","America/New_York"}}); CHECK(tzName == "America/New_York" && String(tzPosix()) == "EST5EDT,M3.2.0,M11.1.0" && prefPut()["tz"] == "America/New_York");
+  server.page("POST", "/display/clock", {{"tz","Mars/Olympus"}}); CHECK(tzName == "America/New_York");
+  server.page("GET", "/display/clock"); CHECK(has(server.lastBody, "value=\"America/New_York\" selected"));
   tzName = "Europe/London"; saveFeatures();
   // --- setup hotspot page: no menu, clear messages ---
   apMode = true; wifiSsid = "";
@@ -657,8 +657,8 @@ void v23tests(bool upgraded) {
   for (auto p : {"/", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system"}) {
     server.page("GET", p); const std::string& b = server.lastBody;
     CHECK(server.lastCode == 200 && has(b, "<body class=one>") && has(b, "<span>About</span></a></nav>") && has(b, "<div id=splash><img src='/logo.png") && has(b, "Version " FW_VERSION "</div>") && has(b, "},3000)"));
-    server.page("GET", "/diag"); CHECK(server.lastCode == 200 && has(server.lastBody, "action=/logout><button class=alt>Sign out"));   // 2.4.0: Sign out on Diagnostics only
-    for (const char* q : {"/", "/files", "/settings", "/feeds", "/wifi", "/diag/report"}) { server.page("GET", q); CHECK(server.lastCode == 200 && !has(server.lastBody, "Sign out")); }
+    server.page("GET", "/settings/password"); CHECK(server.lastCode == 200 && has(server.lastBody, "action=/logout") && has(server.lastBody, ">Sign out</button>"));   // 2.13.0: Sign out with the board password only
+    for (const char* q : {"/", "/files", "/settings", "/feeds", "/wifi", "/diag", "/diag/report"}) { server.page("GET", q); CHECK(server.lastCode == 200 && !has(server.lastBody, "Sign out")); }
     if (server.lastCode != 200) std::cout << "  page " << p << "\n";
   }
   // --- Home: the panel's picture, two rows, no heading and no "Showing" line ---
@@ -668,7 +668,7 @@ void v23tests(bool upgraded) {
   { brightness = 26; applyBrightness(true); drawClock(); server.page("GET", "/preview.bmp");            // a dim panel, a bright picture
     int lit = 0; for (size_t i = 54 + 1024; i < server.lastBody.size(); i++) if ((uint8_t)server.lastBody[i] == 0xF0) lit++; CHECK(lit > 150); brightness = 128; applyBrightness(true); }
   // --- splash: on or off, and how long ---
-  server.page("POST", "/settings/splash", {{"splash_secs","8"}}); CHECK(splashSecs == 8 && server.sent["Location"] == "/settings");
+  server.page("POST", "/settings/splash", {{"splash_secs","8"}}); CHECK(splashSecs == 8 && server.sent["Location"] == "/settings/splash");
   server.page("GET", "/settings"); CHECK(has(server.lastBody, "},8000)") && has(server.lastBody, "8 seconds"));
   server.page("POST", "/settings/splash", {{"k","splash"}}); CHECK(!splashOn); server.page("GET", "/"); CHECK(!has(server.lastBody, "id=splash"));
   server.page("POST", "/settings/splash", {{"k","splash"}}); server.page("POST", "/settings/splash", {{"splash_secs","99"}}); CHECK(splashOn && splashSecs == 10);
@@ -814,10 +814,10 @@ void v25tests(bool upgraded) {
     CHECK(server.lastCode == 200 && has(b, "<div class=title>Board setup</div>") && !has(b, "class=hpv") && !has(b, "Showing") && !has(b, "Colours") && !has(b, "lights a dark"));
     CHECK(has(b, "<b>Display brightness</b><select name=bright>") && has(b, "<option value=80 selected>80%</option>") && has(b, "<option value=10>10%</option>") && has(b, "<option value=100>100%</option>"));
     CHECK(has(b, "<b>Dark period</b>") && b.find("<b>Display brightness</b>") < b.find("<b>Dark period</b>") && !has(b, "/display/"));       // 2.9.0: on this page, below the brightness
-    CHECK(has(b, "type=checkbox name=dark_on value=1 id=dk" + std::string(upgraded ? " checked>" : ">")) && has(b, "Screen stays on all the time") && has(b, "Turn off the screen between these times"));
+    CHECK(has(b, upgraded ? "class='oo on'>ON" : "class='oo off'>OFF") && has(b, "Screen stays on all the time") && has(b, "Turn off the screen between these times"));
     CHECK(has(b, "name=dark_from") && has(b, "name=dark_to") && has(b, upgraded ? "<option selected>07:00</option>" : "<option selected>08:00</option>"));
     { server.page("GET", "/settings"); const std::string d = server.lastBody; server.page("GET", "/display"); CHECK(has(d, "/display/clock") && has(d, std::string("Run 18 &middot; Red &middot; ") + (upgraded ? "12h" : "24h"))); }
-    CHECK(!has(b, "What plays") && !has(b, "Display order") && !has(b, "Clock setup") && has(b, "class=actbar><button class=send>Save"));
+    CHECK(!has(b, "What plays") && !has(b, "Display order") && !has(b, "Clock setup") && !has(b, ">Save<"));          // 2.13.0: each choice is kept as it is made
     CHECK(!has(b, "name=clock24") && !has(b, "name=rgain") && !has(b, "name=sched")); }
   // --- the Clock page ---
   { server.page("GET", "/display/clock"); const std::string& b = server.lastBody;
@@ -849,11 +849,11 @@ void v25tests(bool upgraded) {
   server.page("POST", "/display/clock", {{"h24","1"},{"colour","red"},{"font","run"},{"size","18"}}); CHECK(clockFont == 0 && clockSize == 18 && clockCol == 0);
   // saving the Display page: brightness and the dark period, and nothing of the clock or the colours
   { int cm = colourMode;
-    server.page("POST", "/display", {{"bright","50"},{"dark","1"},{"dark_on","1"},{"dark_from","23:30"},{"dark_to","06:00"}}); CHECK(server.sent["Location"] == "/settings");
+    server.page("POST", "/display", {{"bright","50"},{"k","dark"},{"on","1"},{"dark_from","23:30"},{"dark_to","06:00"}}); CHECK(server.sent["Location"] == "/display");
     server.page("POST", "/display", {{"bright","60"},{"holdmin","10"},{"animevery","5"},{"animspeed","100"},{"flipms","60"},{"flipsteps","10"},{"clkmhz",std::to_string(clkMHz)},{"latblank",std::to_string(latBlank)},{"clock24","0"},{"cmode","2"}});
     CHECK(brightnessPct() == 60 && darkOn && darkFrom == 1410 && darkTo == 360 && clock24 && colourMode == cm && prefPutInt()["darkFrom"] == 1410);
     CHECK(scheduleStatus().startsWith("60%, screen off from 23:30 to 06:00"));
-    server.page("POST", "/display", {{"bright","80"},{"dark","1"},{"dark_from","00:00"},{"dark_to","08:00"}});
+    server.page("POST", "/display", {{"bright","80"},{"k","dark"},{"on","0"},{"dark_from","00:00"},{"dark_to","08:00"}});
     server.page("POST", "/display", {{"bright","80"},{"holdmin","10"},{"animevery","5"},{"animspeed","100"},{"flipms","60"},{"flipsteps","10"},{"clkmhz",std::to_string(clkMHz)},{"latblank",std::to_string(latBlank)}});
     CHECK(brightnessPct() == 80 && !darkOn && scheduleStatus() == "80%, screen on all the time"); restartPending = false; }
   // --- readings: a new one arrives switched off; on an upgraded board the ones it already shows are learnt first ---
@@ -933,19 +933,19 @@ void v26tests(bool upgraded) {
   // --- Board setup: brightness, then the dark period; no Messages panel ---
   { server.page("GET", "/display"); const std::string d = server.lastBody;
     CHECK(!has(d, "Local API") && !has(d, "port 7000") && !has(d, "name=key") && !has(d, "Flap flips") && !has(d, "name=holdmin"));
-    CHECK(server.lastCode == 200 && has(d, "name=dark_on") && has(d, "name=dark_from") && has(d, "name=dark_to") && has(d, "Turn off the screen between these times") && has(d, ">Save</button>"));
+    CHECK(server.lastCode == 200 && has(d, "name=k value=dark") && has(d, "name=dark_from") && has(d, "name=dark_to") && has(d, "Turn off the screen between these times") && !has(d, ">Save</button>"));
     server.page("GET", "/display/dark"); CHECK(server.lastCode == 303 && server.sent["Location"] == "/display");       // its old address
     if (upgraded) CHECK(has(d, "<option selected>23:00</option>") && has(d, "<option selected>06:30</option>"));
     bool on = darkOn; int f = darkFrom, t = darkTo;
-    server.page("POST", "/display", {{"bright","70"},{"dark","1"},{"dark_on","1"},{"dark_from","22:00"},{"dark_to","07:00"}}); CHECK(darkOn && darkFrom == 1320 && darkTo == 420);
+    server.page("POST", "/display", {{"bright","70"},{"k","dark"},{"on","1"},{"dark_from","22:00"},{"dark_to","07:00"}}); CHECK(darkOn && darkFrom == 1320 && darkTo == 420);
     server.page("POST", "/display", {{"bright","70"}}); CHECK(darkOn);         // from a page left open since 2.8.0
-    server.page("POST", "/display", {{"bright","70"},{"dark","1"},{"dark_from","22:00"},{"dark_to","07:00"}}); CHECK(!darkOn);
+    server.page("POST", "/display", {{"bright","70"},{"k","dark"},{"on","0"},{"dark_from","22:00"},{"dark_to","07:00"}}); CHECK(!darkOn);
     darkOn = on; darkFrom = f; darkTo = t; saveSettings(); }
   // --- Send a message: Send as DMD or Vestaboard ---
   { server.page("GET", "/message"); std::string b = server.lastBody;
     size_t as = b.find("<span>Send as</span>"), fo = b.find("<span>Font</span>");
     CHECK(as != std::string::npos && fo != std::string::npos && as < fo && has(b, "name=as value=dmd checked> DMD") && has(b, "name=as value=vesta> Vestaboard"));
-    CHECK(has(b, "<b>Virtual flip flaps</b><input type=checkbox name=flap value=1" + std::string(upgraded ? " checked>" : ">")));
+    CHECK(has(b, std::string("<b>Virtual flip flaps</b><input type=hidden name=flap value=") + (upgraded ? "1><button type=button class='oo on'>" : "0><button type=button class='oo off'>")));
     CHECK(has(b, "<span>Transition</span><select name=strategy>") && has(b, ">Column</option>") && has(b, ">Reverse column</option>") && has(b, ">Edges to centre</option>") && has(b, ">Row</option>") && has(b, ">Diagonal</option>") && has(b, ">Random</option>"));
     CHECK(has(b, "<span>Show a message for</span><select name=vmin>") && has(b, upgraded ? "<option value=20 selected>20 minutes</option>" : "<option value=10 selected>10 minutes</option>") && has(b, "<option value=1>1 minute</option>") && has(b, "<option value=45>45 minutes</option>"));
     CHECK(has(b, "<span>Text colour</span>") && has(b, "name=vcolour value=green") && has(b, "data-v=red") && has(b, "data-v=amber") && has(b, "<span>Display message for</span>"));
@@ -971,7 +971,7 @@ void v26tests(bool upgraded) {
     tick(4 * 60000); CHECK(noteMode); tick(61000); CHECK(!noteMode);
     // the page remembers the choices
     server.page("GET", "/message"); b = server.lastBody;
-    CHECK(has(b, "name=as value=vesta checked> Vestaboard") && has(b, "<option value=row selected>Row</option>") && has(b, "name=vcolour value=red") && has(b, "<option value=5 selected>5 minutes</option>") && has(b, "name=flap value=1 checked>"));
+    CHECK(has(b, "name=as value=vesta checked> Vestaboard") && has(b, "<option value=row selected>Row</option>") && has(b, "name=vcolour value=red") && has(b, "<option value=5 selected>5 minutes</option>") && has(b, "name=flap value=1><button type=button class='oo on'>"));
     // without flaps the letters arrive in the order of the transition; amber is red and green together
     server.page("POST", "/message", {{"text","HELLO"},{"as","vesta"},{"strategy","column"},{"vcolour","amber"},{"vmin","1"},{"when","now"}});
     CHECK(noteMode && revealing && !flipping && !flipEffect && noteTextPal == P_YELLOW); tick(3000); CHECK(!revealing && memcmp(shown, board, sizeof(board)) == 0);
@@ -1124,13 +1124,13 @@ void v27tests(bool upgraded) {
     CHECK(feedShownCount() == 0 || !feedIsOn(*std::find_if(feedPieces.begin(), feedPieces.end(), [](const FeedPiece& p) { return p.id == "spotify.track"; })));
     // Home: a button, only now that a source sends it; the drop-down comes once Spotify shows (2.9.0)
     { std::string b = page("/");
-      CHECK(has(b, "<button>Show Spotify now playing</button>") && has(b, "action=/playing") && !has(b, "Stop Spotify now playing") && !has(b, "Until the music stops") && page("/api/playing") == "{\"on\":false,\"can\":true,\"fb\":\"\",\"st\":\"\"}"); }
+      CHECK(has(b, "<button>Show Spotify &ldquo;Now Playing&rdquo;</button>") && has(b, "action=/playing") && !has(b, "Stop Spotify &ldquo;Now Playing&rdquo;") && !has(b, "Until the music stops") && page("/api/playing") == "{\"on\":false,\"can\":true,\"fb\":\"\",\"st\":\"\"}"); }
     server.page("POST", "/playing", {{"a","how"},{"how","2"}}); CHECK(playMode == 0);                    // a choice from an old page starts nothing
     playFor = 3; server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode == 1 && playFor == 0 && page("/api/playing") == "{\"on\":true,\"can\":true,\"fb\":\"\",\"st\":\"\"}");
     { std::string b = page("/"); CHECK(has(b, "<option value=0 selected>Until the music stops") && !has(b, "Show what's playing"));
       for (auto n : {"30 minutes", "1 hour", "2 hours", "Until I stop it"}) CHECK(has(b, n)); }
     server.page("POST", "/playing", {{"a","how"},{"how","2"}});
-    CHECK(server.lastCode == 303 && playMode == 2 && playFor == 2 && prefPutInt()["playFor"] == 2 && has(page("/"), "<button class=alt>Stop Spotify now playing</button>") && has(page("/"), "preview.bmp"));
+    CHECK(server.lastCode == 303 && playMode == 2 && playFor == 2 && prefPutInt()["playFor"] == 2 && has(page("/"), "<button class=alt>Stop Spotify &ldquo;Now Playing&rdquo;</button>") && has(page("/"), "preview.bmp"));
     tick(600);
     { int green = 0, lit = 0; for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { if (dma->R[y][x] || dma->G[y][x]) lit++; if (y >= 26 && y <= 28 && dma->G[y][x] == 255 && dma->R[y][x] == 0) green++; }
       CHECK(lit > 150 && green >= 3 * 15 && green < 3 * 40);                                             // the bar, about a fifth of the way along
@@ -1142,9 +1142,9 @@ void v27tests(bool upgraded) {
     tick(61000); CHECK(playMode == 0);                                                                   // two minutes of nothing does
     music(1, 10); showPlaying(4); music(0, 10); tick(600000); CHECK(playMode == 3);                      // until I stop it
     noteText("HELLO"); CHECK(noteMode && playMode == 3); exitNote(); tick(600); CHECK(playMode == 3);    // a message interrupts, then it is back
-    server.page("POST", "/playing", {{"a","stop"}}); CHECK(playMode == 0 && !has(page("/"), "Stop Spotify now playing"));
+    server.page("POST", "/playing", {{"a","stop"}}); CHECK(playMode == 0 && !has(page("/"), "Stop Spotify &ldquo;Now Playing&rdquo;"));
     // Home Assistant can supply it when Mintyserver does not; Mintyserver comes first when both do
-    feedClear(); useHa = haLinked = true; haUrl = "http://10.0.0.9:8123"; haToken = "t"; CHECK(!spotAvailable()); music(1, 5, 'h'); spotH = false; CHECK(!spotAvailable()); spotH = true; CHECK(spotSrc() == 1 && has(page("/"), "Show Spotify now playing"));
+    feedClear(); useHa = haLinked = true; haUrl = "http://10.0.0.9:8123"; haToken = "t"; CHECK(!spotAvailable()); music(1, 5, 'h'); spotH = false; CHECK(!spotAvailable()); spotH = true; CHECK(spotSrc() == 1 && has(page("/"), "Show Spotify &ldquo;Now Playing&rdquo;"));
     music(1, 5, 'm'); CHECK(spotSrc() == 0);
     featFeed = false; CHECK(spotSrc() == 1); useHa = haLinked = false; haUrl = haToken = ""; CHECK(!spotAvailable() && !has(page("/"), "Show what's playing"));
     showPlaying(4); CHECK(playMode == 0);
@@ -1252,11 +1252,11 @@ void v28tests(bool upgraded) {
   { auto inOrder = [&](const std::string& b, std::vector<const char*> want) { size_t at = 0; for (auto w : want) { size_t f = b.find(std::string("<b>") + w, at); if (f == std::string::npos) { std::cout << "  missing or out of order: " << w << "\n"; return false; } at = f + 1; } return true; };
     CHECK(inOrder(page("/"), {"Display order", "Feeds", "Display a message"}) && !has(server.lastBody, "Board setup") && !has(server.lastBody, "href=\"/what\""));
     CHECK(inOrder(page("/display"), {"Display brightness", "Dark period"}) && !has(server.lastBody, "Display order"));
-    CHECK(inOrder(page("/settings"), {"Clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings", "Diagnostics", "Splash screen"}) && !has(server.lastBody, "Display panel hardware") && !has(server.lastBody, "<b>Updates") && !has(server.lastBody, "<b>About"));
+    CHECK(inOrder(page("/settings"), {"Clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings", "Diagnostics", "Splash screen", "Board password"}) && !has(server.lastBody, "Display panel hardware") && !has(server.lastBody, "<b>Updates") && !has(server.lastBody, "<b>About"));
     CHECK(has(server.lastBody, upgraded ? "Brightness 70% &middot; Dark period 23:00 to 07:00" : "Brightness 80% &middot; Dark period off"));
-    CHECK(inOrder(page("/diag"), {"Panel tests", "Status report", "Display panel hardware", "Pause or restart"}) && has(server.lastBody, "Sign out") && !has(server.lastBody, "<textarea"));
+    CHECK(inOrder(page("/diag"), {"Panel tests", "Status report", "Display panel hardware", "Pause or restart"}) && !has(server.lastBody, "Sign out") && !has(server.lastBody, "<textarea"));
     CHECK(inOrder(page("/files"), {"Installed animations", "Installed fonts"}) && !has(server.lastBody, "Add"));
-    CHECK(inOrder(page("/wifi"), {"Network", "Admin password", "Name on the network", "Time zone"}) && has(server.lastBody, upgraded ? "gamesroom.local" : "turbodmd.local") && has(server.lastBody, "starting password") == !upgraded);
+    CHECK(inOrder(page("/wifi"), {"Network", "Name on the network"}) && !has(server.lastBody, "assword") && has(server.lastBody, upgraded ? "gamesroom.local" : "turbodmd.local") && has(page("/settings"), "Still the starting one") == !upgraded);
     CHECK(inOrder(page("/files/fonts"), {"Run", "Bold", "Classic", "Arcade", "Silkscreen", "Terminal"}));
     // the pictures on the fonts page are really there, and all different
     std::vector<std::string> seen; size_t at = 0; const std::string b = server.lastBody;
@@ -1276,7 +1276,7 @@ void v28tests(bool upgraded) {
           bool form = key[0] == 'a'; bool ok = server.routes.count("GET " + u) || (form && server.routes.count("POST " + u)); CHECK(ok); if (!ok) std::cout << "  dead link on " << p << ": " << u << "\n";
           if (!form && u.find('.') == std::string::npos && std::find(done.begin(), done.end(), u) == done.end() && std::find(todo.begin(), todo.end(), u) == todo.end()) todo.push_back(u); } } }
     CHECK(done.size() >= 27 && links > 100);
-    for (auto w : {"/display/order", "/display/clock", "/display", "/settings/miniclock", "/files/animations", "/files/fonts", "/wifi/network", "/wifi/password", "/wifi/name", "/wifi/timezone", "/updates", "/diag/report", "/settings/tests", "/settings/panel", "/settings/system", "/settings/splash", "/info"}) CHECK(std::find(done.begin(), done.end(), w) != done.end());
+    for (auto w : {"/display/order", "/display/clock", "/display", "/settings/miniclock", "/files/animations", "/files/fonts", "/wifi/network", "/settings/password", "/wifi/name", "/updates", "/diag/report", "/settings/tests", "/settings/panel", "/settings/system", "/settings/splash", "/info"}) CHECK(std::find(done.begin(), done.end(), w) != done.end());
     for (auto& d : done) CHECK(d != "/mintyserver" && d != "/update" && d != "/revert"); }                         // the private pages stay unlinked
 
   // ---- Wi-Fi set-up on the panel, one step at a time ----
@@ -1360,10 +1360,10 @@ void v29tests(bool upgraded) {
     server.authOk = false; server.page("GET", "/revert"); CHECK(server.lastCode != 200); server.page("POST", "/revert", {{"a","rollback"}}); CHECK(Update.rolled == was && !restartPending); server.authOk = true;
     server.page("POST", "/revert", {{"a","rollback"}}); CHECK(Update.rolled == was + 1 && restartPending && skipVer == FW_VERSION && has(server.lastBody, "Going back to the previous version"));
     restartPending = false; setSkipVer(""); fwPrev = ""; }
-  // ---- Board setup saves both parts and goes back to Settings ----
+  // ---- Board setup keeps each choice as it is made ----
   { int b0 = brightness, f = darkFrom, to = darkTo; bool on = darkOn;
-    server.page("POST", "/display", {{"bright","40"},{"dark","1"},{"dark_on","1"},{"dark_from","21:00"},{"dark_to","05:30"}});
-    CHECK(server.sent["Location"] == "/settings" && brightnessPct() == 40 && darkOn && darkFrom == 1260 && darkTo == 330 && has(page("/settings"), "Brightness 40% &middot; Dark period 21:00 to 05:30"));
+    server.page("POST", "/display", {{"bright","40"}}); server.page("POST", "/display", {{"k","dark"},{"on","1"}}); server.page("POST", "/display", {{"dark_from","21:00"}}); server.page("POST", "/display", {{"dark_to","05:30"}});
+    CHECK(server.sent["Location"] == "/display" && brightnessPct() == 40 && darkOn && darkFrom == 1260 && darkTo == 330 && has(page("/settings"), "Brightness 40% &middot; Dark period 21:00 to 05:30"));
     brightness = b0; darkFrom = f; darkTo = to; darkOn = on; saveSettings(); }
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }
@@ -1556,7 +1556,7 @@ void v210tests(bool upgraded) {
     g_web = keep; tick(61000); CHECK(haConnected && haError == "");
     g_web[ha + "/api/states/media_player.spotify_paul"] = {200, haState("media_player.spotify_paul", "playing", "\"media_title\":\"Blue Monday\",\"media_artist\":\"New Order\",\"media_duration\":449,\"media_position\":83,\"media_position_updated_at\":\"2026-12-26T06:00:00+00:00\"")};
     if (!spotH) { tick(11000); CHECK(spotSrc() == -1 && has(page(S), "No button on Home")); press("s:h", S.c_str()); }
-    tick(11000); CHECK(spotSrc() == 1 && spot[1].track == "BLUE MONDAY" && spot[1].len == 449 && spot[1].pos == 83 && spot[1].pts == isoTime("2026-12-26T06:00:00Z") && has(page("/"), "Show Spotify now playing"));
+    tick(11000); CHECK(spotSrc() == 1 && spot[1].track == "BLUE MONDAY" && spot[1].len == 449 && spot[1].pos == 83 && spot[1].pts == isoTime("2026-12-26T06:00:00Z") && has(page("/"), "Show Spotify &ldquo;Now Playing&rdquo;"));
     // the daily check-in says it is in use
     // another address that does not answer changes nothing
     server.page("POST", "/feeds/connection", {{"src","h"},{"haUrl","10.9.9.9"},{"haToken","*****"}}); CHECK(has(server.lastBody, "reach Home Assistant") && haUrl == ha.c_str() && haToken == "TOKEN-1");
@@ -1728,9 +1728,9 @@ void v2101tests(bool upgraded) {
     put("lexus.battery", "{\"label\":\"LEXUS BATTERY\",\"text\":\"96%\",\"value\":96,\"order\":1}"); feedItemsOff = "\n"; CHECK(feedShownCount() == 1 && feedDrawCount() == 1);
     server.page("GET", "/feeds/source", {{"src","m"}}); CHECK(has(server.lastBody, "Lexus") && has(server.lastBody, "<b>Spotify</b><span class=''>Button on Home") && !has(server.lastBody, "g=spotify"));
     server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","0"}}); server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","0"}}); CHECK(!spotM && !spotAvailable() && prefPutInt()["spotM"] == 0);
-    server.page("GET", "/"); CHECK(!has(server.lastBody, "Spotify now playing")); server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","1"}}); CHECK(spotM && spotAvailable());
+    server.page("GET", "/"); CHECK(!has(server.lastBody, "Spotify &ldquo;Now Playing&rdquo;")); server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","1"}}); CHECK(spotM && spotAvailable());
     { auto& n = prefIntOverride(); auto n0 = n; n.erase("spotM"); n.erase("spotH"); n["haLinked"] = 1; loadFeatures(); CHECK(spotM && spotH); n["haLinked"] = 0; loadFeatures(); CHECK(spotM && !spotH); n = n0; loadFeatures(); featFeed = true; mqHost = "broker"; feedItemsOff = "\n"; }
-    server.page("GET", "/"); CHECK(has(server.lastBody, "Show Spotify now playing")); server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode); server.page("GET", "/"); CHECK(has(server.lastBody, "Stop Spotify now playing"));
+    server.page("GET", "/"); CHECK(has(server.lastBody, "Show Spotify &ldquo;Now Playing&rdquo;")); server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode); server.page("GET", "/"); CHECK(has(server.lastBody, "Stop Spotify &ldquo;Now Playing&rdquo;"));
     server.page("POST", "/playing", {{"a","stop"}}); CHECK(!playMode); feedServer = -1; mqHost = ""; }
   haForget(); feedClear();
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
@@ -1759,8 +1759,8 @@ void v212tests(bool upgraded) {
   CHECK(has(page("/"), "Display a message</b>") && has(page("/message"), "<div class=title>Display a message</div>") && server.lastBody.find("> DMD</label>") < server.lastBody.find("> Vestaboard</label><button type=button class=ibtn id=hi"));
   CHECK(has(server.lastBody, "of up to 255 characters in the colour you choose") && has(server.lastBody, "green, red or amber message on a virtual flip-flap board, up to 3 rows of 15 characters") && ROWS == 3 && COLS == 15 && WM_MAX_TEXT == 255);
   // ---- one kind of Save, and empty boxes for a new password ----
-  for (const char* p : {"/settings/splash", "/settings/miniclock", "/display", "/display/clock", "/display/order", "/feeds/set?f=1"}) { std::string b = page(p); CHECK(!has(b, "savebar") && has(b, "<button class=send>Save</button>")); }
-  CHECK(!has(page("/wifi/password"), "*****"));
+  for (const char* p : {"/display/clock", "/display/order", "/feeds/set?f=1"}) { std::string b = page(p); CHECK(!has(b, "savebar") && has(b, "<button class=send>Save</button>")); }
+  CHECK(!has(page("/settings/password"), "*****"));
   // ---- OFF on a group with nothing chosen says what to do ----
   useHa = true; haUrl = "http://192.168.1.50:8123"; haToken = "TOKEN-1"; haLinked = true; haOn = "\n"; haError = ""; haListed = true; haCount[0] = 3;
   server.page("POST", "/feeds/toggle", {{"k","g:h:temperature"},{"back","/feeds/source?src=h"},{"on","1"}}); CHECK(server.sent["Location"] == "/feeds/readings?src=h&g=temperature&pick=1");
@@ -1771,6 +1771,85 @@ void v212tests(bool upgraded) {
     while ((q = b.find("<svg", q)) != std::string::npos) { size_t e = b.find("</svg>", q); std::string s = b.substr(q, e - q); if (std::find(seen.begin(), seen.end(), s) != seen.end()) same++; seen.push_back(s); q = e; }
     CHECK(!same && seen.size() >= 6); }
   featNews = featWeather = useHa = false; t.clear(); n.clear(); loadSettings(); loadFeatures();
+  std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
+}
+
+// 2.13.0: the rest of the usability review: recent messages, an exact time, the weather's place by name, lists that keep still,
+// a page for the board password and choices kept without a Save (the buttons themselves are tried in a browser)
+void v213tests(bool upgraded) {
+  std::cout << (upgraded ? "2.13.0 on a board upgraded from 2.12.0\n" : "2.13.0 on a new board\n");
+  int before = fails;
+  auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); g_web.clear(); g_asked.clear();
+  if (upgraded) { n["setv"] = 29; n["bltOn"] = 1; n["fWx"] = 1; n["useHa"] = 1; n["haLinked"] = 1; t["wxPlace"] = "LEEDS"; t["order"] = "c45,a60,b30,c20,a20,b45"; t["haUrl"] = "http://192.168.1.50:8123"; t["haToken"] = "TOKEN-1"; t["haOn"] = "\nsensor.a\nsensor.b\n"; t["apass"] = "pauls-own-pass"; t["tz"] = "Europe/Paris"; }
+  loadSettings(); loadFeatures(); loadWaiting();
+  server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; darkOn = false; testActive = false; WiFi.connected = true; restartPending = false; exitNote();
+  auto page = [&](const std::string& p) { server.page("GET", p.c_str()); return server.lastBody; };
+  if (upgraded) CHECK(featWeather && wxPlace == "LEEDS" && ordText() == "c45,a60,b30,c20,a20,b45" && haOn == "\nsensor.a\nsensor.b\n" && adminPass == "pauls-own-pass" && tzName == "Europe/Paris");
+  // ---- recent messages ----
+  auto send = [&](const char* text, std::map<std::string, std::string> more) { std::map<std::string, std::string> a = {{"text",text},{"as","dmd"},{"font","classic"},{"size","small"},{"colour","green"},{"hold_n","5"},{"hold_unit","minutes"},{"when","now"}};
+    for (auto& m : more) a[m.first] = m.second; server.page("POST", "/message", a); };
+  CHECK(wmRecent.empty() && !has(page("/message"), ">Recent<"));
+  for (const char* m : {"One", "Two <b>&", "Three", "Four", "Five", "Six"}) send(m, {});
+  send("Three", {{"font","arcade"},{"colour","red"}});                               // the same words again: to the top, not twice
+  CHECK(wmRecent.size() == 5 && wmRecent[0].text == "Three" && wmRecent[1].text == "Six" && wmRecent[4].text == "Two <b>&");
+  CHECK(has(page("/message"), ">Recent</button>") && has(server.lastBody, "Two &lt;b>&amp;") && !has(server.lastBody, "Two <b>&"));
+  server.page("GET", "/message", {{"again","0"}}); CHECK(has(server.lastBody, ">Three</textarea>") && has(server.lastBody, "value=arcade selected"));
+  for (const char* bad : {"9", "-1", ""}) { server.page("GET", "/message", {{"again",bad}}); CHECK(server.lastCode == 200); }
+  send("Dinner", {{"as","vesta"},{"flap","0"},{"strategy","row"},{"vcolour","red"},{"vmin","15"}});
+  server.page("GET", "/message", {{"again","0"}}); CHECK(has(server.lastBody, "value=vesta checked") && has(server.lastBody, "name=flap value=0>") && has(server.lastBody, "value=row selected") && has(server.lastBody, "value=15 selected"));
+  { std::string kept = prefPut()["wmRecent"]; t["wmRecent"] = kept; loadWaiting(); CHECK(wmRecent.size() == 5 && wmRecent[0].text == "Dinner" && wmRecent[0].as == 1 && !wmRecent[0].flap); t["wmRecent"] = "{broken"; loadWaiting(); CHECK(wmRecent.empty()); t["wmRecent"] = kept; loadWaiting(); t.erase("wmRecent"); }      // through a restart
+  CHECK(!server.routes.count("GET /message/forget")); server.page("POST", "/message/forget"); CHECK(wmRecent.empty() && prefPut()["wmRecent"] == "[]" && !has(page("/message"), ">Recent<"));
+  exitNote();
+  // ---- a message for an exact time ----
+  { wmWaiting.clear(); time_t now = time(nullptr); struct tm a, b; localtime_r(&now, &a);
+    send("Tomorrow", {{"when","at"},{"at_t","18:30"},{"at_day","1"}}); CHECK(wmWaiting.size() == 1); time_t at = wmWaiting[0].at, day = at - 86400; localtime_r(&at, &b); CHECK(b.tm_hour == 18 && b.tm_min == 30); localtime_r(&day, &b); CHECK(b.tm_yday == a.tm_yday);
+    server.page("GET", "/message", {{"edit",std::to_string(wmWaiting[0].id)}}); CHECK(has(server.lastBody, "value=\"18:30\"") || has(server.lastBody, "value=18:30") || has(server.lastBody, "value='18:30'")); CHECK(has(server.lastBody, "value=1 selected>Tomorrow") && has(server.lastBody, "value=at selected"));
+    wmWaiting.clear(); time_t gone = now - 120; localtime_r(&gone, &b); char hm[8]; strftime(hm, sizeof(hm), "%H:%M", &b);
+    send("Passed", {{"when","at"},{"at_t",hm},{"at_day","0"}}); CHECK(wmWaiting.size() == 1 && (long)wmWaiting[0].at - (long)now > 23 * 3600 - 300);      // passed today: tomorrow, never at once
+    wmWaiting.clear(); send("No time", {{"when","at"},{"at_t","nonsense"},{"in_n","15"}}); CHECK(wmWaiting.size() == 1 && (long)wmWaiting[0].at - (long)now >= 890 && (long)wmWaiting[0].at - (long)now < 1000);
+    wmWaiting.clear(); saveWaiting(); }
+  // ---- the weather's place ----
+  { const std::string G = "https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&format=json&name="; std::vector<Place> p;
+    g_web[G + urlEncode("Newport, GB").s] = {200, "{\"results\":[{\"name\":\"Newport\",\"latitude\":51.58774,\"longitude\":-2.99835,\"country\":\"United Kingdom\",\"admin1\":\"Wales\",\"admin2\":\"Newport\"},{\"name\":\"Stratford-upon-Avon\",\"latitude\":52.19,\"longitude\":-1.7,\"country\":\"United Kingdom\",\"admin1\":\"England\"}]}"};
+    CHECK(findPlaces("Newport, UK", p) == 200 && p.size() == 2 && p[0].about == "Wales, United Kingdom" && p[0].lat == "51.5877" && p[0].lon == "-2.9983");
+    server.page("GET", "/feeds/set", {{"f","0"},{"town","Newport, UK"}}); CHECK(has(server.lastBody, "<b>Newport</b><span>Wales, United Kingdom</span>") && has(server.lastBody, "name=wxPlace value=\"STRATFORD\""));
+    server.page("POST", "/feeds/set", {{"f","0"},{"wxPlace","NEWPORT"},{"wxLat","51.5877"},{"wxLon","-2.9983"}}); CHECK(wxPlace == "NEWPORT" && wxLat == "51.5877" && wxLon == "-2.9983" && server.sent["Location"] == "/feeds/builtin");
+    g_web[G + "Zzzz"] = {200, "{\"generationtime_ms\":0.5}"}; server.page("GET", "/feeds/set", {{"f","0"},{"town","Zzzz"}}); CHECK(has(server.lastBody, "Nothing found. Check the spelling."));
+    server.page("GET", "/feeds/set", {{"f","0"},{"town","<b>"}}); CHECK(has(server.lastBody, "No connection") && !has(server.lastBody, "value=\"<b>"));
+    g_web["https://api.postcodes.io/outcodes/RG9"] = {200, "{\"result\":{\"latitude\":51.5,\"longitude\":-0.9,\"admin_district\":[\"South Oxfordshire\"]}}"}; CHECK(findPlaces("rg9", p) == 200 && p.size() == 1 && p[0].name == "South Oxfordshire" && p[0].about == "RG9" && p[0].lat == "51.5000");
+    g_web["https://api.postcodes.io/postcodes/RG91AA"] = {200, "{\"result\":{\"latitude\":51.5,\"longitude\":-0.9,\"admin_district\":\"South Oxfordshire\"}}"}; CHECK(findPlaces("RG9 1AA", p) == 200 && p.size() == 1 && p[0].about == "RG91AA"); }
+  for (auto x : {std::pair<const char*, const char*>{"Leeds", "LEEDS"}, {"Z\xC3\xBCrich", "ZURICH"}, {"Stratford-upon-Avon", "STRATFORD"}, {"Newcastle upon Tyne", "NEWCASTLE"}, {"Llanfairpwllgwyngyll", "LLANFAIRPWLL"}, {"South Oxfordshire", "SOUTH"}}) CHECK(panelPlace(x.first) == x.second);
+  // ---- lists: what is on first, and nothing moves while buttons are pressed ----
+  { const std::string T = "/feeds/readings?src=h&g=temperature", ha = "http://192.168.1.50:8123"; std::string all = "[";
+    for (int i = 0; i < 14; i++) { char id[24], nm[8]; snprintf(id, sizeof(id), "sensor.t%02d", i); snprintf(nm, sizeof(nm), "T%02d", i); all += (i ? "," : "") + haState(id, "20", std::string("\"friendly_name\":\"") + nm + "\",\"device_class\":\"temperature\",\"unit_of_measurement\":\"C\""); }
+    g_web[ha + "/api/states"] = {200, all + "]"}; useHa = haLinked = true; haUrl = ha; haToken = "TOKEN-1"; haGone = haKindsGone = feedGroupsOff = "\n"; haOn = "\nsensor.t12\n"; haList();
+    auto names = [&](std::map<std::string, std::string> a) { a["src"] = "h"; a["g"] = "temperature"; server.page("GET", "/feeds/readings", a); std::vector<std::string> v; size_t q = 0; const std::string& b = server.lastBody; while ((q = b.find("<b>T", q)) != std::string::npos) { v.push_back(b.substr(q + 3, 3)); q += 4; } return v; };
+    auto one = names({}); CHECK(one.size() > 1 && one[0] == "T12" && one[1] == "T00" && has(server.lastBody, "Page 1 of ") && has(server.lastBody, ">Previous</span>") && has(server.lastBody, ">Next</a>"));
+    auto two = names({{"p","1"}}); std::string last = two.back(); std::transform(last.begin(), last.end(), last.begin(), ::tolower);
+    server.page("POST", "/feeds/toggle", {{"k","i:h:sensor." + last},{"back",T + "&keep=1&p=1"},{"on","1"}}); CHECK(feedListHas(haOn, ("sensor." + last).c_str()));
+    CHECK(names({{"keep","1"},{"p","1"}}) == two && names({{"keep","1"}}) == one);                          // nothing moved
+    auto again = names({}); CHECK((again[0] == two.back() || again[1] == two.back()) && again[2] == "T00"); }      // opened again: what is on is first
+  haForget(); haOn = "\n"; useHa = haLinked = false;
+  // ---- Mintyserver's groups: seven on one page ----
+  { featFeed = true; mqHost = "broker"; mqttReconnect = true; tick(200); feedActive = "mintyserver/feed/turbodmd"; feedClear();
+    auto rows = [&](const std::string& p) { const std::string b = page(p); int c = 0; size_t q = 0; while ((q = b.find("/feeds/readings?src=m&", q)) != std::string::npos) { c++; q += 5; } return c; };
+    for (int i = 0; i < 8; i++) { if (i == 7) CHECK(rows("/feeds/source?src=m") == 7 && !has(server.lastBody, "class=pager") && has(server.lastBody, "class='stack tight'"));
+      mqtt.inject("mintyserver/feed/turbodmd/g" + std::to_string(i) + ".a", "{\"label\":\"G\",\"text\":\"1\",\"order\":" + std::to_string(i) + "}"); }
+    CHECK(rows("/feeds/source?src=m") == 6 && has(server.lastBody, "class=pager")); server.page("GET", "/feeds/source", {{"src","m"},{"p","1"}}); CHECK(has(server.lastBody, "Page 2 of 2"));
+    feedClear(); featFeed = false; mqHost = ""; saveFeatures(); }
+  // ---- the board password, Wi-Fi settings and the time zone ----
+  CHECK(has(page("/settings/password"), ">Change board password</button>") && has(server.lastBody, ">Sign out</button>"));
+  page("/wifi/password"); CHECK(server.sent["Location"] == "/settings/password"); page("/wifi/timezone"); CHECK(server.sent["Location"] == "/display/clock");
+  { std::string was = adminPass.s; server.page("POST", "/settings/password", {{"p1","brand-new-1"},{"p2","brand-new-2"}}); CHECK(adminPass == was && has(server.lastBody, "NOT changed: the two board passwords") && !restartPending); }
+  CHECK(!has(page("/wifi"), "assword") && has(page("/display/clock"), "name=tz"));
+  server.page("POST", "/display/clock", {{"tz","America/New_York"}}); CHECK(tzName == "America/New_York" && has(page("/settings"), "New York")); server.page("POST", "/display/clock", {{"tz","Mars/Olympus"}}); CHECK(tzName == "America/New_York");
+  tzName = "Europe/London"; saveFeatures();
+  // ---- choices kept without a Save, each on its own ----
+  for (const char* p : {"/display", "/settings/miniclock", "/settings/splash"}) CHECK(!has(page(p), ">Save<"));
+  { int b0 = brightness; server.page("POST", "/display", {{"bright","40"}}); server.page("POST", "/display", {{"k","dark"},{"on","1"}}); server.page("POST", "/display", {{"dark_from","21:00"}}); server.page("POST", "/display", {{"dark_to","05:30"}}); server.page("POST", "/display", {{"bright","50"}});
+    CHECK(brightnessPct() == 50 && darkOn && darkFrom == 1260 && darkTo == 330); server.page("POST", "/display", {{"k","dark"},{"on","0"}}); CHECK(!darkOn && darkFrom == 1260); brightness = b0; darkFrom = 0; darkTo = 480; saveSettings(); }
+  t.clear(); n.clear(); g_web.clear(); loadSettings(); loadFeatures(); applyBrightness(true); exitNote();
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }
 
@@ -1895,6 +1974,8 @@ int main() {
   v211tests(true);     // a board upgraded from 2.10.1, with the settings that version saved
   v212tests(false);    // a brand-new board
   v212tests(true);     // a board upgraded from 2.11.0
+  v213tests(false);    // a brand-new board
+  v213tests(true);     // a board upgraded from 2.12.0
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
