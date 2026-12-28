@@ -1715,7 +1715,6 @@ void showVestaMessage(const String& text, bool flap, int strat, int col, uint32_
 }
 // --- messages waiting to be shown (kept through a restart) ---
 std::vector<WSched> wmWaiting; unsigned long wmSchedCheck = 0; uint32_t wmSeq = 0;
-std::vector<WSched> wmRecent;         // the last five messages sent from the web page, newest first (2.13.0)
 void saveMessages(const char* key, const std::vector<WSched>& list) {
   JsonDocument d; JsonArray a = d.to<JsonArray>();
   for (auto& m : list) { JsonObject o = a.add<JsonObject>(); o["id"] = m.id; o["at"] = m.at; o["hold"] = m.holdS; o["t"] = m.text; o["f"] = m.font; o["z"] = m.size; o["c"] = m.col;
@@ -1737,13 +1736,7 @@ void loadMessages(const char* key, std::vector<WSched>& list) {
     list.push_back(m);
   }
 }
-void loadWaiting() { loadMessages("wmSched", wmWaiting); loadMessages("wmRecent", wmRecent); }
-void addRecent(const WSched& m) {       // the same words again move to the top, with the look they have now
-  for (size_t i = wmRecent.size(); i-- > 0;) if (wmRecent[i].text == m.text) wmRecent.erase(wmRecent.begin() + i);
-  wmRecent.insert(wmRecent.begin(), m);
-  if ((int)wmRecent.size() > WM_MAX_WAITING) wmRecent.pop_back();
-  saveMessages("wmRecent", wmRecent);
-}
+void loadWaiting() { loadMessages("wmSched", wmWaiting); }
 Undo undo;
 void undoForget() { if (undo.kind && millis() - undo.at > 60000UL) undo = Undo(); }        // its memory is needed for other things
 int waitingIndex(uint32_t id) { for (size_t i = 0; i < wmWaiting.size(); i++) if (wmWaiting[i].id == id) return i; return -1; }
@@ -4964,40 +4957,32 @@ uint32_t sendTime() {
   }
   return (uint32_t)time(nullptr) + (uint32_t)constrain((int)server.arg("in_n").toInt(), 1, 999) * (server.arg("in_unit") == "hours" ? 3600UL : 60UL);
 }
-void handleMessageForget() {
-  if (!adminOk()) return;
-  wmRecent.clear(); saveMessages("wmRecent", wmRecent);
-  redirectTo("/message");
-}
 void handleMessagePage() {
   if (!adminOk()) return;
   int font = wmSetFont, size = wmSetSize, col = wmSetCol, holdN = wmHoldN, holdU = wmHoldUnit, inN = 15, inU = 0;
   bool vesta = wmSetAs == 1, flap = flipEffect; int strat = vbSetStrat, vcol = vbSetCol, vmin = holdMin > 0 ? holdMin : 10;
   String text, editId;
-  int e = server.hasArg("edit") ? waitingIndex(strtoul(server.arg("edit").c_str(), nullptr, 10)) : -1, again = server.hasArg("again") && e < 0 ? (int)server.arg("again").toInt() : -1;
+  int e = server.hasArg("edit") ? waitingIndex(strtoul(server.arg("edit").c_str(), nullptr, 10)) : -1;
   time_t now = time(nullptr), half = now + 1800 - now % 1800;                     // "At" starts at the next half hour
   struct tm tn, th; localtime_r(&now, &tn); localtime_r(&half, &th);
   int when = 0, atMin = th.tm_hour * 60 + th.tm_min, atDay = th.tm_mday != tn.tm_mday;
-  if (e >= 0 || (again >= 0 && again < (int)wmRecent.size())) {                   // one that is waiting, or a recent one to send again
-    const WSched& m = e >= 0 ? wmWaiting[e] : wmRecent[again];
-    if (e >= 0) editId = String(m.id);
+  if (e >= 0) {
+    const WSched& m = wmWaiting[e];
+    editId = String(m.id);
     text = m.text; font = m.font; size = m.size; col = m.col;
     vesta = m.as == 1;
     if (vesta) { flap = m.flap; strat = m.strat; vcol = m.vcol; vmin = max(1, (int)(m.holdS / 60)); }
     else if (m.holdS == 0) { holdN = 30; holdU = 2; } else if (m.holdS % 3600 == 0) { holdN = m.holdS / 3600; holdU = 1; } else { holdN = max(1, (int)(m.holdS / 60)); holdU = 0; }
-    if (e >= 0) {
-      long left = max(60L, (long)m.at - (long)now);
-      if (left >= 5400) { inN = max(1L, (left + 1800) / 3600); inU = 1; } else inN = max(1L, (left + 30) / 60);
-      for (int d = 0; d < 2; d++) if (dayTime(d, 0) <= (time_t)m.at && (time_t)m.at < dayTime(d + 1, 0)) {      // today or tomorrow: the exact time it is waiting for
-        time_t at = m.at; localtime_r(&at, &th); when = 1; atMin = th.tm_hour * 60 + th.tm_min; atDay = d; }
-    }
+    long left = max(60L, (long)m.at - (long)now);
+    if (left >= 5400) { inN = max(1L, (left + 1800) / 3600); inU = 1; } else inN = max(1L, (left + 30) / 60);
+    for (int d = 0; d < 2; d++) if (dayTime(d, 0) <= (time_t)m.at && (time_t)m.at < dayTime(d + 1, 0)) {      // today or tomorrow: the exact time it is waiting for
+      time_t at = m.at; localtime_r(&at, &th); when = 1; atMin = th.tm_hour * 60 + th.tm_min; atDay = d; }
   }
   static const char* const HU_KEY[3] = {"minutes", "hours", "forever"}; static const char* const HU_NAME[3] = {"minutes", "hours", "Until I change it"};
   static const char* const WHEN_KEY[3] = {"in", "at", "now"}; static const char* const WHEN_NAME[3] = {"In", "At", "Now"};
   static const char* const DAY_KEY[2] = {"0", "1"}; static const char* const DAY_NAME[2] = {"Today", "Tomorrow"};
   String msg = server.hasArg("full") ? "Five messages are already waiting" : server.hasArg("clock") ? "The board does not have the time yet" : "";
   String h = oneHead("Display a message", "/", "/", "Home", msg);
-  if (wmRecent.size()) h.replace("<div class=title>Display a message</div>", "<div class='title side'>Display a message<button type=button class=recb id=rb>Recent</button></div>");
   h += "<style>.mform:has([value=vesta]:checked) textarea{height:46px}#vb .drow{min-height:36px;padding:0}#vb .oo{height:36px;min-height:36px}</style>"      // the Vestaboard choices have a row more
        "<form method=post action=/message class='f mform' id=mf data-ask='Leave without sending?'><input type=hidden name=edit value='" + editId + "'>"
        "<textarea name=text id=mt rows=2 maxlength=255 required>" + esc(text) + "</textarea>"
@@ -5028,11 +5013,6 @@ void handleMessagePage() {
        "<p><b>DMD</b> shows a message of up to " + String(WM_MAX_TEXT) + " characters in the colour you choose. A long one scrolls.</p>"
        "<p><b>Vestaboard</b> shows a green, red or amber message on a virtual flip-flap board, up to 3 rows of 15 characters.</p>"
        "<button type=button class=wide id=hc>Close</button></div></form>";
-  if (wmRecent.size()) {
-    h += "<div class=sheet id=rs hidden><div class=title>Recent messages</div><div class=stack>";
-    for (size_t i = 0; i < wmRecent.size(); i++) h += "<a class=srow href='/message?again=" + String((int)i) + "'><span class=tx><b>" + esc(wmRecent[i].text) + "</b></span><span class=go>&rsaquo;</span></a>";
-    h += "</div><button type=button class=wide id=rc>Clear recent messages</button></div>";
-  }
   // The page's own script: the picture follows the choices, the colour list opens and closes, and
   // holding the button for half a second turns Send now into Schedule, as before 2.11.0 had a button for it.
   h += F("<script>(function(){var f=document.getElementById('mf'),b=document.getElementById('sb'),sheet=document.getElementById('st'),"
@@ -5075,10 +5055,7 @@ void handleMessagePage() {
          "b.onkeydown=function(e){if(e.key=='Enter'||e.key==' '){e.preventDefault();now()}};"
          "var help=document.getElementById('hs');"
          "document.getElementById('hi').onclick=function(){help.hidden=false;shade.hidden=false};"
-         "document.getElementById('hc').onclick=shade.onclick=function(){sheet.hidden=help.hidden=shade.hidden=true;if(rs)rs.hidden=true};"
-         "var rs=document.getElementById('rs'),rb=document.getElementById('rb');"
-         "if(rb){rb.onclick=function(){rs.hidden=false;shade.hidden=false};document.getElementById('rc').onclick=function(){"
-         "fetch('/message/forget',{method:'POST',credentials:'same-origin'}).then(function(r){if(!r.ok)throw 0;rs.hidden=shade.hidden=true;rb.style.visibility='hidden'}).catch(function(){location.reload()})}}"
+         "document.getElementById('hc').onclick=shade.onclick=function(){sheet.hidden=help.hidden=shade.hidden=true};"
          "mode()})()</script>");
   server.send(200, "text/html", h + pageFoot());
 }
@@ -5095,7 +5072,7 @@ void handleMessageSend() {
     WSched v; v.flap = server.arg("flap") == "1"; v.strat = wmIndex(server.arg("strategy"), VB_STRAT_KEY, VB_STRATS, 0); v.vcol = wmIndex(server.arg("vcolour"), VB_COL_KEY, VB_COLS, 0);
     int vmin = constrain((int)server.arg("vmin").toInt(), 1, 999);
     wmSetAs = 1; flipEffect = v.flap; vbSetStrat = v.strat; vbSetCol = v.vcol; holdMin = vmin; saveSettings(); saveFeatures();
-    v.id = v.at = 0; v.holdS = (uint32_t)vmin * 60UL; v.text = text; v.font = wmSetFont; v.size = wmSetSize; v.col = wmSetCol; v.as = 1; addRecent(v);
+    v.id = v.at = 0; v.holdS = (uint32_t)vmin * 60UL; v.text = text; v.font = wmSetFont; v.size = wmSetSize; v.col = wmSetCol; v.as = 1;
     if (later) {
       if (!addWaiting(text, wmSetFont, wmSetSize, wmSetCol, (uint32_t)vmin * 60UL, at, editId, &v)) { redirectTo("/message?full=1"); return; }
       redirectTo("/message/scheduled"); return;
@@ -5110,7 +5087,6 @@ void handleMessageSend() {
   int holdU = unit == "hours" ? 1 : unit == "forever" ? 2 : 0, n = constrain((int)server.arg("hold_n").toInt(), 1, 999);
   uint32_t holdS = holdU == 2 ? 0 : (uint32_t)n * (holdU == 1 ? 3600UL : 60UL);
   wmSetAs = 0; wmSetFont = font; wmSetSize = size; wmSetCol = col; wmHoldN = n; wmHoldUnit = holdU; saveFeatures();
-  { WSched r; r.id = r.at = 0; r.holdS = holdS; r.text = text; r.font = font; r.size = size; r.col = col; addRecent(r); }
   if (later) {
     if (!addWaiting(text, font, size, col, holdS, at, editId)) { redirectTo("/message?full=1"); return; }
     redirectTo("/message/scheduled"); return;
@@ -5654,7 +5630,6 @@ void setup() {
   server.on("/message/preview.bmp", HTTP_GET, handleMessagePreview);
   server.on("/message/scheduled", HTTP_GET, handleScheduledPage);
   server.on("/message/cancel", HTTP_POST, handleMessageCancel);
-  server.on("/message/forget", HTTP_POST, handleMessageForget);
   server.on("/settings", HTTP_GET, handleSettingsPage);
   server.on("/settings/miniclock", HTTP_GET, handleMiniClockPage);
   server.on("/settings/miniclock", HTTP_POST, handleMiniClockSave);
