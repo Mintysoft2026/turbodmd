@@ -1173,6 +1173,12 @@ void v27tests(bool upgraded) {
     CHECK(restartPending && has(server.lastBody, "Restarting") && !swapPanels);
     restartPending = false; clkMHz = mhz; saveSettings(); }
 
+  // ---- the About page (2.16.0) ----
+  { std::string b = page("/info"); auto at = b.find("<main>"), end = b.find("<footer>");
+    for (auto w : {"<p class=n>TurboDMD</p>", "<a href=https://www.mintysoft.co.uk/turbodmd>MintySoft</a>", "Paul Rubens (Mfresh)<br>with a little help from Claude", "/turbodmd/blob/main/LICENSE>GPL-3.0 licence</a>", "/turbodmd/blob/main/BRANDING.md>protected</a>", ">ACKNOWLEDGEMENTS<", "<b>CodeMan38</b> Press Start 2P", "<b>Jason Kottke</b> Silkscreen", "<b>Peter Hull</b> VT323",
+      "<a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)", "Football data provided by the Football-Data.org API", "<a href=mailto:support@mintysoft.co.uk>support@mintysoft.co.uk</a>", "<a class=mint href=https://www.mintysoft.co.uk>", "<div class=ver>Version " FW_VERSION "</div>"}) CHECK(has(b, w));
+    CHECK(!has(b, "Henner") && !has(b, "<div class=title>") && at != std::string::npos && !has(b.substr(at, end - at), boardId().c_str())); }          // that library is TurboDMD Colour's; no board ID
+
   // ---- the old names: on no page, and not in the topics ----
   { bool wasHa = useHa, wasFeed0 = featFeed; String wasHost = mqHost; featFeed = true; mqHost = "broker"; useHa = true;
     for (auto& r : server.routes) {
