@@ -40,4 +40,4 @@ The logo files are separate works that are not under the GPL. You may copy them 
 
 ## Asking for permission
 
-Write to support@mintysoft.com.
+Write to support@mintysoft.co.uk.

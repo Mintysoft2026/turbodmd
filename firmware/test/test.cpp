@@ -161,7 +161,7 @@ void v12tests() {
     exitNote(); brightness = 128; darkFrom = 0; darkTo = 480; applyBrightness(true); }
   // diagnostics
   server.args = {}; server.routes["GET /diag/report"]();
-  CHECK(server.lastBody.find("TD-A3A4A5") != std::string::npos && server.lastBody.find("mailto:support@mintysoft.com") != std::string::npos);
+  CHECK(server.lastBody.find("TD-A3A4A5") != std::string::npos && server.lastBody.find("mailto:support@mintysoft.co.uk") != std::string::npos);
   server.args = {}; server.routes["GET /settings/tests"](); CHECK(server.lastBody.find("Row line A") != std::string::npos && server.lastBody.find("data-ok=") != std::string::npos);
   { std::string rep = diagReport().s; std::cout << rep.substr(0, 400) << "...\n";
     CHECK(rep.find("Board ID: TD-A3A4A5") != std::string::npos && rep.find("Version: v" FW_VERSION) != std::string::npos && rep.find("Recent events") != std::string::npos);

@@ -87,7 +87,7 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 #define DEFAULT_UPDATE_URL "https://mintysoft2026.github.io/turbodmd/latest.json"
 #define OLD_UPDATE_URL "https://mintysoft2026.github.io/runboard/latest.json"   // dead since the repo was renamed (15 Dec 2026)
 // Where Diagnostics > "Send report by email" sends to
-#define SUPPORT_EMAIL "support@mintysoft.com"
+#define SUPPORT_EMAIL "support@mintysoft.co.uk"
 // ==============================================================
 
 // ---- Pins (ESP32 GPIO numbers). Panel signals go through the 74AHCT125s. ----
