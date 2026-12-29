@@ -3,11 +3,11 @@
 
   firmware/TurboDMD/family.css            -> family_css.h   (the shared TurboDMD Family page style)
   firmware/TurboDMD/tabs.js              -> tabs_js.h      (changes tabs without loading the whole page; shared too)
-  firmware/TurboDMD/assets/logo-480x120.png  -> logo.h         (the logo at the top of every web page)
-  firmware/TurboDMD/assets/by-mintysoft-480.png -> logo.h      ("by MintySoft" on the splash screen of the web pages)
-  firmware/TurboDMD/assets/splash-128x32.png -> logo.h         (the logo on the LED panel at start-up)
-  firmware/TurboDMD/assets/icon-180.png      -> icons.h        (home-screen icon, iPhone)
-  firmware/TurboDMD/assets/icon-192.png      -> icons.h        (home-screen icon, Android)
+  firmware/TurboDMD/assets/branding/logo-480x120.png  -> logo.h         (the logo at the top of every web page)
+  firmware/TurboDMD/assets/branding/by-mintysoft-480.png -> logo.h      ("by MintySoft" on the splash screen of the web pages)
+  firmware/TurboDMD/assets/branding/splash-128x32.png -> logo.h         (the logo on the LED panel at start-up)
+  firmware/TurboDMD/assets/branding/icon-180.png      -> icons.h        (home-screen icon, iPhone)
+  firmware/TurboDMD/assets/branding/icon-192.png      -> icons.h        (home-screen icon, Android)
   firmware/TurboDMD/assets/fonts/*.ttf       -> fonts.h        (the message fonts Arcade, Silkscreen and Terminal)
   firmware/TurboDMD/assets/fonts/Run-*.txt, Bold-*.txt -> fonts.h  (the clock fonts Run and Bold, 18 and 15)
 
@@ -74,15 +74,16 @@ def tabs_js_h():
 
 
 def logo_h():
-    png = open(os.path.join(SKETCH, "assets", "logo-480x120.png"), "rb").read()
-    by = open(os.path.join(SKETCH, "assets", "by-mintysoft-480.png"), "rb").read()
-    im = Image.open(os.path.join(SKETCH, "assets", "splash-128x32.png")).convert("RGB")
+    png = open(os.path.join(SKETCH, "assets", "branding", "logo-480x120.png"), "rb").read()
+    by = open(os.path.join(SKETCH, "assets", "branding", "by-mintysoft-480.png"), "rb").read()
+    im = Image.open(os.path.join(SKETCH, "assets", "branding", "splash-128x32.png")).convert("RGB")
     assert im.size == (128, 32), "the panel logo must be exactly 128 x 32"
     # The panels have red and green LEDs only. One byte per pixel: red level in the high
     # four bits, green level in the low four bits (0-15 each). Blue is dropped.
     splash = bytes(((r + 8) // 17) << 4 | ((g + 8) // 17) for r, g, _b in zip(*[iter(im.tobytes())] * 3))
-    return ("// Made by tools/make_assets.py from assets/logo-480x120.png, assets/by-mintysoft-480.png and assets/splash-128x32.png.\n"
+    return ("// Made by tools/make_assets.py from assets/branding/logo-480x120.png, assets/branding/by-mintysoft-480.png and assets/branding/splash-128x32.png.\n"
             "// Do not edit by hand.\n"
+            "// The TurboDMD and MintySoft logos. Copyright (C) 2026 Paul Rubens (Mfresh). NOT under the GPL: see BRANDING.md.\n"
             "const unsigned int LOGO_PNG_LEN = %d;\n"
             "const uint8_t LOGO_PNG[] PROGMEM = {\n%s\n};\n"
             "const unsigned int BY_PNG_LEN = %d;\n"
@@ -92,9 +93,10 @@ def logo_h():
 
 
 def icons_h():
-    out = "// Made by tools/make_assets.py from assets/icon-180.png and assets/icon-192.png.\n// Do not edit by hand.\n"
+    out = "// Made by tools/make_assets.py from assets/branding/icon-180.png and assets/branding/icon-192.png.\n// Do not edit by hand.\n"
+    out += "// The TurboDMD logo. Copyright (C) 2026 Paul Rubens (Mfresh). NOT under the GPL: see BRANDING.md.\n"
     for size in (180, 192):
-        path = os.path.join(SKETCH, "assets", "icon-%d.png" % size)
+        path = os.path.join(SKETCH, "assets", "branding", "icon-%d.png" % size)
         assert Image.open(path).size == (size, size), "icon-%d.png must be exactly %d x %d" % (size, size, size)
         png = open(path, "rb").read()
         out += ("const unsigned int ICON%d_PNG_LEN = %d;\nconst uint8_t ICON%d_PNG[] PROGMEM = {\n%s\n};\n"

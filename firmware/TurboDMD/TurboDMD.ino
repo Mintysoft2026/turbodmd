@@ -1,4 +1,20 @@
 /*
+  Copyright (C) 2026 Paul Rubens (Mfresh)
+  SPDX-License-Identifier: GPL-3.0-or-later
+
+  This program is free software: you can redistribute it and/or modify it under the terms of the
+  GNU General Public License as published by the Free Software Foundation, either version 3 of the
+  License, or (at your option) any later version. It comes WITHOUT ANY WARRANTY. See LICENSE.
+
+  The names and logos (logo.h, icons.h, assets/branding) are not covered by it: see BRANDING.md.
+
+  Additional permission under GNU GPL version 3 section 7: if you modify this program, or any covered
+  work, by linking or combining it with the ESP32 libraries that Espressif Systems supplies in compiled
+  form only (such as those for Wi-Fi, Bluetooth and the radio), or modified versions of them, the
+  licensors of this program grant you additional permission to convey the resulting work. The source
+  code of those libraries need not be part of its Corresponding Source.
+*/
+/*
   TurboDMD (called "Runboard" until v2.0.0)  -  turns the Run-DMD's two 64x32 red/green HUB08 LED panels into a
   "digital Vestaboard Note" for Mintyserver, plus a clock and the original
   Run-DMD pinball animations.
@@ -71,7 +87,7 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 #define DEFAULT_UPDATE_URL "https://mintysoft2026.github.io/turbodmd/latest.json"
 #define OLD_UPDATE_URL "https://mintysoft2026.github.io/runboard/latest.json"   // dead since the repo was renamed (15 Dec 2026)
 // Where Diagnostics > "Send report by email" sends to
-#define SUPPORT_EMAIL "support@mintysoft.com"
+#define SUPPORT_EMAIL "support@mintysoft.co.uk"
 // ==============================================================
 
 // ---- Pins (ESP32 GPIO numbers). Panel signals go through the 74AHCT125s. ----
@@ -140,7 +156,7 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.11.0 = a feed that is switched on joins the Display order; a Schedule button; Home says when the panel is paused, dark or not answering; Undo after a bin;
 //          leaving a page with changes on it asks first; the way back is easier to hit
 // 2.12.0 = larger controls in the Display order; "Saved" after Save; plain errors; the same Save button everywhere; icons of their own
-#define FW_VERSION "2.15.0"
+#define FW_VERSION "2.16.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -4233,8 +4249,8 @@ void sendFeedSet(int i, const String& msg) {
   String h = feedsHead(BI_NAME[i], "/feeds/builtin", "Built-in feeds", msg) + (i == BI_WEATHER ? findBox("") : String(""));
   h += "<form method=post action=\"/feeds/set?f=" + String(i) + "\" class=f>";
   switch (i) {
-    case BI_WEATHER: h += fField("Place name on the panel", "wxPlace", wxPlace, "text", "maxlength=12") +
-                 "<div class=two>" + fField("Latitude", "wxLat", wxLat) + fField("Longitude", "wxLon", wxLon) + "</div>"; break;
+    case BI_WEATHER: h += fField("Place name on the panel", "wxPlace", wxPlace, "text", "maxlength=12") +          // the position is not shown (2.16.0): Find fills it in, and Save leaves it alone
+                 "<style>.wxc{text-align:center;font-size:13px;color:var(--dim);margin:14px 0 0}</style><p class=wxc>Weather data from <a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)</p>"; break;      // Open-Meteo asks for this wherever its data is used
     case BI_NEWS: h += fField("Feed address" + infoI("Any RSS feed. The board starts with BBC News."), "newsUrl", newsUrl, "url"); break;
     case BI_FOOT: h += fKey("football-data.org key", "fbKey", fbKey.length() > 0, "Free from football-data.org. Scores may be late, and red cards need a paid plan."); break;
     default: h += fField("Counting down to", "cdName", cdName, "text", "maxlength=16") + fField("Date", "cdDate", cdDate, "date"); break;
@@ -5556,19 +5572,19 @@ void handleDiagTxt() {
 }
 
 // ---------------- About (Info before 2.8.0) ----------------
+// The wording and the design are Paul's (2.16.0). Open-Meteo and Football-Data.org require their lines. The picture is the
+// one from the splash screen; the page hides its "by" (the first 74 of its 480 dots).
 void handleInfoPage() {
   if (!adminOk()) return;
-  String h = oneHead("About", "/info");
-  h += "<style>.one main{padding-bottom:82px}</style><div class='card about'><p><b>" PRODUCT_NAME " v" FW_VERSION "</b> &middot; board " + boardId() + " &middot; ESP32</p>"
-       "<p>Red and green LED display for the ESP32: clock, Vestaboard Note messages, feeds, Home Assistant readings and the original Run-DMD pinball animations. "
-       "<a href=\"https://github.com/Mintysoft2026/turbodmd\">Source code on GitHub</a>.</p>"
-       "<p>Its full-colour sister is TurboDMD Colour (Raspberry Pi). Both share this menu and look.</p>"
-       "<p>Thanks to:</p><ul>"
-       "<li>The <b>ESP32-HUB75-MatrixPanel-DMA</b> library by mrcodetastic, which drives the panels.</li>"
-       "<li><b>Adafruit GFX</b>, <b>ArduinoJson</b> by Benoit Blanchon and <b>PubSubClient</b> by Nick O'Leary.</li>"
-       "<li>The Run-DMD clock, whose panels and animation card this board uses. The animations stay on your own card and are never copied or changed.</li>"
-       "<li>Weather data by Open-Meteo.com (CC BY 4.0). Football data provided by the Football-Data.org API.</li>"
-       "</ul></div>";
+  String h = oneHead("About", "/info", nullptr, "", "", false);
+  h += F("<style>body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}main{flex:1;width:100%;display:flex;flex-direction:column}.abt{text-align:center;font-size:14px;line-height:1.38}.abt p{margin:0 0 9px}.abt .n{font-size:20px;font-weight:800;margin:0}.abt .m{font-size:16px}.abt .h{color:var(--dim);font-size:12px;font-weight:700;letter-spacing:.08em;margin:12px 0 3px}.abt .c{font-size:13.5px}.abt b{margin-right:4px}.abt .v{font-size:12px;color:var(--dim);margin:1px 0}.abt .q{margin:52px 0 0}.mint{display:block;width:30vw;max-width:150px;margin:auto auto 0;padding-top:8px}.mint span{display:block;overflow:hidden}.mint img{display:block;width:118%;height:auto;margin-left:-18%;mix-blend-mode:lighten}.ver{text-align:center;font-size:12px;line-height:1.2;color:var(--dim);margin:5px 0 2px}@media(max-height:600px){.abt{line-height:1.3}.abt p{margin-bottom:6px}.abt .h{margin-top:7px}.abt .q{margin-top:22px}}@media(max-width:340px){.abt,.abt .c{font-size:12.5px}.abt .v,.ver{font-size:11px}}</style>"
+         "<div class=abt><p class=n>TurboDMD</p><p class=v>Version " FW_VERSION "</p><p class=m>by <a href=https://www.mintysoft.co.uk/turbodmd>MintySoft</a></p>"
+         "<p>Developed by Paul Rubens (Mfresh)<br>with a little help from Claude</p>"
+         "<p>Open source software under the <a href=https://github.com/Mintysoft2026/turbodmd/blob/main/LICENSE>GPL-3.0 licence</a></p>"
+         "<p class=h>ACKNOWLEDGEMENTS</p><p class=c><b>CodeMan38</b> Press Start 2P font<br><b>Jason Kottke</b> Silkscreen font<br><b>Peter Hull</b> VT323 font</p>"
+         "<p class=c>Weather data from <a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)<br>Football data provided by the Football-Data.org API</p>"
+         "<p class=q>For all enquiries and support contact<br><a href=mailto:" SUPPORT_EMAIL ">" SUPPORT_EMAIL "</a></p></div>"
+         "<a class=mint href=https://www.mintysoft.co.uk><span><img src='/by.png?v=" FW_VERSION "' width=480 height=91 alt=MintySoft></span></a><div class=ver>&copy; 2026 Paul Rubens (Mfresh). Names and logos are <a href=https://github.com/Mintysoft2026/turbodmd/blob/main/BRANDING.md>protected</a>.</div>");
   server.send(200, "text/html", h + pageFoot());
 }
 

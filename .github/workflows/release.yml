@@ -109,7 +109,8 @@ jobs:
           cp build/TurboDMD.ino.bootloader.bin "out/$PRODUCT-v$v-bootloader.bin"   # 0x1000
           cp build/TurboDMD.ino.partitions.bin "out/$PRODUCT-v$v-partitions.bin"   # 0x8000
           cp "$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -1)" "out/$PRODUCT-v$v-boot_app0.bin"   # 0xe000
-          (cd out && sha256sum *.bin > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          python3 tools/licences.py > "out/$PRODUCT-v$v-licences.txt"   # stops the build if a library's licence can't be found
+          (cd out && sha256sum *.bin *.txt > /tmp/sums && mv /tmp/sums SHA256SUMS.txt && cat SHA256SUMS.txt)
 
       - uses: actions/upload-artifact@v4
         with:
@@ -133,7 +134,7 @@ jobs:
           if gh release view "v$v" >/dev/null 2>&1; then
             echo "Release v$v already exists, not changing it."
           else
-            gh release create "v$v" out/*.bin out/SHA256SUMS.txt \
+            gh release create "v$v" out/*.bin out/*.txt \
               --target "$GITHUB_SHA" --title "TurboDMD v$v" \
               --notes-file "release-notes/v$v.md" --latest
           fi
@@ -149,7 +150,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p rel
-          gh release download --pattern '*.bin' --dir rel
+          gh release download --pattern '*.bin' --pattern '*-licences.txt' --dir rel
           ls -l rel
 
       - name: Build the website
@@ -165,6 +166,7 @@ jobs:
           cp "rel/$PRODUCT-v$v-full.bin"   $site/firmware/$PRODUCT-full.bin
           cp "rel/$PRODUCT-v$v-update.bin" $site/firmware/$PRODUCT-ota.bin
           cp "rel/$PRODUCT-v$v-update.bin" "$site/firmware/$PRODUCT-v$v-update.bin"
+          cp "rel/$PRODUCT-v$v-licences.txt" $site/licences.txt
           for p in bootloader partitions boot_app0; do cp "rel/$PRODUCT-v$v-$p.bin" "$site/firmware/$PRODUCT-$p.bin"; done
           base="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           notes=$(python3 scripts/feed_notes.py < "release-notes/v$v.md")

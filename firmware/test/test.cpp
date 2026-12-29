@@ -161,7 +161,7 @@ void v12tests() {
     exitNote(); brightness = 128; darkFrom = 0; darkTo = 480; applyBrightness(true); }
   // diagnostics
   server.args = {}; server.routes["GET /diag/report"]();
-  CHECK(server.lastBody.find("TD-A3A4A5") != std::string::npos && server.lastBody.find("mailto:support@mintysoft.com") != std::string::npos);
+  CHECK(server.lastBody.find("TD-A3A4A5") != std::string::npos && server.lastBody.find("mailto:support@mintysoft.co.uk") != std::string::npos);
   server.args = {}; server.routes["GET /settings/tests"](); CHECK(server.lastBody.find("Row line A") != std::string::npos && server.lastBody.find("data-ok=") != std::string::npos);
   { std::string rep = diagReport().s; std::cout << rep.substr(0, 400) << "...\n";
     CHECK(rep.find("Board ID: TD-A3A4A5") != std::string::npos && rep.find("Version: v" FW_VERSION) != std::string::npos && rep.find("Recent events") != std::string::npos);
@@ -250,7 +250,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.15.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.16.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -1172,6 +1172,21 @@ void v27tests(bool upgraded) {
     server.page("POST", "/settings/panel", {{"invert","0"},{"swap","0"},{"clkmhz",mhz == 16 ? "20" : "16"},{"clkphase",ph ? "0" : "1"},{"latblank",std::to_string(lb)}});
     CHECK(restartPending && has(server.lastBody, "Restarting") && !swapPanels);
     restartPending = false; clkMHz = mhz; saveSettings(); }
+
+  // ---- the About page (2.16.0) ----
+  { std::string b = page("/info"); auto at = b.find("<main>"), end = b.find("<footer>");
+    for (auto w : {"<p class=n>TurboDMD</p>", "<a href=https://www.mintysoft.co.uk/turbodmd>MintySoft</a>", "Paul Rubens (Mfresh)<br>with a little help from Claude", "/turbodmd/blob/main/LICENSE>GPL-3.0 licence</a>", "/turbodmd/blob/main/BRANDING.md>protected</a>", ">ACKNOWLEDGEMENTS<", "<b>CodeMan38</b> Press Start 2P", "<b>Jason Kottke</b> Silkscreen", "<b>Peter Hull</b> VT323",
+      "<a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)", "Football data provided by the Football-Data.org API", "<a href=mailto:support@mintysoft.co.uk>support@mintysoft.co.uk</a>", "<a class=mint href=https://www.mintysoft.co.uk>", "<p class=v>Version " FW_VERSION "</p><p class=m>by ", "<p class=q>For all enquiries and support contact<br><a href=mailto:", "<div class=ver>&copy; 2026 Paul Rubens (Mfresh). Names and logos are "}) CHECK(has(b, w));
+    CHECK(!has(b, "Henner") && !has(b, "<div class=title>") && at != std::string::npos && !has(b.substr(at, end - at), boardId().c_str())); }          // that library is TurboDMD Colour's; no board ID
+
+  { const char* c = "Weather data from <a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)";
+    server.page("GET", "/feeds/set", {{"f","0"}}); CHECK(has(server.lastBody, c)); server.page("GET", "/feeds/set", {{"f","1"}}); CHECK(!has(server.lastBody, c));
+    // the position is no longer shown: Save keeps it, and a place that Find found still sets it
+    String la = wxLat, lo = wxLon, pl = wxPlace; wxPlace = "LEEDS"; wxLat = "53.8"; wxLon = "-1.5";
+    server.page("GET", "/feeds/set", {{"f","0"}}); CHECK(!has(server.lastBody, "atitude") && !has(server.lastBody, "ongitude") && !has(server.lastBody, "wxLat") && !has(server.lastBody, "53.8"));
+    server.page("POST", "/feeds/set", {{"f","0"},{"wxPlace","My house"}}); CHECK(server.lastCode == 303 && wxPlace == "MY HOUSE" && wxLat == "53.8" && wxLon == "-1.5" && prefPut()["wxLat"] == "53.8" && prefPut()["wxLon"] == "-1.5");
+    server.page("POST", "/feeds/set", {{"f","0"},{"wxPlace","NEWPORT"},{"wxLat","51.5877"},{"wxLon","-2.9984"}}); CHECK(wxPlace == "NEWPORT" && wxLat == "51.5877" && wxLon == "-2.9984");
+    wxLat = la; wxLon = lo; wxPlace = pl; saveFeatures(); }
 
   // ---- the old names: on no page, and not in the topics ----
   { bool wasHa = useHa, wasFeed0 = featFeed; String wasHost = mqHost; featFeed = true; mqHost = "broker"; useHa = true;

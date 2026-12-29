@@ -31,7 +31,7 @@ Each [release](https://github.com/Mintysoft2026/turbodmd/releases) has:
 1. Change `FW_VERSION` in `firmware/TurboDMD/TurboDMD.ino` (for example `"2.0.1"`). TurboDMD and TurboDMD Colour share
    the first two numbers; the third is each product's own.
 2. Add `release-notes/v2.0.1.md` with a short bullet list of what changed.
-3. If the logo, `family.css` or a font in `assets/fonts` changed, run `python3 tools/make_assets.py`.
+3. If a logo in `assets/branding`, `family.css` or a font in `assets/fonts` changed, run `python3 tools/make_assets.py`.
 4. Push to `main`. GitHub Actions runs the PC tests, builds the firmware, creates release **v2.0.1** with the `.bin` files,
    and updates the installer page and `latest.json`. Every board then sees the update.
 5. A release installs by itself (overnight) **30 days after it comes out, or as soon as its number is added to
@@ -63,3 +63,20 @@ The PC tests are in `firmware/test` (see the workflow file for the two commands 
 
 See [firmware/TurboDMD/README.md](firmware/TurboDMD/README.md) for wiring, libraries and Arduino IDE settings.
 The animations come from your own Run-DMD SD card and are not included here.
+
+## Licence, names and logos
+
+Copyright © 2026 Paul Rubens (Mfresh).
+
+- **The software** is under the GPL-3.0 or later: see [LICENSE](LICENSE). `TurboDMD.ino` adds one permission, for Espressif's
+  Wi-Fi and radio libraries, which exist in compiled form only.
+- **The names and logos** are not. You may give away exact, unchanged copies with them. They must come out of any
+  changed version you share, and may not be on anything sold without permission. See [BRANDING.md](BRANDING.md); the logo
+  files are all in `firmware/TurboDMD/assets/branding/`.
+- **Other people's work** in it is listed in [THIRD-PARTY.md](THIRD-PARTY.md), and the full licence texts come with every
+  release in `turbodmd-vX.Y.Z-licences.txt`.
+
+**Source code:** the whole source of every version from 2.16.0 on is in this repository, under its tag (such as `v2.16.0`).
+
+**Installing your own changed version:** build it (see above) and upload the `.bin` file at `http://turbodmd.local/update`, or
+over USB. No key is needed. Turn automatic updates off on a board that runs your own version.

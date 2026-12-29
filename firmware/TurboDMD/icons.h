@@ -1,5 +1,6 @@
-// Made by tools/make_assets.py from assets/icon-180.png and assets/icon-192.png.
+// Made by tools/make_assets.py from assets/branding/icon-180.png and assets/branding/icon-192.png.
 // Do not edit by hand.
+// The TurboDMD logo. Copyright (C) 2026 Paul Rubens (Mfresh). NOT under the GPL: see BRANDING.md.
 const unsigned int ICON180_PNG_LEN = 12821;
 const uint8_t ICON180_PNG[] PROGMEM = {
   137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,180,0,0,0,180,
