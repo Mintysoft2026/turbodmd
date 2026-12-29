@@ -1,5 +1,6 @@
-// Made by tools/make_assets.py from assets/logo-480x120.png, assets/by-mintysoft-480.png and assets/splash-128x32.png.
+// Made by tools/make_assets.py from assets/branding/logo-480x120.png, assets/branding/by-mintysoft-480.png and assets/branding/splash-128x32.png.
 // Do not edit by hand.
+// The TurboDMD and MintySoft logos. Copyright (C) 2026 Paul Rubens (Mfresh). NOT under the GPL: see BRANDING.md.
 const unsigned int LOGO_PNG_LEN = 9477;
 const uint8_t LOGO_PNG[] PROGMEM = {
   137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,1,224,0,0,0,120,

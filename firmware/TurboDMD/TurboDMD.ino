@@ -1,4 +1,20 @@
 /*
+  Copyright (C) 2026 Paul Rubens (Mfresh)
+  SPDX-License-Identifier: GPL-3.0-or-later
+
+  This program is free software: you can redistribute it and/or modify it under the terms of the
+  GNU General Public License as published by the Free Software Foundation, either version 3 of the
+  License, or (at your option) any later version. It comes WITHOUT ANY WARRANTY. See LICENSE.
+
+  The names and logos (logo.h, icons.h, assets/branding) are not covered by it: see BRANDING.md.
+
+  Additional permission under GNU GPL version 3 section 7: if you modify this program, or any covered
+  work, by linking or combining it with the ESP32 libraries that Espressif Systems supplies in compiled
+  form only (such as those for Wi-Fi, Bluetooth and the radio), or modified versions of them, the
+  licensors of this program grant you additional permission to convey the resulting work. The source
+  code of those libraries need not be part of its Corresponding Source.
+*/
+/*
   TurboDMD (called "Runboard" until v2.0.0)  -  turns the Run-DMD's two 64x32 red/green HUB08 LED panels into a
   "digital Vestaboard Note" for Mintyserver, plus a clock and the original
   Run-DMD pinball animations.
@@ -140,7 +156,7 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.11.0 = a feed that is switched on joins the Display order; a Schedule button; Home says when the panel is paused, dark or not answering; Undo after a bin;
 //          leaving a page with changes on it asks first; the way back is easier to hit
 // 2.12.0 = larger controls in the Display order; "Saved" after Save; plain errors; the same Save button everywhere; icons of their own
-#define FW_VERSION "2.15.0"
+#define FW_VERSION "2.16.0"
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
