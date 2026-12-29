@@ -1,6 +1,6 @@
 # Other people's work in TurboDMD
 
-The firmware files contain all of this. The full licence texts are in `turbodmd-vX.Y.Z-licences.txt`, which comes with every [release](https://github.com/Mintysoft2026/turbodmd/releases) and is made by `tools/licences.py` from the very libraries that release was built with. The exact versions are in `.github/workflows/release.yml`.
+The firmware files contain all of this. The full licence texts are in `turbodmd-vX.Y.Z-licences.txt`, which comes with every [release](https://github.com/Mintysoft2026/turbodmd/releases) and is made by `tools/licences.py`. The notices of the separate parts of ESP-IDF are on Espressif's own page, linked below. The exact versions are in `.github/workflows/release.yml`.
 
 | Work | By | Licence |
 |---|---|---|

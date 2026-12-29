@@ -2,7 +2,7 @@
 """Writes the licences file that goes with every firmware release, to standard output.
 
 THIRD-PARTY.md, then the full licence texts, taken from the libraries installed for this very build
-(arduino-cli's folders), the fonts' own licence files, and the GPL that TurboDMD itself is under.
+(arduino-cli's folders), the licences of the ESP32 core (tools/licence-texts), the fonts' own licence files, and the GPL that TurboDMD itself is under.
 Stops with an error if a library or its licence text is missing, so no release goes out without them.
 """
 import glob
@@ -12,6 +12,7 @@ import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 FONTS = os.path.join(ROOT, "firmware", "TurboDMD", "assets", "fonts")
+TEXTS = os.path.join(ROOT, "tools", "licence-texts")
 LIBRARIES = ["ESP32 HUB75 LED MATRIX PANEL DMA Display", "Adafruit GFX Library", "Adafruit BusIO", "ArduinoJson", "PubSubClient"]
 
 
@@ -44,10 +45,9 @@ def main():
         if name not in libs:
             sys.exit("Library not installed: " + name)
         parts.append((name, licence_in(libs[name])))
-    core = glob.glob(os.path.join(folder("directories.data"), "packages", "esp32", "hardware", "esp32", "*"))
-    if len(core) != 1:
-        sys.exit("Expected one ESP32 core, found %d" % len(core))
-    parts.append(("Arduino core for the ESP32", licence_in(core[0])))
+    # Espressif's download of the core has no licence file in it, so its two licences are kept here.
+    parts.append(("Arduino core for the ESP32: LGPL-2.1-or-later", read(TEXTS, "LGPL-2.1.txt")))
+    parts.append(("ESP-IDF: Apache-2.0", read(TEXTS, "Apache-2.0.txt")))
     for f in sorted(glob.glob(os.path.join(FONTS, "OFL-*.txt"))):
         parts.append((os.path.basename(f), read(f)))
     parts.append(("TurboDMD itself. Copyright (C) 2026 Paul Rubens (Mfresh). GPL-3.0-or-later", read(ROOT, "LICENSE")))
