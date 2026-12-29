@@ -4249,8 +4249,8 @@ void sendFeedSet(int i, const String& msg) {
   String h = feedsHead(BI_NAME[i], "/feeds/builtin", "Built-in feeds", msg) + (i == BI_WEATHER ? findBox("") : String(""));
   h += "<form method=post action=\"/feeds/set?f=" + String(i) + "\" class=f>";
   switch (i) {
-    case BI_WEATHER: h += fField("Place name on the panel", "wxPlace", wxPlace, "text", "maxlength=12") +
-                 "<div class=two>" + fField("Latitude", "wxLat", wxLat) + fField("Longitude", "wxLon", wxLon) + "</div>"; break;
+    case BI_WEATHER: h += fField("Place name on the panel", "wxPlace", wxPlace, "text", "maxlength=12") +          // the position is not shown (2.16.0): Find fills it in, and Save leaves it alone
+                 "<style>.wxc{text-align:center;font-size:13px;color:var(--dim);margin:14px 0 0}</style><p class=wxc>Weather data from <a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)</p>"; break;      // Open-Meteo asks for this wherever its data is used
     case BI_NEWS: h += fField("Feed address" + infoI("Any RSS feed. The board starts with BBC News."), "newsUrl", newsUrl, "url"); break;
     case BI_FOOT: h += fKey("football-data.org key", "fbKey", fbKey.length() > 0, "Free from football-data.org. Scores may be late, and red cards need a paid plan."); break;
     default: h += fField("Counting down to", "cdName", cdName, "text", "maxlength=16") + fField("Date", "cdDate", cdDate, "date"); break;

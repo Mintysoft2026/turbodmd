@@ -1179,6 +1179,15 @@ void v27tests(bool upgraded) {
       "<a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)", "Football data provided by the Football-Data.org API", "<a href=mailto:support@mintysoft.co.uk>support@mintysoft.co.uk</a>", "<a class=mint href=https://www.mintysoft.co.uk>", "<p class=v>Version " FW_VERSION "</p><p class=m>by ", "<p class=q>For all enquiries and support contact<br><a href=mailto:", "<div class=ver>&copy; 2026 Paul Rubens (Mfresh). Names and logos are "}) CHECK(has(b, w));
     CHECK(!has(b, "Henner") && !has(b, "<div class=title>") && at != std::string::npos && !has(b.substr(at, end - at), boardId().c_str())); }          // that library is TurboDMD Colour's; no board ID
 
+  { const char* c = "Weather data from <a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)";
+    server.page("GET", "/feeds/set", {{"f","0"}}); CHECK(has(server.lastBody, c)); server.page("GET", "/feeds/set", {{"f","1"}}); CHECK(!has(server.lastBody, c));
+    // the position is no longer shown: Save keeps it, and a place that Find found still sets it
+    String la = wxLat, lo = wxLon, pl = wxPlace; wxPlace = "LEEDS"; wxLat = "53.8"; wxLon = "-1.5";
+    server.page("GET", "/feeds/set", {{"f","0"}}); CHECK(!has(server.lastBody, "atitude") && !has(server.lastBody, "ongitude") && !has(server.lastBody, "wxLat") && !has(server.lastBody, "53.8"));
+    server.page("POST", "/feeds/set", {{"f","0"},{"wxPlace","My house"}}); CHECK(server.lastCode == 303 && wxPlace == "MY HOUSE" && wxLat == "53.8" && wxLon == "-1.5" && prefPut()["wxLat"] == "53.8" && prefPut()["wxLon"] == "-1.5");
+    server.page("POST", "/feeds/set", {{"f","0"},{"wxPlace","NEWPORT"},{"wxLat","51.5877"},{"wxLon","-2.9984"}}); CHECK(wxPlace == "NEWPORT" && wxLat == "51.5877" && wxLon == "-2.9984");
+    wxLat = la; wxLon = lo; wxPlace = pl; saveFeatures(); }
+
   // ---- the old names: on no page, and not in the topics ----
   { bool wasHa = useHa, wasFeed0 = featFeed; String wasHost = mqHost; featFeed = true; mqHost = "broker"; useHa = true;
     for (auto& r : server.routes) {
