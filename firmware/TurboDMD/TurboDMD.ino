@@ -5221,8 +5221,8 @@ void handleTestsPage() {
     h += "<div class=tdet" + at + DISPLAY_TESTS[i].detects + "</div><div class=tfix" + at;
     if (i == 0) h += F("To fix: switch off, push the ribbon cables fully in at both ends, and check the power leads. Dead pixels can only be fixed by replacing the panel.");
     else if (i == 1) h += F("To fix: " FIX_RIBBON " If that doesn't help, try a new ribbon cable.");
-    else if (i == 2) h += F("To fix: " FIX_RIBBON " If that doesn't help, try the other Signal timing, then the lowest Signal speed."
-                            "<form method=post action=/settings/tests data-whole class=tset><input type=hidden name=a value=set><input type=hidden name=t value=vertical><div class=tline>") +
+    else if (i == 2) h += String(F("To fix: " FIX_RIBBON " If that doesn't help, try the other Signal timing, then the lowest Signal speed."
+                            "<form method=post action=/settings/tests data-whole class=tset><input type=hidden name=a value=set><input type=hidden name=t value=vertical><div class=tline>")) +
                           timingSelect() + speedSelect() + F("<button class='send sv'>Save</button></div></form><div class=tsm>Save restarts the board (about 20 seconds).</div>");
     else h += F("To fix missing dim areas: " FIX_RIBBON "<div class=tnx>To fix flickering: check the power leads and the power supply.</div>");
     h += "</div>";
