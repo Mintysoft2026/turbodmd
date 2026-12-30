@@ -162,14 +162,9 @@ void v12tests() {
   // diagnostics
   server.args = {}; server.routes["GET /diag/report"]();
   CHECK(server.lastBody.find("TD-A3A4A5") != std::string::npos && server.lastBody.find("mailto:support@mintysoft.co.uk") != std::string::npos);
-  server.args = {}; server.routes["GET /settings/tests"](); CHECK(server.lastBody.find("Row line A") != std::string::npos && server.lastBody.find("data-ok=") != std::string::npos);
   { std::string rep = diagReport().s; std::cout << rep.substr(0, 400) << "...\n";
     CHECK(rep.find("Board ID: TD-A3A4A5") != std::string::npos && rep.find("Version: v" FW_VERSION) != std::string::npos && rep.find("Recent events") != std::string::npos);
     CHECK(rep.find(wifiPass.s.size() ? wifiPass.s : "@@none@@") == std::string::npos && rep.find("newpass") == std::string::npos); }
-  server.args = {{"t","rowB"}}; server.routes["POST /settings/tests"](); CHECK(testActive && diagTestKey == "rowB");
-  CHECK(dma->R[0][5] == 255 && dma->R[2][5] == 0 && dma->R[4][5] == 255);
-  server.args = {{"t","halves"}}; server.routes["POST /settings/tests"](); CHECK(dma->R[3][3] == 255 && dma->G[3][3] == 0 && dma->G[20][3] == 255 && dma->R[20][3] == 0);
-  server.args = {{"t","walk"}}; server.routes["POST /settings/tests"](); tick(200); CHECK(diagWalkPos > 0);
   testActive = false;
   g_resetReason = ESP_RST_BROWNOUT; { bool found = false; for (auto& p : diagProblems()) if (p.indexOf("power dip") >= 0) found = true; CHECK(found); } g_resetReason = ESP_RST_POWERON;
   server.args = {}; server.routes["GET /diag.txt"](); CHECK(server.lastBody.find("TurboDMD diagnostics") == 0 && server.sent["Content-Disposition"].find("turbodmd-report.txt") != std::string::npos);
@@ -250,7 +245,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.16.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.17.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -311,11 +306,11 @@ void familytests() {
   server.page("POST", "/system", {{"a","resume"}}); CHECK(!displayPaused && dma->bright > 0); exitNote(); tick(61000);
   { int r0 = ESP.restarts; restartPending = false; server.page("POST", "/system", {{"a","restart"}}); CHECK(restartPending && has(server.lastBody, "Restarting")); tick(900); CHECK(ESP.restarts == r0); tick(300); CHECK(ESP.restarts > r0); restartPending = false; }
   // --- Show logo ---
-  server.page("POST", "/settings/tests", {{"t","logo"}}); CHECK(testActive && litPixels() > 500 && !startupInfoPending);
-  { int blueish = 0, same = 0; for (int i = 0; i < 4096; i++) { uint8_t v = LOGO_PANEL[i]; if (dma->R[i / 128][i % 128] == LEVEL[v >> 4] && dma->G[i / 128][i % 128] == LEVEL[v & 15]) same++; } CHECK(same == 4096 && blueish == 0); }
+  drawLogo(); CHECK(litPixels() > 500);
+  { int same = 0; for (int i = 0; i < 4096; i++) { uint8_t v = LOGO_PANEL[i]; if (dma->R[i / 128][i % 128] == LEVEL[v >> 4] && dma->G[i / 128][i % 128] == LEVEL[v & 15]) same++; } CHECK(same == 4096); }
+  server.page("POST", "/settings/tests", {{"t","slanted"},{"a","start"}}); CHECK(testActive && !startupInfoPending && server.sent["Location"] == "/settings/tests?t=slanted");
   tick(29000); CHECK(testActive); tick(2000); CHECK(!testActive);
-  server.page("POST", "/settings/tests", {{"t","red"}}); CHECK(testActive && server.sent["Location"] == "/settings/tests?t=red"); server.page("POST", "/settings/tests", {{"t","stop"}}); CHECK(!testActive);
-  server.page("POST", "/settings/tests", {{"t","nonsense"}}); CHECK(!testActive && server.sent["Location"] == "/settings/tests");
+  server.page("POST", "/settings/tests", {{"t","nonsense"},{"a","start"}}); CHECK(!testActive && server.sent["Location"] == "/settings/tests?t=colours");
   // --- SHA-256: the published test vectors, and a longer one checked against Python's hashlib ---
   { Sha256 a; CHECK(a.hex() == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     Sha256 b; b.update((const uint8_t*)"abc", 3); CHECK(b.hex() == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
@@ -672,7 +667,7 @@ void v23tests(bool upgraded) {
     server.page("GET", ("/preview.bmp?seen=" + sign).c_str()); CHECK(server.lastCode == 204 && server.lastBody.empty() && server.sent["X-Picture"] == sign);
     shadow[4095] ^= 0x10; server.page("GET", ("/preview.bmp?seen=" + sign).c_str()); CHECK(server.lastCode == 200 && server.lastBody.size() == 54 + 1024 + 4096 && server.sent["X-Picture"] != sign); shadow[4095] ^= 0x10;
     server.page("GET", "/preview.bmp?seen="); CHECK(server.lastCode == 200);
-    server.page("GET", "/"); CHECK(has(server.lastBody, "/preview.bmp?seen=")); server.page("GET", "/settings/tests"); CHECK(has(server.lastBody, "/preview.bmp?seen=")); server.page("GET", "/settings/system"); CHECK(has(server.lastBody, "data-whole")); }
+    server.page("GET", "/"); CHECK(has(server.lastBody, "/preview.bmp?seen=")); server.page("GET", "/settings/system"); CHECK(has(server.lastBody, "data-whole")); }
   server.page("GET", "/preview.bmp"); CHECK(server.lastCode == 200 && server.lastBody.size() == 54 + 1024 + 4096 && server.lastBody.substr(0, 2) == "BM" && bmpWidth(server.lastBody) == 128);
   { brightness = 26; applyBrightness(true); drawClock(); server.page("GET", "/preview.bmp");            // a dim panel, a bright picture
     int lit = 0; for (size_t i = 54 + 1024; i < server.lastBody.size(); i++) if ((uint8_t)server.lastBody[i] == 0xF0) lit++; CHECK(lit > 150); brightness = 128; applyBrightness(true); }
@@ -683,9 +678,6 @@ void v23tests(bool upgraded) {
   server.page("POST", "/settings/splash", {{"k","splash"}}); server.page("POST", "/settings/splash", {{"splash_secs","99"}}); CHECK(splashOn && splashSecs == 10);
   server.page("POST", "/settings/splash", {{"splash_secs","3"}});
   // --- Settings: the tests and the system buttons moved here, and come back here ---
-  server.page("GET", "/settings/tests"); CHECK(has(server.lastBody, "Colour test") && has(server.lastBody, "Test pattern") && has(server.lastBody, "Show logo"));
-  server.page("POST", "/settings/tests", {{"t","colour"}}); CHECK(testActive && server.sent["Location"] == "/settings/tests?t=colour");
-  server.page("POST", "/settings/tests", {{"t","pattern"}}); CHECK(testActive); testActive = false; showCurrent();
   server.page("POST", "/system", {{"a","resume"},{"back","http://evil.example/"}}); CHECK(server.sent["Location"] == "/");
   server.page("POST", "/system", {{"a","pause"},{"back","/settings/system"}}); CHECK(displayPaused && server.sent["Location"] == "/settings/system");
   server.page("GET", "/settings"); CHECK(has(server.lastBody, "Paused")); server.page("POST", "/system", {{"a","resume"},{"back","/settings/system"}}); CHECK(!displayPaused);
@@ -1278,7 +1270,7 @@ void v28tests(bool upgraded) {
     CHECK(inOrder(page("/display"), {"Display brightness", "Dark period"}) && !has(server.lastBody, "Display order"));
     CHECK(inOrder(page("/settings"), {"Clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings", "Diagnostics", "Splash screen", "Board password"}) && !has(server.lastBody, "Display panel hardware") && !has(server.lastBody, "<b>Updates") && !has(server.lastBody, "<b>About"));
     CHECK(has(server.lastBody, upgraded ? "Brightness 70% &middot; Dark period 23:00 to 07:00" : "Brightness 80% &middot; Dark period off"));
-    CHECK(inOrder(page("/diag"), {"Panel tests", "Status report", "Display panel hardware", "Pause or restart"}) && !has(server.lastBody, "Sign out") && !has(server.lastBody, "<textarea"));
+    CHECK(inOrder(page("/diag"), {"Display tests", "Status report", "Display panel hardware", "Pause or restart"}) && !has(server.lastBody, "Sign out") && !has(server.lastBody, "<textarea"));
     CHECK(inOrder(page("/files"), {"Installed animations", "Installed fonts"}) && !has(server.lastBody, "Add"));
     CHECK(inOrder(page("/wifi"), {"Network", "Name on the network"}) && !has(server.lastBody, "assword") && has(server.lastBody, upgraded ? "gamesroom.local" : "turbodmd.local") && has(page("/settings"), "Still the starting one") == !upgraded);
     CHECK(inOrder(page("/files/fonts"), {"Run", "Bold", "Classic", "Arcade", "Silkscreen", "Terminal"}));
@@ -1311,7 +1303,7 @@ void v28tests(bool upgraded) {
     for (int i = 0; i < 4; i++) for (int j = 0; j < i; j++) CHECK(seen[i] != seen[j]);
     CHECK(setupStep == 0 && panelNow() == seen[0]);                                               // round again
     // a panel test takes over, and the steps do not draw over it
-    startPanelTest("red"); tick(6000); CHECK(dma->R[0][0] == 255 && dma->R[31][127] == 255);
+    startDisplayTest(0); tick(6000); CHECK(dma->R[0][0] == 255 && dma->R[31][127] == 255);
     testActive = false; showCurrent(); tick(20); CHECK((testActive && testUntil == setupUntil) == !upgraded);     // with no Wi-Fi yet the steps come back
     if (upgraded) showSetupScreen();
     tick(601000); CHECK(testActive == !upgraded && apMode);                                       // a board that has a Wi-Fi goes back to its clock after ten minutes
@@ -1453,7 +1445,7 @@ void v210tests(bool upgraded) {
   auto press = [&](const char* k, const char* back) { server.page("POST", "/feeds/toggle", {{"k",k},{"back",back}}); return server.sent["Location"]; };
 
   // ---- what an upgrade keeps, and what goes ----
-  CHECK(builtinOn && !fbOn && !haLinked && haOn == "\n");
+  CHECK(!fbOn && !haLinked && haOn == "\n");
   if (upgraded) {
     CHECK(ordText() == "c60,b30,m45,h20" && brightnessPct() == 70 && adminPass == "pauls-own-pass" && wxPlace == "LEEDS" && hostName == "gamesroom" && wifiSsid == "HomeNet" && wifiPass == "wifi-pass" && clockLarge);
     CHECK(featWeather && featFootball && featFeed && useHa && mqHost == "192.168.1.103" && mqPort == 1884 && mqUser == "board" && mqPass == "BROKER-PW" && cdName == "HOLIDAY" && cdDate == "2027-07-01");
@@ -1505,12 +1497,6 @@ void v210tests(bool upgraded) {
     server.page("POST", "/feeds/set", {{"f","2"},{"fbKey","NEW-KEY"}}); CHECK(fbKey == "NEW-KEY");
     CHECK(has(page("/feeds/set?f=2"), "placeholder='*****'") && has(server.lastBody, "name=fbKey__clear") && !has(server.lastBody, "NEW-KEY") && !has(server.lastBody, "<select") && !has(server.lastBody, "Teams to follow"));
     fbKey = key0; fbOn = false; matches.clear(); goals.clear(); fbAt = 0; }
-
-  // ---- the master switch ----
-  { featWeather = true; wx.ok = true; CHECK(infoAvailable(IP_WEATHER) && press("builtin", "/feeds/builtin") == "/feeds/builtin" && !builtinOn && !infoAvailable(IP_WEATHER) && prefPutInt()["bltOn"] == 0);
-    std::string b = page("/feeds/builtin"); CHECK(has(b, "class='srow sup'") && has(b, "class='oo na' disabled>ON")); press("b:0", "/feeds/builtin"); CHECK(featWeather);       // greyed: nothing changes
-    CHECK(has(page("/feeds"), "<b>Built-in feeds</b><span class='st-bad'>Switched off"));
-    press("builtin", "/feeds/builtin"); CHECK(builtinOn && infoAvailable(IP_WEATHER)); featWeather = false; }
 
   // ---- Home Assistant: linking ----
   useHa = false; haForget(); ordParse("c60"); orderChanged(); g_web.clear(); g_asked.clear();
@@ -1616,19 +1602,19 @@ void v211tests(bool upgraded) {
   t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); g_web.clear(); g_asked.clear();
   if (upgraded) {      // Weather has been on all along without a place in the order: nobody's order is changed for them
     n["setv"] = 29; n["bltOn"] = 1; n["fWx"] = 1; n["useHa"] = 1; n["haLinked"] = 1; t["wxPlace"] = "LEEDS"; t["order"] = "c45,a60"; t["haUrl"] = "http://192.168.1.50:8123"; t["haToken"] = "TOKEN-1"; t["haOn"] = "\nsensor.a\nsensor.b\n"; t["apass"] = "pauls-own-pass"; }
-  loadSettings(); loadFeatures(); loadWaiting();
+  loadSettings(); loadFeatures(); loadWaiting(); errWx = errNews = "";
   server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; darkOn = false; testActive = false; WiFi.connected = true; exitNote(); applyBrightness(true);
   auto page = [&](const std::string& p) { server.page("GET", p.c_str()); return server.lastBody; };
   auto press = [&](const char* k, const char* on) { server.page("POST", "/feeds/toggle", {{"k",k},{"back","/feeds/builtin"},{"on",on}}); return server.sent["Location"]; };
   if (upgraded) { CHECK(featWeather && wxPlace == "LEEDS" && haOn == "\nsensor.a\nsensor.b\n" && ordText() == "c45,a60" && adminPass == "pauls-own-pass"); CHECK(has(page("/feeds/builtin"), "Not in Display order"));
     press("b:0", "0"); CHECK(!has(page("/feeds/builtin"), "Not in Display order")); }
   // ---- 1: what is switched on shows ----
-  ordParse("c45,a45"); builtinOn = true; featWeather = featNews = featFootball = featCountdown = featFeed = false; wxPlace = "LEEDS"; fbKey = "K"; prefPut().clear();
+  ordParse("c45,a45");  featWeather = featNews = featFootball = featCountdown = featFeed = false; wxPlace = "LEEDS"; fbKey = "K"; prefPut().clear();
   press("b:2", "1"); CHECK(featFootball && ordText() == "c45,a45");                                    // football has its own button
   press("b:0", "1"); CHECK(featWeather && ordText() == "c45,a45,b45" && prefPut()["order"] == "c45,a45,b45" && !has(page("/feeds/builtin"), "Not in Display order") && has(page("/"), "Built-in feeds"));
   ordParse("c45,a45"); press("b:1", "1"); CHECK(featNews && ordText() == "c45,a45");                   // taken out on purpose: a second feed doesn't bring it back
   { std::string b = page("/feeds/builtin"); int k = 0; for (size_t q = 0; (q = b.find("Not in Display order", q)) != std::string::npos; q++) k++; CHECK(k == 2); }
-  press("builtin", "0"); CHECK(ordText() == "c45,a45" && !has(page("/feeds/builtin"), "Not in Display order")); press("builtin", "1"); CHECK(ordText() == "c45,a45,b45");
+  press("b:0", "0"); press("b:1", "0"); CHECK(ordText() == "c45,a45" && !has(page("/feeds/builtin"), "Not in Display order")); press("b:0", "1"); CHECK(ordText() == "c45,a45,b45");
   ordParse("c20,a20,c20,a20,c20,a20,c20,a20"); featWeather = featNews = false; press("b:0", "1"); CHECK(ordN == 8 && !orderHas('b') && has(page("/feeds/builtin"), "Not in Display order"));      // no room
   ordParse("c45,a45"); press("mintyserver", "1"); CHECK(featFeed && ordText() == "c45,a45,m45"); press("mintyserver", "0"); press("mintyserver", "1"); CHECK(ordText() == "c45,a45,m45"); press("mintyserver", "0");
   // ---- 3: Schedule ----
@@ -1681,12 +1667,11 @@ void v2101tests(bool upgraded) {
   auto press = [&](const char* url, const char* k, const char* back, const char* on) {
     if (on) server.page("POST", url, {{"k",k},{"back",back},{"on",on}}); else server.page("POST", url, {{"k",k},{"back",back}});
     return server.sent["Location"]; };
-  wxPlace = "LEEDS"; builtinOn = true; featFeed = true; useHa = true; haLinked = true; haUrl = "http://192.168.1.50:8123"; haToken = "TOKEN-1"; haOn = "\nsensor.hall\n"; feedGroupsOff = feedItemsOff = "\n";
+  wxPlace = "LEEDS"; featFeed = true; useHa = true; haLinked = true; haUrl = "http://192.168.1.50:8123"; haToken = "TOKEN-1"; haOn = "\nsensor.hall\n"; feedGroupsOff = feedItemsOff = "\n";
   auto each = [&](const char* url, const char* k, std::function<bool()> now) {
     for (const char* on : {"1", "1", "0", "0", "1", "0", "1"}) { press(url, k, "/feeds", on); if (now() != (*on == '1')) std::cout << "  " << k << " " << on << "\n"; CHECK(now() == (*on == '1')); }
     press(url, k, "/feeds", nullptr); CHECK(!now()); press(url, k, "/feeds", nullptr); CHECK(now());      // a page from before 2.10.1 only says "change"
   };
-  each("/feeds/toggle", "builtin", [] { return builtinOn; });
   each("/feeds/toggle", "b:0", [] { return featWeather; });
   each("/feeds/toggle", "mintyserver", [] { return featFeed; });
   each("/feeds/toggle", "g:m:lexus", [] { return !feedListHas(feedGroupsOff, "m:lexus"); });
@@ -1708,13 +1693,13 @@ void v2101tests(bool upgraded) {
     n["bltOn"] = 1; n["fStock"] = 1; n["fWx"] = 1; t["stIdx"] = "^FTSE,^DJI"; t["stShr"] = "VOD.L"; t["fbKey"] = "FB-KEY"; prefRemoved().clear(); prefPutInt().clear(); prefPut().clear(); loadFeatures();
     for (auto k : {"fStock", "stIdx", "stShr"}) CHECK(prefRemoved().count(k));
     CHECK(featWeather && fbKey == "FB-KEY"); saveFeatures(); CHECK(!prefPutInt().count("fStock") && !prefPut().count("stIdx") && !prefPut().count("stShr"));
-    builtinOn = true; server.page("GET", "/feeds/builtin"); std::string b = server.lastBody; CHECK(!has(b, "Stock market") && has(b, "Football") && has(b, "Countdown") && has(b, "b:3") && !has(b, "b:4"));
+    server.page("GET", "/feeds/builtin"); std::string b = server.lastBody; CHECK(!has(b, "Stock market") && has(b, "Football") && has(b, "Countdown") && has(b, "b:3") && !has(b, "b:4"));
     server.page("GET", "/feeds/set", {{"f","2"}}); CHECK(has(server.lastBody, "name=fbKey")); server.page("GET", "/feeds/set", {{"f","3"}}); CHECK(has(server.lastBody, "name=cdDate"));
     server.page("GET", "/feeds/set", {{"f","4"}}); CHECK(server.sent["Location"] == "/feeds/builtin");
     for (const char* p : {"/", "/diag", "/diag/report", "/feeds"}) { server.page("GET", p); CHECK(!has(server.lastBody, "Stock market")); }
     n = n0; t = t0; loadFeatures(); }
   // ---- football: the button on Home, and what the panel does ----
-  { featFootball = false; fbKey = "FB-KEY"; fbOn = false; errFoot = ""; builtinOn = true; featWeather = featNews = featCountdown = featFeed = useHa = false; exitNote(); endInfo(); testActive = false; stopAnimation(); stopPlaying(); matches.clear(); goals.clear(); bool clk = alwaysClock; alwaysClock = true;
+  { featFootball = false; fbKey = "FB-KEY"; fbOn = false; errFoot = "";  featWeather = featNews = featCountdown = featFeed = useHa = false; exitNote(); endInfo(); testActive = false; stopAnimation(); stopPlaying(); matches.clear(); goals.clear(); bool clk = alwaysClock; alwaysClock = true;
     auto home = [&] { server.page("GET", "/"); return server.lastBody; }; auto foot = [&](const char* on) { server.page("POST", "/football", {{"on",on}}); };
     CHECK(!has(home(), "football scores")); foot("1"); CHECK(!fbOn);                                           // not switched on in Built-in feeds
     server.page("GET", "/feeds/builtin"); CHECK(has(server.lastBody, "No button on Home"));
@@ -1738,14 +1723,14 @@ void v2101tests(bool upgraded) {
     // the last match ends: the results for half an hour, then the board as usual
     for (auto& m : matches) { m.state = 'f'; m.ended = time(nullptr); } tick(1000); CHECK(footShow); for (auto& m : matches) m.ended = time(nullptr) - 1801; tick(1000); CHECK(!footShow && showingText() == "clock");
     for (auto& m : matches) m.state = 'l'; fbAt = time(nullptr); tick(1000); CHECK(footShow); foot("0"); CHECK(!fbOn && !footShow && showingText() == "clock" && prefPutInt()["fbOn"] == 0);
-    foot("1"); CHECK(footShow); builtinOn = true; press("/feeds/toggle", "builtin", "/feeds", "0"); CHECK(!footShow && !has(home(), "football scores")); builtinOn = true;
+    foot("1"); CHECK(footShow); press("/feeds/toggle", "b:2", "/feeds", "0"); CHECK(!footShow && !has(home(), "football scores")); featFootball = true;
     foot("0"); featFootball = false; fbKey = ""; matches.clear(); fbAt = fbNext = 0; alwaysClock = clk; }
   // ---- the news has no counter ----
   { bool clk = alwaysClock; alwaysClock = false; headlines.clear(); for (int i = 0; i < 8; i++) headlines.push_back("HEADLINE"); infoPage = IP_NEWS; infoStart = infoBegan = millis(); drawInfo();
     int word = 0, rest = 0; for (int y = 0; y < 10; y++) for (int x = 0; x < W; x++) if (canvas.getBuffer()[y * W + x]) (x < 24 ? word : rest)++;
     CHECK(word > 0 && rest == 0); endInfo(); headlines.clear(); alwaysClock = clk; }
   // ---- Spotify is never among the readings, playing or not: only its button shows it ----
-  { feedClear(); featFeed = true; mqHost = "broker"; builtinOn = true; feedGroupsOff = feedItemsOff = "\n"; feedServer = 1; feedOnly = 0;
+  { feedClear(); featFeed = true; mqHost = "broker"; feedGroupsOff = feedItemsOff = "\n"; feedServer = 1; feedOnly = 0;
     auto put = [&](const char* id, const char* js) { feedUpdate(String(id), (const uint8_t*)js, strlen(js)); };
     put("spotify.playing", "{\"label\":\"PLAYING\",\"text\":\"PLAYING\",\"value\":1,\"order\":1}"); put("spotify.track", "{\"label\":\"TRACK\",\"text\":\"BLUE MONDAY\",\"order\":2}");
     CHECK(feedPieces.empty() && !infoAvailable(IP_FEED) && spotAvailable() && spot[0].track == "BLUE MONDAY");
@@ -1773,7 +1758,7 @@ void v212tests(bool upgraded) {
   if (upgraded) CHECK(featWeather && ordText() == "c45,a60,b30,c20,a20,b45" && haOn == "\nsensor.a\nsensor.b\n" && adminPass == "pauls-own-pass");
   CHECK(has(page("/display/order"), "c.toggle('roomy',n<=5)"));
   // ---- plain errors: no numbers on the page ----
-  builtinOn = featNews = true; newsUrl = "https://feeds.bbci.co.uk/news/rss.xml"; headlines.clear();
+  featNews = true; newsUrl = "https://feeds.bbci.co.uk/news/rss.xml"; headlines.clear();
   auto shows = [&](const char* e, const char* w) { errNews = e; std::string b = page("/feeds/builtin"); return has(b, w) && !has(b, "HTTP") && !has(b, "(-"); };
   CHECK(shows("no connection (-1)", ">No connection<") && shows("HTTP 502", ">Not working at the moment<") && shows("unexpected reply", ">Not working at the moment<") && shows("key refused (HTTP 401)", ">Key refused<") && shows("no headlines found", ">No headlines found<")); errNews = "";
   // ---- an update that is waiting is amber, up to date is green ----
@@ -1902,6 +1887,94 @@ void v215tests(bool upgraded) {
   std::cout << (fails == before ? "  passed\n" : "  FAILED\n");
 }
 
+// ---------------- 2.17.0: display tests, upside-down panels, What's new, no switch for all the built-in feeds.
+// kind: 0 a brand-new board, 1 upgraded from 2.16.0, 2 the same with that switch OFF.
+void v217tests(int kind) {
+  static const char* const KIND[] = {"2.17.0 on a new board\n", "2.17.0 on a board upgraded from 2.16.0\n", "2.17.0 on an upgraded board that had the built-in feeds OFF\n"};
+  std::cout << KIND[kind];
+  int before = fails; auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); g_web.clear(); g_asked.clear();
+  if (kind) {
+    n["setv"] = 29; n["bltOn"] = kind == 1; n["fWx"] = 1; n["fNews"] = 1; n["fFoot"] = 1; n["fbOn"] = 1; n["fFeed"] = 1; n["swap"] = 1; n["bright"] = 179; n["clkmhz"] = 10; n["clkphase"] = 0;
+    t["wxPlace"] = "LEEDS"; t["fbKey"] = "FB-KEY"; t["mqHost"] = "192.168.1.103"; t["order"] = "c45,a60,b30"; t["apass"] = "pauls-own-pass"; t["newsUrl"] = "https://example.com/rss"; }
+  loadSettings(); loadFeatures(); loadWaiting();
+  server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; darkOn = false; testActive = false; diagTestKey = ""; startupInfoPending = false; restartPending = false; installing = false;
+  WiFi.connected = true; exitNote(); applyBrightness(true); showCurrent();
+  auto page = [&](const std::string& p) { std::string path = p; std::map<std::string, std::string> a; size_t q = p.find("?t="); if (q != std::string::npos) { path = p.substr(0, q); a["t"] = p.substr(q + 3); }
+    server.page("GET", path.c_str(), a); CHECK(server.lastCode == 200); return server.lastBody; };
+  auto inOrder = [&](const std::string& b, std::vector<const char*> w) { size_t at = 0; for (auto x : w) { at = b.find(x, at); if (at == std::string::npos) { std::cout << "  not in order: " << x << "\n"; return false; } } return true; };
+  // ---- what an upgrade keeps ----
+  if (kind) {
+    CHECK(brightnessPct() == 70 && swapPanels && clkMHz == 10 && !clkPhase && ordText() == "c45,a60,b30" && wxPlace == "LEEDS" && fbKey == "FB-KEY" && adminPass == "pauls-own-pass" && featFeed && mqHost == "192.168.1.103" && newsUrl == "https://example.com/rss");
+    bool on = kind == 1; CHECK(featWeather == on && featNews == on && featFootball == on && fbOn == on && footReady() == on);
+    if (on) CHECK(!prefPutInt().count("bltOn"));                                              // nothing to change, nothing written
+    else { CHECK(prefPutInt()["bltOn"] == 1 && prefPutInt()["fWx"] == 0 && prefPutInt()["fNews"] == 0 && prefPutInt()["fFoot"] == 0 && prefPutInt()["fbOn"] == 0 && prefPut()["fbKey"] == "FB-KEY");
+      for (auto k : {"bltOn", "fWx", "fNews", "fFoot", "fbOn"}) n[k] = prefPutInt()[k];
+      prefPutInt().clear(); loadFeatures(); CHECK(!featWeather && prefPutInt().empty() && prefRemoved().empty()); }      // once only
+  } else CHECK(!swapPanels && !featWeather && !featNews && !featFootball && !featCountdown);
+  CHECK(panelPic == 0);
+  // ---- built-in feeds ----
+  { std::string b = page("/feeds/builtin"); CHECK(!has(b, "All of the feeds below") && !has(b, "srow sup") && !has(b, "value=\"builtin\"") && has(b, "value=\"b:0\""));
+    bool w = featWeather, m = featNews; server.page("POST", "/feeds/toggle", {{"k","builtin"},{"on","0"},{"back","/feeds/builtin"}}); CHECK(server.lastCode == 303 && featWeather == w && featNews == m);     // from a page left open
+    featWeather = featNews = featFootball = featCountdown = false; CHECK(has(page("/feeds"), "0 of 4 switched on"));
+    server.page("POST", "/feeds/toggle", {{"k","b:3"},{"on","1"},{"back","/feeds/builtin"}}); CHECK(featCountdown && has(page("/feeds"), "1 of 4 switched on")); featCountdown = false; }
+  { server.page("GET", "/feeds/set", {{"f","0"}}); CHECK(has(server.lastBody, "Location displayed on panel") && !has(server.lastBody, "Place name on the panel")); }
+  // ---- the four tests ----
+  { CHECK(has(page("/diag"), "Display tests") && !has(server.lastBody, "Panel tests"));
+    std::string b = page("/settings/tests");
+    CHECK(inOrder(b, {"<div class=title>Display tests</div>", "<option value=colours selected>Colours", "<option value=slanted>Slanted lines", "<option value=vertical>Vertical lines", "<option value=shades>Shades"}));
+    for (auto w : {"Detects dead pixels, a missing colour, or a weak power supply", "Detects missing, doubled, or muddled rows", "Detects a smeared or wobbly display", "Detects missing dim areas or flickering",
+      "To fix: switch off, push the ribbon cables fully in at both ends, and check the power leads. Dead pixels can only be fixed by replacing the panel.",
+      "To fix: switch off, then push the ribbon cables fully in at both ends. If that doesn't help, try a new ribbon cable.",
+      "If that doesn't help, try the other Signal timing, then the lowest Signal speed.", "Save restarts the board (about 20 seconds).",
+      "To fix missing dim areas: switch off, then push the ribbon cables fully in at both ends.<div class=tnx>To fix flickering: check the power leads and the power supply.", ">Start test</button>", "data-whole class=tset"}) CHECK(has(b, w));
+    for (auto w : {"You should see", "If not", "Show logo", "Test pattern", "Row line", "Stop test</button>", "GPIO"}) CHECK(!has(b, w)); }
+  bool sw = swapPanels; swapPanels = false; invertData = false;
+  auto start = [&](const char* k) { server.page("POST", "/settings/tests", {{"t",k},{"a","start"}}); CHECK(testActive && server.sent["Location"] == (std::string("/settings/tests?t=") + k).c_str()); };
+  auto same = [&](const char* k, const char* step) { server.page("GET", "/settings/tests/picture", {{"t",k},{"n",step}}); std::string a = server.lastBody; server.page("GET", "/preview.bmp"); return a == server.lastBody && a.size() == 54 + 1024 + 4096; };
+  { start("colours"); CHECK(dma->R[9][9] == 255 && dma->G[9][9] == 0 && same("colours", "0")); std::string b = page("/settings/tests?t=colours"); CHECK(has(b, "class='send run' id=go name=a value=stop>Stop test</button>"));
+    tick(10100); CHECK(dma->R[9][9] == 0 && dma->G[9][9] == 255 && same("colours", "1")); tick(10000); CHECK(dma->R[31][127] == 255 && dma->G[31][127] == 255 && same("colours", "2"));
+    tick(9000); CHECK(testActive); tick(1500); CHECK(!testActive && displayTestLeft() == 0 && has(page("/settings/tests"), ">Start test</button>")); }
+  { start("slanted"); bool ok = true; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) ok &= dma->R[y][x] == (x / 8 == y % 16 ? 255 : 0) && dma->G[y][x] == 0; CHECK(ok && same("slanted", "0")); }
+  { start("vertical"); bool ok = true; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) ok &= dma->R[y][x] == (x % 8 ? 0 : 255) && dma->G[y][x] == 0; CHECK(ok && same("vertical", "0")); }
+  { start("shades"); static const int L[8] = {8, 16, 32, 56, 90, 140, 200, 255}; bool ok = true;
+    for (int i = 0; i < 8; i++) ok &= dma->R[3][i * 16 + 3] == L[i] && dma->G[3][i * 16 + 3] == 0 && dma->R[13][i * 16 + 3] == 0 && dma->G[13][i * 16 + 3] == L[i] && dma->R[23][i * 16 + 3] == L[i] && dma->G[23][i * 16 + 3] == L[i];
+    CHECK(ok && dma->R[3][15] == 0 && same("shades", "0")); }
+  server.page("POST", "/settings/tests", {{"t","shades"},{"a","stop"}}); CHECK(!testActive && server.sent["Location"] == "/settings/tests?t=shades");
+  server.page("GET", "/settings/tests/picture", {{"t","rowA"}}); CHECK(server.lastCode == 404);
+  { start("colours"); showConnected(); CHECK(testActive && displayTestLeft() == 0); tick(11000); std::string b = page("/settings/tests"); CHECK(has(b, ">Start test</button>") && has(b, "run='',")); testActive = false; showCurrent(); }      // another screen that uses the same flag is no test
+  // ---- the timing on the page of its test ----
+  { int mhz = clkMHz; bool ph = clkPhase; int lb = latBlank; restartPending = false; std::string b = page("/settings/tests?t=vertical"); CHECK(has(b, "<select name=clkphase>") && has(b, "<select name=clkmhz>") && has(b, "<option value=vertical selected>"));
+    server.page("POST", "/settings/tests", {{"t","vertical"},{"a","set"},{"clkmhz",std::to_string(mhz)},{"clkphase",ph ? "0" : "1"}}); CHECK(!restartPending && server.lastCode == 303);
+    prefPutInt().clear(); server.page("POST", "/settings/tests", {{"t","vertical"},{"a","set"},{"clkmhz",std::to_string(mhz)},{"clkphase",ph ? "1" : "0"}});
+    CHECK(restartPending && clkPhase == !ph && clkMHz == mhz && latBlank == lb && prefPutInt()["clkphase"] == !ph && server.lastCode == 200);
+    CHECK(has(server.lastBody, "<div class=title>Restarting</div><p>Restarting with the new setting(s)</p>") && has(server.lastBody, "content='20;url=/settings/tests?t=vertical'"));
+    restartPending = false; clkPhase = ph; server.page("POST", "/settings/tests", {{"t","shades"},{"a","set"},{"clkmhz","20"}}); CHECK(!restartPending && clkMHz == mhz); saveSettings(); }
+  // ---- panels fitted differently: only what goes to the panels is turned ----
+  { auto at = [&](bool s, int pic, int x, int y) { swapPanels = s; panelPic = pic; putPixel(x, y, 255, 0); for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) if (dma->R[j][i] == 255) { putPixel(x, y, 0, 0); return std::make_pair(i, j); } return std::make_pair(-1, -1); };
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) dma->R[y][x] = dma->G[y][x] = 0;
+    using P = std::pair<int, int>;
+    CHECK(at(false, 0, 5, 3) == P(5, 3) && at(true, 0, 5, 3) == P(69, 3) && at(true, 0, 70, 3) == P(6, 3));
+    CHECK(at(false, 1, 0, 0) == P(127, 31) && at(true, 1, 0, 0) == P(63, 31));
+    CHECK(at(false, 2, 0, 0) == P(63, 31) && at(false, 2, 64, 0) == P(64, 0) && at(false, 2, 127, 31) == P(127, 31));
+    CHECK(at(false, 3, 0, 0) == P(0, 0) && at(false, 3, 64, 0) == P(127, 31) && at(false, 3, 127, 31) == P(64, 0));
+    CHECK(at(true, 2, 0, 0) == P(127, 31));                                                        // the left one is the second on the cable
+    swapPanels = false; panelPic = 0; showCurrent(); server.page("GET", "/preview.bmp"); std::string a = server.lastBody;
+    panelPic = 1; swapPanels = true; showCurrent(); server.page("GET", "/preview.bmp"); CHECK(a == server.lastBody); panelPic = 0; }
+  { std::map<std::string, std::string> a = {{"invert","0"},{"swap","1"},{"pic","2"},{"clkmhz",std::to_string(clkMHz)},{"clkphase",clkPhase ? "0" : "1"},{"latblank",std::to_string(latBlank)}};
+    CHECK(inOrder(page("/settings/panel"), {"Left and right panels", "Picture", "<option value=0 selected>Normal", "Upside down", "Left panel upside down", "Right panel upside down", "Signal speed", "Signal timing"}));
+    restartPending = false; prefPutInt().clear(); server.page("POST", "/settings/panel", a); CHECK(!restartPending && swapPanels && panelPic == 2 && prefPutInt()["panelPic"] == 2 && prefPutInt()["swap"] == 1 && has(diagReport().s, "Left panel upside down"));
+    n["panelPic"] = 2; loadSettings(); CHECK(panelPic == 2); n["panelPic"] = 77; loadSettings(); CHECK(panelPic >= 0 && panelPic <= 3); n.erase("panelPic");
+    a["pic"] = "0"; a["swap"] = sw ? "1" : "0"; server.page("POST", "/settings/panel", a); CHECK(panelPic == 0 && swapPanels == sw); }
+  // ---- What's new: word for word the summary of the release notes ----
+  { std::string b = page("/updates"), want; for (auto w : WHATS_NEW) { want += std::string("- ") + w + "\n"; CHECK(strlen(w) <= 48 && has(b, (std::string("<li>") + w + "</li>").c_str())); }
+    CHECK(inOrder(b, {"</b> installed</div>", "What's new", "<div id=fw>"}));
+    std::ifstream f("../../release-notes/v" FW_VERSION ".md"); std::string notes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); CHECK(notes.find("## Summary\n" + want + "\n") != std::string::npos); }
+  CHECK(has(page("/info"), "min(80vw,var(--lw))") && !has(page("/"), "--lw"));
+  t.clear(); n.clear(); loadSettings(); loadFeatures();
+  std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
+}
+
 int main() {
   std::cout << std::unitbuf;
   setup();
@@ -1976,19 +2049,6 @@ int main() {
   post(b2); CHECK(server.lastCode == 200 && clkMHz == 10 && !clkPhase && latBlank == 8);
   tick(500); CHECK(ESP.restarts == 0); tick(700); CHECK(ESP.restarts >= 1);
   auto b3 = base; b3["clkmhz"] = "3"; b3["latblank"] = "99"; post(b3); CHECK(clkMHz == 10 && latBlank == 8);
-  // colour test pattern: red band, green band, amber band, red->green crossfade
-  invertData = false; swapPanels = false;
-  server.args = {{"t","colour"}}; server.routes["POST /settings/tests"](); CHECK(testActive);
-  CHECK(dma->R[0][120] == 255 && dma->G[0][120] == 0);      // band 1: bright red
-  CHECK(dma->R[8][120] == 0 && dma->G[8][120] == 255);      // band 2: bright green
-  CHECK(dma->R[16][120] == 255 && dma->G[16][120] == 255);  // band 3: bright amber
-  CHECK(dma->R[0][2] == 8 && dma->G[0][2] == 0);            // dim red at the left
-  CHECK(dma->R[24][2] == 255 && dma->G[24][2] == 0);        // crossfade: red ...
-  CHECK(dma->R[24][34] == 255 && dma->G[24][34] == 128);    // ... orange ...
-  CHECK(dma->R[24][66] == 255 && dma->G[24][66] == 255);    // ... amber ...
-  CHECK(dma->R[24][120] == 63 && dma->G[24][120] == 255);   // ... nearly pure green
-  CHECK(dma->R[7][2] == 0 && dma->G[7][2] == 0);            // grid gap
-  tick(29000); CHECK(testActive); tick(2000); CHECK(!testActive);
   // colour modes for clock/animations
   { uint8_t r, g;
     colourMode = 0; redGain = 100; greenGain = 50; shadeColour(15, r, g); CHECK(r == 255 && g == 127);
@@ -1996,7 +2056,7 @@ int main() {
     colourMode = 2; shadeColour(15, r, g); CHECK(r == 0 && g == 255); shadeColour(1, r, g); CHECK(r == 2 && g == 0);
     shadeColour(8, r, g); CHECK(r == 40 && g == 43); }
   { auto bc = base; colourMode = 1; bc["cmode"] = "2"; post(bc); CHECK(colourMode == 1); }   // 2.5.0: the Colours panel is gone, saving Display leaves the colour alone
-  server.request("GET", "/settings/tests", "", ""); CHECK(server.lastBody.find("Colour test") != std::string::npos);
+  invertData = false; swapPanels = false;
   server.request("GET", "/display", "", ""); CHECK(server.lastBody.find("Red to amber") == std::string::npos && server.lastBody.find("Colours") == std::string::npos);
   v12tests();
   rawtests();
@@ -2027,6 +2087,9 @@ int main() {
   v213tests(true);     // a board upgraded from 2.12.0
   v215tests(false);    // a brand-new board
   v215tests(true);     // a board upgraded from 2.14.0
+  v217tests(0);        // a brand-new board
+  v217tests(1);        // a board upgraded from 2.16.0
+  v217tests(2);        // the same with the switch for all the built-in feeds OFF
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
@@ -2064,7 +2127,6 @@ int main() {
       haFoundAt = ""; feedGroupsOff = feedItemsOff = "\n"; feedClearSrc('m'); { String why = haLink("homeassistant.local", "TOKEN"); if (why.length()) std::cout << "pages: " << why.s << "\n"; } haOn = "\nsensor.solar\nsensor.phone\nsensor.gate\nbinary_sensor.door\nsensor.t3\n"; haList();
       keep(S, "ha-groups.html"); keep("/feeds/source?src=h&full=1", "ha-groups-full.html"); keep("/feeds/readings?src=h&g=battery", "ha-short.html"); keep("/feeds/readings?src=h&g=temperature", "ha-long.html"); keep("/feeds/readings?src=h&g=temperature&full=1", "ha-long-full.html"); keep("/feeds/reading?i=sensor.t3", "ha-reading.html");
       haKindsGone = "\nair\n"; keep("/feeds/connection?src=h", "ha-connection.html"); server.page("POST", "/feeds/connection", {{"src","h"},{"haUrl","10.9.9.9"},{"haToken",""}}); put("ha-connection-wrong.html", server.lastBody); haKindsGone = "\n"; keep("/feeds", "feeds-ha.html");
-      builtinOn = false; keep("/feeds/builtin", "feeds-builtin-off.html"); builtinOn = true;
       exitNote(); alwaysClock = true; infoPageMs = 10000;
       auto shot = [&](int p, const char* name) { infoPage = p; infoStart = infoBegan = millis(); drawInfo(); keep("/preview.bmp", name); };
       shot(IP_FEED, "panel-ha.bmp");
@@ -2086,7 +2148,7 @@ int main() {
     { const char* fp[][3] = {{"font-classic.bmp","CLASSIC","classic"},{"font-arcade.bmp","Arcade","arcade"},{"font-silkscreen.bmp","Silkscreen","silkscreen"},{"font-terminal.bmp","Terminal","terminal"}};
       for (auto& x : fp) { server.page("GET", "/message/preview.bmp", {{"t",x[1]},{"f",x[2]},{"z","medium"},{"c","amber"}}); put(x[0], server.lastBody); }
       for (const char* f : {"run", "bold"}) { server.page("GET", "/display/clock/preview.bmp", {{"h","1"},{"f",f},{"z","18"},{"c","amber"}}); put(std::string("font-") + f + ".bmp", server.lastBody); } }
-    server.page("GET", "/settings/tests", {{"t","cols"}}); put("settings-tests-cols.html", server.lastBody);
+    server.page("GET", "/settings/tests", {{"t","vertical"}}); put("settings-tests-vertical.html", server.lastBody);
     { static uint8_t letters[1280]; int k = 0;
       if (const char* fn = getenv("TD_FONT")) if (FILE* f = fopen(fn, "r")) { char l[256]; bool in = false; while (fgets(l, sizeof(l), f)) { if (strstr(l, "font[]")) in = true; for (char* p = l; in && (p = strstr(p, "0x")) && k < 1280; p += 4) letters[k++] = strtol(p, nullptr, 16); } fclose(f); }
       if (k == 1280) canvas.font = letters;

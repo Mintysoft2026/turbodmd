@@ -168,7 +168,7 @@ Every page has the same four tabs at the bottom, **Home**, **Settings**, **Firmw
 - **Wi-Fi settings**: a page each for the network (and the setup hotspot) and the name on the network (`turbodmd` to start with).
 - **Diagnostics** (`/diag`):
   - *Status report* lists problems in plain words: no Wi-Fi, weak signal, no internet time, no SD card, last restart was a crash or a power dip, low memory, Home Assistant not connected, live info errors, update errors.
-  - *Panel tests* run for 30 s each: colour test, all red, all green, top/bottom halves, row lines A to D, columns, a moving dot, brightness steps, left/right, test pattern and logo. Pick one and the page says what you should see and which wire to check if you don't (header pin and GPIO).
+  - *Display tests* run for 30 s each: Colours, Slanted lines, Vertical lines and Shades. Pick one and the page shows what it should look like, what it detects and how to fix it. Signal timing and Signal speed can be changed beside Vertical lines.
   - The full status and the last 40 events can be downloaded, copied, or sent by email with **Send report by email**. That opens the phone's email app addressed to support@mintysoft.co.uk (`SUPPORT_EMAIL` in the code), with the subject "TurboDMD TD-xxxxxx vX.Y.Z" and the report in the body. The report contains no passwords or keys.
   - *Display panel hardware* holds the panel settings, *Pause or restart* the system buttons, and **Sign out** is at the bottom.
 - **About**: who made it, the licence, acknowledgements, the address for enquiries and the version. The board ID (TD- plus the last 6 digits of the ESP32's MAC address) is in Diagnostics.
@@ -182,17 +182,11 @@ Every page has the same four tabs at the bottom, **Home**, **Settings**, **Firmw
 
 ## 6. First checks (settings page)
 
-- Press **Test pattern**. You should see a border, a 16-step brightness ramp along the top, and "LEFT" on the left.
-  - Whole background lit, with dark text: tick **Invert data**.
-  - Halves swapped: tick **Swap left/right panels**.
-  - Garbled or flickering: tell Claude what you see. The fix is usually the driver speed (`HZ_10M` to `HZ_8M` in setup) or the clock phase.
-- Press **Colour test** (shows for 30 s). Four bands, each 8 blocks left to right:
-  1. red, dim to bright
-  2. green, dim to bright
-  3. amber (red + green together), dim to bright
-  4. full-brightness mixes: red, red-orange, orange, deep amber, amber, yellow-amber, yellow-green, green
-
-  If band 2 is dark and band 3 looks the same as band 1, the green LEDs aren't being driven: check the G1/G2 wires (box header pins 10 and 12, ESP32 GPIO 25 and 27) through the 74AHCT125.
+- Under **Settings, Diagnostics, Display tests** run the four tests.
+  - Whole background lit, with dark lines: set **Lit and unlit dots** to Swapped over under **Display panel hardware**.
+  - Pictures with their halves swapped or upside down: **Left and right panels** and **Picture** on the same page.
+  - Garbled or flickering: the page of the test says how to fix it.
+  - **Colours** shows red, green and both together. If the second is dark and the third looks the same as the first, the green LEDs aren't being driven: check the G1/G2 wires (box header pins 10 and 12, ESP32 GPIO 25 and 27) through the 74AHCT125.
 - **Clock and animation colour**: choose *One colour* and set red % / green % (or use *Quick pick*: Red, Red-orange, Orange, Amber, Yellow-green, Green), or a two-colour blend: *Fire* (faint parts red, bright parts orange to yellow) or *Red to amber to green* (faint parts red, brightest green). **Red 100 / Green 0** is the Run-DMD's original red. Note messages always use the spec's colours: amber letters (red + green), and colour tiles in red, green or a mix. If letters come out red rather than amber, the green LEDs or the G1/G2 wires aren't working.
 - Press **Random** under Play animation to try the SD card.
 
@@ -217,4 +211,5 @@ The library can't go slower than 8 MHz.
 - **2.0.0, 2.1.0, 2.2.0 and 2.3.0 have not run on a real board yet** (no TurboDMD hardware exists at the time of writing). It passes the PC tests only. The start-up logo, the sign-in page on a phone and the new download check are untested on hardware.
 - From 1.2, every release is compiled for the ESP32 with arduino-cli (esp32 core 3.0.7) and checked with host tests. The tests cover the message, drawing, timer, sign-in, web pages, live-info parsers, Home Assistant, Improv, update and rollback logic. Live internet sources (Open-Meteo, BBC RSS, football-data.org, Rail Data) were tested against sample replies, not live calls.
 - Frame timing: the card's duration values are assumed to be milliseconds. If animations run too fast or too slow, change **Animation speed %**.
-- Whether these HUB08 panels need inverted data. The test pattern will show this.
+- Whether these HUB08 panels need inverted data. The display tests will show this.
+- **2.17.0**: Four *Display tests* with how to fix what they show, and the panel timing beside Vertical lines. *Picture* under Display panel hardware for panels fitted upside down. What's new always on the Firmware update page. No switch for all the built-in feeds together (a board that had it OFF starts with each of them OFF). A bigger logo on the About page. Not yet tried on real hardware.
