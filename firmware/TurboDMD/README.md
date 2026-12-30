@@ -213,3 +213,4 @@ The library can't go slower than 8 MHz.
 - Frame timing: the card's duration values are assumed to be milliseconds. If animations run too fast or too slow, change **Animation speed %**.
 - Whether these HUB08 panels need inverted data. The display tests will show this.
 - **2.17.0**: Four *Display tests* with how to fix what they show, and the panel timing beside Vertical lines. *Picture* under Display panel hardware for panels fitted upside down. What's new always on the Firmware update page. No switch for all the built-in feeds together (a board that had it OFF starts with each of them OFF). A bigger logo on the About page. Not yet tried on real hardware.
+- **2.18.0**: *Export all settings* under Diagnostics: the whole list to copy, and an email to support with the settings that were changed (passwords and private keys hidden). The web address on the About page. Not yet tried on real hardware.
