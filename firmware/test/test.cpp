@@ -241,11 +241,11 @@ void familytests() {
   // every page, and the tab it belongs to (2.9.0: four tabs)
   const std::vector<const char*> PAGES = {"/", "/message", "/message/scheduled", "/display", "/display/order", "/display/clock", "/feeds", "/feeds/builtin", "/feeds/set?f=0", "/feeds/set?f=2", "/feeds/set?f=3", "/feeds/source?src=h",
     "/settings", "/settings/miniclock", "/settings/splash", "/settings/panel", "/settings/tests", "/settings/system", "/files", "/files/animations", "/files/fonts",
-    "/wifi", "/wifi/network", "/settings/password", "/wifi/name", "/updates", "/diag", "/diag/report", "/info"};
+    "/wifi", "/wifi/network", "/settings/password", "/wifi/name", "/updates", "/diag", "/diag/report", "/diag/export", "/info"};
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.17.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.18.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -1167,8 +1167,8 @@ void v27tests(bool upgraded) {
 
   // ---- the About page (2.16.0) ----
   { std::string b = page("/info"); auto at = b.find("<main>"), end = b.find("<footer>");
-    for (auto w : {"<p class=n>TurboDMD</p>", "<a href=https://www.mintysoft.co.uk/turbodmd>MintySoft</a>", "Paul Rubens (Mfresh)<br>with a little help from Claude", "/turbodmd/blob/main/LICENSE>GPL-3.0 licence</a>", "/turbodmd/blob/main/BRANDING.md>protected</a>", ">ACKNOWLEDGEMENTS<", "<b>CodeMan38</b> Press Start 2P", "<b>Jason Kottke</b> Silkscreen", "<b>Peter Hull</b> VT323",
-      "<a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)", "Football data provided by the Football-Data.org API", "<a href=mailto:support@mintysoft.co.uk>support@mintysoft.co.uk</a>", "<a class=mint href=https://www.mintysoft.co.uk>", "<p class=v>Version " FW_VERSION "</p><p class=m>by ", "<p class=q>For all enquiries and support contact<br><a href=mailto:", "<div class=ver>&copy; 2026 Paul Rubens (Mfresh). Names and logos are "}) CHECK(has(b, w));
+    for (auto w : {"<p class=n>TurboDMD</p>", "<a href=https://www.mintysoft.co.uk/turbodmd>www.mintysoft.co.uk/turbodmd</a>", "Paul Rubens (Mfresh)<br>with a little help from Claude", "/turbodmd/blob/main/LICENSE>GPL-3.0 licence</a>", "/turbodmd/blob/main/BRANDING.md>protected</a>", ">ACKNOWLEDGEMENTS<", "<b>CodeMan38</b> Press Start 2P", "<b>Jason Kottke</b> Silkscreen", "<b>Peter Hull</b> VT323",
+      "<a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)", "Football data provided by the Football-Data.org API", "<a href=mailto:support@mintysoft.co.uk>support@mintysoft.co.uk</a>", "<a class=mint href=https://www.mintysoft.co.uk>", "<p class=v>Version " FW_VERSION "</p><p class=m><a href=https://www.mintysoft.co.uk/turbodmd>", "<p class=q>For all enquiries and support contact<br><a href=mailto:", "<div class=ver>&copy; 2026 Paul Rubens (Mfresh). Names and logos are "}) CHECK(has(b, w));
     CHECK(!has(b, "Henner") && !has(b, "<div class=title>") && at != std::string::npos && !has(b.substr(at, end - at), boardId().c_str())); }          // that library is TurboDMD Colour's; no board ID
 
   { const char* c = "Weather data from <a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)";
@@ -1270,7 +1270,7 @@ void v28tests(bool upgraded) {
     CHECK(inOrder(page("/display"), {"Display brightness", "Dark period"}) && !has(server.lastBody, "Display order"));
     CHECK(inOrder(page("/settings"), {"Clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings", "Diagnostics", "Splash screen", "Board password"}) && !has(server.lastBody, "Display panel hardware") && !has(server.lastBody, "<b>Updates") && !has(server.lastBody, "<b>About"));
     CHECK(has(server.lastBody, upgraded ? "Brightness 70% &middot; Dark period 23:00 to 07:00" : "Brightness 80% &middot; Dark period off"));
-    CHECK(inOrder(page("/diag"), {"Display tests", "Status report", "Display panel hardware", "Pause or restart"}) && !has(server.lastBody, "Sign out") && !has(server.lastBody, "<textarea"));
+    CHECK(inOrder(page("/diag"), {"Display tests", "Status report", "Display panel hardware", "Export all settings", "Pause or restart"}) && !has(server.lastBody, "Sign out") && !has(server.lastBody, "<textarea"));
     CHECK(inOrder(page("/files"), {"Installed animations", "Installed fonts"}) && !has(server.lastBody, "Add"));
     CHECK(inOrder(page("/wifi"), {"Network", "Name on the network"}) && !has(server.lastBody, "assword") && has(server.lastBody, upgraded ? "gamesroom.local" : "turbodmd.local") && has(page("/settings"), "Still the starting one") == !upgraded);
     CHECK(inOrder(page("/files/fonts"), {"Run", "Bold", "Classic", "Arcade", "Silkscreen", "Terminal"}));
@@ -1975,6 +1975,51 @@ void v217tests(int kind) {
   std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
 }
 
+// ---------------- 2.18.0: Export all settings, and the web address on the About page
+void v218tests(bool upgraded) {
+  std::cout << (upgraded ? "2.18.0 on a board upgraded from 2.17.0\n" : "2.18.0 on a new board\n");
+  int before = fails; auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear();
+  if (upgraded) {
+    n["setv"] = 29; n["bltOn"] = 1; n["fWx"] = 1; n["fbOn"] = 1; n["fFoot"] = 1; n["swap"] = 1; n["panelPic"] = 2; n["bright"] = 179; n["clkmhz"] = 10; n["darkOn"] = 1; n["darkFrom"] = 1380; n["darkTo"] = 420; n["clkFont"] = 1; n["useHa"] = 1; n["haLinked"] = 1; n["spotH"] = 0;
+    t["wxPlace"] = "LEEDS"; t["order"] = "c45,a60,b30"; t["wssid"] = "HomeNet"; t["haOn"] = "\nsensor.hall\nsensor.loft\n"; t["haUrl"] = "http://192.168.1.50:8123"; t["mqHost"] = "192.168.1.103"; t["mqUser"] = "paul";
+    t["fbKey"] = "SECRET-1"; t["mqPass"] = "SECRET-2"; t["haToken"] = "SECRET-3"; t["apass"] = "SECRET-4"; t["wpass"] = "SECRET-5"; t["newsUrl"] = "https://me:SECRET-6@example.com/rss?token=SECRET-7#SECRET-8"; }
+  skipVer = ""; loadSettings(); loadFeatures(); loadWaiting(); prefPut().clear(); prefPutInt().clear();
+  server.headers.clear(); server.authOk = true; apMode = false; testActive = false; displayPaused = false; WiFi.connected = true;
+  auto line = [](const String& s, const std::string& w) { return s.s.find("\n" + w + "\n") != std::string::npos; };
+  String full = exportSettings(false), mail = exportSettings(true);
+  server.page("GET", "/diag/export"); std::string b = server.lastBody; CHECK(server.lastCode == 200);
+  for (auto w : {"<div class=title>Export all settings</div>", ">Send to support@mintysoft.co.uk</button>", ">Copy</button>", "mailto:support@mintysoft.co.uk?subject=", "The email includes your Wi-Fi name and location.", "\nbrightness: "}) CHECK(has(b, w));
+  CHECK(!has(b, "SECRET") && !has(b, "turbodmd\nBoard") && has(b, esc(full).c_str()) && has(b, esc(mail).c_str()));
+  CHECK(prefPut().empty() && prefPutInt().empty());                       // looking changes nothing
+  CHECK(line(full, "Version: v" FW_VERSION) && line(full, "Board ID: TD-A3A4A5") && has(full.s, "\nWi-Fi name: ") && has(mail.s, "\nWi-Fi name: "));
+  if (upgraded) {
+    for (auto w : {"brightness: 70", "weather_place: LEEDS", "order: Clock 45, Animations 60, Built-in feeds 30", "dark_from: 23:00", "dark_to: 07:00", "dark_on: on", "clock_font: Bold", "panel_picture: Left panel upside down", "panel_swap: on", "panel_signal_speed_mhz: 10", "ha_on: sensor.hall sensor.loft",
+      "ha_url: http://192.168.1.50:8123", "mqtt_host: 192.168.1.103", "mqtt_user: paul", "football_key: (set, hidden)", "mqtt_password: (set, hidden)", "ha_token: (set, hidden)", "admin_password: (set, hidden)", "wifi_password: (set, hidden)", "news_url: https://(hidden)@example.com/rss?(hidden)"}) { bool ok = line(full, w) && line(mail, w); CHECK(ok); if (!ok) std::cout << "  missing: " << w << "\n"; }
+    CHECK(line(full, "clock_size: 18") && !has(mail.s, "clock_size") && line(full, "spotify_h: off") && !has(mail.s, "spotify_h"));
+    haOn = "\n"; for (int i = 0; i < 150; i++) haOn += "sensor.room_" + String(i) + "_temperature\n";      // the page shows them all, the email stays short
+    CHECK(has(exportSettings(false).s, "sensor.room_149_temperature") && !has(exportSettings(true).s, "sensor.room_149_temperature") && has(exportSettings(true).s, "... (shortened)") && exportSettings(true).length() < 2000);
+    String y; for (int i = 0; i < 140; i++) y += "y"; haNames = haGone = feedItemsOff = feedGroupsOff = cdName = mqUser = mqHost = wxPlace = feedPrefix = y;
+    CHECK(exportSettings(true).length() < 2000 && has(exportSettings(true).s, "more left out: Copy on the page has the full list)"));
+    wxPlace = "</textarea><script>alert(1)</script>"; server.page("GET", "/diag/export"); CHECK(!has(server.lastBody, "<script>alert(1)"));
+  } else {
+    CHECK(has(mail.s, "Settings that have been changed:\n(none)\n"));     // every "as it came" value in the list is the real one
+    CHECK(line(full, "brightness: 80") && line(full, "admin_password: (set, hidden)") && line(full, "football_key: (not set)") && line(full, "order: Clock 45, Animations 45") && line(full, "weather_place: LONDON"));
+  }
+  CHECK(exportAddress("192.168.1.5:8123") == "192.168.1.5:8123" && exportAddress("https://a.b/c") == "https://a.b/c" && exportAddress("https://a.b/c/@me") == "https://a.b/c/@me" && exportAddress("https://u:p@a.b") == "https://(hidden)@a.b" && exportAddress("https://a.b?k=1") == "https://a.b?(hidden)");
+  // ---- every setting the board stores is in the list ----
+  { std::ifstream f("../TurboDMD/TurboDMD.ino"); std::string src((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    auto count = [&](const char* from) { size_t a = src.find(from), z = src.find("\n}\n", a); std::string c = src.substr(a, z - a); int k = 0; for (size_t p = 0; (p = c.find("prefs.put", p)) != std::string::npos; p++) k++; return k; };
+    size_t a = src.find("String exportSettings(bool email)"); std::string c = src.substr(a, src.find("\n}\n", a) - a); int rows = 0;
+    for (auto w : {" row(\"", " yes(\"", " num(\"", " secret(\""}) for (size_t p = 0; (p = c.find(w, p)) != std::string::npos; p++) rows++;
+    // not in the list: setv, bltOn and fdLearn (twice), which the board keeps for itself, and the Wi-Fi name (at the top). In the list but stored elsewhere: skip_version.
+    int stored = count("\nvoid saveSettings() {") + count("\nvoid saveFeatures() {") + count("\nvoid saveCredentials() {");
+    CHECK(rows - 1 == stored - 5); if (rows - 1 != stored - 5) std::cout << "  settings stored " << stored << ", rows " << rows << "\n"; }
+  server.page("GET", "/info"); CHECK(has(server.lastBody, "<p class=m><a href=https://www.mintysoft.co.uk/turbodmd>www.mintysoft.co.uk/turbodmd</a></p>") && !has(server.lastBody, "by <a"));
+  t.clear(); n.clear(); loadSettings(); loadFeatures();
+  std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
+}
+
 int main() {
   std::cout << std::unitbuf;
   setup();
@@ -2090,6 +2135,8 @@ int main() {
   v217tests(0);        // a brand-new board
   v217tests(1);        // a board upgraded from 2.16.0
   v217tests(2);        // the same with the switch for all the built-in feeds OFF
+  v218tests(false);    // a brand-new board
+  v218tests(true);     // a board upgraded from 2.17.0
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
@@ -2098,7 +2145,7 @@ int main() {
   // TD_PAGES=<folder>: write each web page there as HTML, for looking at in a browser (not a test)
   if (const char* dir = getenv("TD_PAGES")) {
     server.headers.clear(); server.authOk = true; apMode = false; adminPass = ADMIN_PASS; updAvail = true; updLatest = "9.9.0"; fwPrev = "2.8.0"; updNotes = "Stock market and live football feeds\nHome Assistant feeds are easier to set up\nFeeds and Settings menus are simpler\nand other changes"; updAsked = true; updAskedAt = millis();
-    const char* pg[][2] = {{"/","home"},{"/display","display"},{"/revert","revert"},{"/display/clock","display-clock"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/display/order","display-order"},{"/settings","settings"},{"/settings/panel","settings-panel"},{"/settings/miniclock","miniclock"},{"/feeds/connection?src=m","m-connection"},{"/feeds/set?f=0","set-weather"},{"/feeds/set?f=1","set-news"},{"/feeds/set?f=2","set-football"},{"/feeds/set?f=3","set-countdown"},{"/mintyserver","mintyserver"},{"/files","files"},{"/files/animations","files-animations"},{"/files/fonts","files-fonts"},{"/wifi","wifi"},{"/wifi/network","wifi-network"},{"/wifi/password","wifi-password"},{"/wifi/name","wifi-name"},{"/wifi/timezone","wifi-timezone"},{"/diag/report","diag-report"},{"/updates","updates"},{"/diag","diag"},{"/info","info"},
+    const char* pg[][2] = {{"/","home"},{"/display","display"},{"/revert","revert"},{"/display/clock","display-clock"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/display/order","display-order"},{"/settings","settings"},{"/settings/panel","settings-panel"},{"/settings/miniclock","miniclock"},{"/feeds/connection?src=m","m-connection"},{"/feeds/set?f=0","set-weather"},{"/feeds/set?f=1","set-news"},{"/feeds/set?f=2","set-football"},{"/feeds/set?f=3","set-countdown"},{"/mintyserver","mintyserver"},{"/files","files"},{"/files/animations","files-animations"},{"/files/fonts","files-fonts"},{"/wifi","wifi"},{"/wifi/network","wifi-network"},{"/wifi/password","wifi-password"},{"/wifi/name","wifi-name"},{"/wifi/timezone","wifi-timezone"},{"/diag/report","diag-report"},{"/diag/export","diag-export"},{"/updates","updates"},{"/diag","diag"},{"/info","info"},
       {"/message","message"},{"/message/scheduled","scheduled"},{"/settings","settings"},{"/settings/splash","settings-splash"},{"/settings/tests","settings-tests"},{"/settings/system","settings-system"}};
     auto put = [&](const std::string& name, const std::string& body) { FILE* f = fopen((std::string(dir) + "/" + name).c_str(), "wb"); if (f) { fwrite(body.data(), 1, body.size(), f); fclose(f); } };
     // some life for the pictures: a message on the panel, two waiting, and readings that fill the 24 squares

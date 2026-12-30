@@ -158,11 +158,11 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.12.0 = larger controls in the Display order; "Saved" after Save; plain errors; the same Save button everywhere; icons of their own
 // 2.17.0 = four Display tests an owner can judge, with how to fix what they show and the panel timing beside them; panels fitted upside down;
 //          What's new always on the Firmware update page; no switch for all the built-in feeds together
-#define FW_VERSION "2.17.0"
+// 2.18.0 = Diagnostics, Export all settings: the whole list to copy, and what was changed by email to support; the web address on the About page
+#define FW_VERSION "2.18.0"
 // What the Firmware update page lists under the version that is running: the "## Summary" of its release
 // notes, word for word (a test compares them), so the page needs no internet for it.
-const char* const WHATS_NEW[] = {"Simpler display tests that say how to fix faults", "Settings for swapped and upside-down panels",
-                                 "What's new is always on this page", "A bigger logo on the About page"};
+const char* const WHATS_NEW[] = {"Export all settings, to copy or send to support", "A web address link on the About page"};
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -3526,6 +3526,66 @@ String diagReport() {
   for (int i = 0; i < logCount; i++) r += logLines[(logStart + i) % LOG_MAX] + "\n";
   return r;
 }
+// Diagnostics > Export all settings (2.18.0). The settings live in the chip's own memory, so the list is built here, with TurboDMD
+// Colour's names where both boards have the setting. No password and no key is in it. A new setting needs a line here (a test says so).
+String exportAddress(const String& u) {           // an address without the parts that could hold a password or a key
+  int s = u.indexOf("://"); if (s < 0) return u;
+  String o = u; int e = o.length();
+  for (int i = s + 3; i < (int)o.length(); i++) if (o[i] == '/' || o[i] == '?' || o[i] == '#') { e = i; break; }
+  int at = -1; for (int i = s + 3; i < e; i++) if (o[i] == '@') at = i;
+  if (at >= 0) o = o.substring(0, s + 3) + "(hidden)" + o.substring(at);
+  for (int i = s + 3; i < (int)o.length(); i++) if (o[i] == '?' || o[i] == '#') return o.substring(0, i) + "?(hidden)";
+  return o;
+}
+String exportSettings(bool email) {               // email: only what is not as it came, and short, as some email apps cut a long message
+  const int VALUE_MAX = 150, LIST_MAX = 1500;
+  String r = PRODUCT_NAME " settings\n";
+  r += "Board ID: " + boardId() + "\nVersion: v" FW_VERSION "\nWi-Fi name: " + (wifiUp() ? WiFi.SSID() : wifiSsid.length() ? wifiSsid : String("(not on Wi-Fi)")) + "\n\n";
+  if (email) r += "Settings that have been changed:\n";
+  int size = 0, left = 0;
+  auto row = [&](const char* name, const String& value, const String& came) {
+    if (email && value == came) return;
+    String v = value; v.replace("\n", " "); v.trim(); if (!v.length()) v = "(empty)";
+    if (email && (int)v.length() > VALUE_MAX) {
+      int cut = VALUE_MAX; while (cut > 0 && ((uint8_t)v[cut] & 0xC0) == 0x80) cut--;      // never half a letter
+      v = v.substring(0, cut) + "... (shortened)";
+    }
+    String line = String(name) + ": " + v + "\n";
+    if (email && size + (int)line.length() > LIST_MAX) { left++; return; }
+    size += line.length(); r += line;
+  };
+  auto num = [&](const char* name, long value, long came) { row(name, String(value), String(came)); };
+  auto yes = [&](const char* name, bool value, bool came) { row(name, value ? "on" : "off", came ? "on" : "off"); };
+  auto secret = [&](const char* name, const String& value) { row(name, value.length() ? "(set, hidden)" : "(not set)", "(not set)"); };
+  auto hm = [](int m) { char b[12]; snprintf(b, sizeof(b), "%02d:%02d", m / 60, m % 60); return String(b); };
+  if (!email || adminPass != ADMIN_PASS) secret("admin_password", adminPass);
+  yes("always_clock", alwaysClock, true); num("anim_every_min", animEveryMin, 5); num("anim_speed_pct", animSpeedPct, 100);
+  yes("auto_update", autoUpdate, true); num("brightness", brightnessPct(), 80);
+  yes("clock_24h", clock24, true); row("clock_colour", CLOCK_COL_NAME[clockCol], CLOCK_COL_NAME[0]); row("clock_font", CLOCK_FONT_NAME[clockFont], CLOCK_FONT_NAME[0]); num("clock_size", clockSize, 18);
+  row("colour_mode", COLOUR_NAMES[constrain(colourMode, 0, 2)], COLOUR_NAMES[0]); num("colour_red_pct", redGain, 100); num("colour_green_pct", greenGain, 0);
+  row("corner_clock_size", clockLarge ? "large" : "regular", "regular"); row("countdown_date", cdDate, "2027-12-25"); row("countdown_name", cdName, "CHRISTMAS");
+  row("dark_from", hm(darkFrom), "00:00"); yes("dark_on", darkOn, false); row("dark_to", hm(darkTo), "08:00");
+  yes("feat_countdown", featCountdown, false); yes("feat_feed", featFeed, false); yes("feat_football", featFootball, false); yes("feat_news", featNews, false); yes("feat_weather", featWeather, false);
+  row("feed_groups_off", feedGroupsOff, "\n"); row("feed_items_off", feedItemsOff, "\n"); if (!email) row("feed_items_seen", feedSeen, "\n"); row("feed_prefix", feedPrefix, FEED_DEFAULT_PREFIX);
+  yes("flip_effect", flipEffect, false); num("flip_ms", flipMs, 60); num("flip_steps", flipSteps, 12);
+  secret("football_key", fbKey); yes("football_on", fbOn, false);
+  row("ha_groups_removed", haKindsGone, "\n"); yes("ha_linked", haLinked, false); row("ha_names", haNames, "\n"); row("ha_on", haOn, "\n"); row("ha_removed", haGone, "\n"); secret("ha_token", haToken); row("ha_url", exportAddress(haUrl), "");
+  num("hold_min", holdMin, 10); row("hostname", hostName, DEFAULT_HOSTNAME);
+  static const char* const UNIT[3] = {"minutes", "hours", "forever"};
+  row("msg_as", wmSetAs ? "vestaboard" : "dmd", "dmd"); row("msg_colour", WM_COL_NAME[wmSetCol], WM_COL_NAME[2]); row("msg_font", WM_FONT_NAME[wmSetFont], WM_FONT_NAME[1]);
+  num("msg_hold_n", wmHoldN, 30); row("msg_hold_unit", UNIT[wmHoldUnit], UNIT[0]); row("msg_size", WM_SIZE_NAME[wmSetSize], WM_SIZE_NAME[1]);
+  row("msg_vestaboard_colour", VB_COL_NAME[vbSetCol], VB_COL_NAME[0]); row("msg_vestaboard_strategy", VB_STRAT_NAME[vbSetStrat], VB_STRAT_NAME[0]);
+  row("mqtt_host", mqHost, ""); secret("mqtt_password", mqPass); num("mqtt_port", mqPort, 1883); row("mqtt_user", mqUser, "");
+  row("news_url", exportAddress(newsUrl), "https://feeds.bbci.co.uk/news/rss.xml"); yes("note_follow", noteFollow, true);
+  { String o; for (int i = 0; i < ordN; i++) { if (i) o += ", "; o += ORD_NAMES[ordKindIndex(ordKind[i])]; o += " "; o += String(ordSecs[i]); } row("order", o, "Clock 45, Animations 45"); }
+  yes("panel_inverted", invertData, false); num("panel_latch_blanking", latBlank, 4); row("panel_picture", PANEL_PIC[panelPic], PANEL_PIC[0]); yes("panel_swap", swapPanels, false); num("panel_signal_speed_mhz", clkMHz, 8); yes("panel_signal_timing", clkPhase, true);
+  row("playing_for", PLAY_NAMES[playFor], PLAY_NAMES[0]); row("skip_version", skipVer, ""); num("splash_secs", splashSecs, 3); yes("splash_on", splashOn, true); yes("spotify_h", spotH, false); yes("spotify_m", spotM, true);
+  row("timezone", tzName, "Europe/London"); row("update_url", exportAddress(updateUrl), DEFAULT_UPDATE_URL); yes("update_verify", updateVerify, true); yes("use_ha", useHa, false);
+  row("weather_lat", wxLat, "51.51"); row("weather_lon", wxLon, "-0.13"); row("weather_place", wxPlace, "LONDON"); secret("wifi_password", wifiPass);
+  if (email && !size) r += "(none)\n";
+  if (left) r += "(" + String(left) + " more left out: Copy on the page has the full list)\n";
+  return r;
+}
 // Plain-language problems found, for the top of the page
 std::vector<String> diagProblems() {
   std::vector<String> p;
@@ -5550,12 +5610,13 @@ void handleDiagPage() {
              navRow(IC_GRID, "Display tests", "", "/settings/tests") +
              navRow(IC_DOC, "Status report", thingsToLookAt(n), "/diag/report", n ? "st-bad" : "") +
              navRow(IC_CHIP, "Display panel hardware", "128 x 32 &middot; 2 panels", "/settings/panel") +
+             navRow(IC_COG, "Export all settings", "", "/diag/export") +
              navRow(IC_POWER, "Pause or restart", displayPaused ? "Paused" : "", "/settings/system") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleReportPage() {
   if (!adminOk()) return;
-  String h = oneHead("Status report", "/settings", "/diag", "Diagnostics") + "<div class=rpage>";
+  String h = oneHead("Status report", "/settings", "/diag", "Diagnostics") + "<style>@media(min-width:600px){.rpage{height:calc(100dvh - 350px)}}</style><div class=rpage>";
   std::vector<String> probs = diagProblems();
   if (probs.empty()) h += "<p class=ok><b>No problems found</b></p>";
   else { h += "<ul class='problems plist'>"; for (auto& p : probs) h += "<li>" + esc(p) + "</li>"; h += "</ul>"; }
@@ -5566,6 +5627,21 @@ void handleReportPage() {
        "<script>var rep=document.getElementById('rep');function sendRep(){var t=rep.value;if(t.length>1700){var i=t.indexOf('Recent events');var ev=i>0?t.substring(i):'';"
        "t=(i>0?t.substring(0,i):t).substring(0,1100)+'\\n'+ev.substring(Math.max(0,ev.length-550))+'\\n(shortened: Download has the full text)';}"
        "location.href='mailto:" SUPPORT_EMAIL "?subject='+encodeURIComponent('" PRODUCT_NAME " " + boardId() + " v" FW_VERSION "')+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- report ----\\n'+t)}</script>";
+  server.send(200, "text/html", h + pageFoot());
+}
+// The box has every setting. The email, which can't be long, has the ones that were changed.
+void handleExportPage() {
+  if (!adminOk()) return;
+  String h = oneHead("Export all settings", "/settings", "/diag", "Diagnostics");
+  h += "<style>@media(min-width:600px){.rpage{height:calc(100dvh - 350px)}}</style><div class=rpage><p>Your Wi-Fi, board and broker passwords and your private keys are hidden. The email includes your Wi-Fi name and location.</p>"
+       "<textarea id=rep class=mono readonly aria-label='All settings'>";
+  h += esc(exportSettings(false));
+  h += "</textarea><div class=row><button class=alt type=button onclick=\"rep.select();document.execCommand('copy')\">Copy</button></div></div><textarea id=chg hidden readonly>";
+  h += esc(exportSettings(true));
+  h += "</textarea><div class=actbar><button class=send type=button onclick=sendSet() style='font-size:min(17px,4.4vw)'>Send to " SUPPORT_EMAIL "</button></div>"
+       "<script>var rep=document.getElementById('rep');function sendSet(){location.href='mailto:" SUPPORT_EMAIL "?subject='+encodeURIComponent('" PRODUCT_NAME " ";
+  h += boardId();
+  h += " v" FW_VERSION " settings')+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- settings ----\\n'+document.getElementById('chg').value)}</script>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleDiagTxt() {
@@ -5587,7 +5663,7 @@ void handleInfoPage() {
          ".one header .brand img{width:min(80vw,var(--lw));max-width:560px}.abt{flex:1;display:flex;flex-direction:column}.abt p{margin:0}"
          ".abt .n,.abt .m+p,.abt .m+p+p,.abt .h,.abt .h+.c+.c,.abt .q{margin-top:auto}.abt .m+p,.abt .m+p+p,.abt .h,.abt .h+.c+.c{padding-top:7px}.abt .h{padding-bottom:3px}"
          ".abt .q{padding-top:16px;margin-bottom:auto}.mint{margin-top:0;padding-top:6px}</style>"
-         "<div class=abt><p class=n>TurboDMD</p><p class=v>Version " FW_VERSION "</p><p class=m>by <a href=https://www.mintysoft.co.uk/turbodmd>MintySoft</a></p>"
+         "<div class=abt><p class=n>TurboDMD</p><p class=v>Version " FW_VERSION "</p><p class=m><a href=https://www.mintysoft.co.uk/turbodmd>www.mintysoft.co.uk/turbodmd</a></p>"
          "<p>Developed by Paul Rubens (Mfresh)<br>with a little help from Claude</p>"
          "<p>Open source software under the <a href=https://github.com/Mintysoft2026/turbodmd/blob/main/LICENSE>GPL-3.0 licence</a></p>"
          "<p class=h>ACKNOWLEDGEMENTS</p><p class=c><b>CodeMan38</b> Press Start 2P font<br><b>Jason Kottke</b> Silkscreen font<br><b>Peter Hull</b> VT323 font</p>"
@@ -5730,6 +5806,7 @@ void setup() {
   server.on("/revert", HTTP_POST, handleRevertDo);
   server.on("/diag", HTTP_GET, handleDiagPage);
   server.on("/diag/report", HTTP_GET, handleReportPage);
+  server.on("/diag/export", HTTP_GET, handleExportPage);
   server.on("/diag.txt", HTTP_GET, handleDiagTxt);
   server.on("/info", HTTP_GET, handleInfoPage);
   server.onNotFound(handleNotFound);
