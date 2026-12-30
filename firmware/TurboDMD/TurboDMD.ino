@@ -156,7 +156,13 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.11.0 = a feed that is switched on joins the Display order; a Schedule button; Home says when the panel is paused, dark or not answering; Undo after a bin;
 //          leaving a page with changes on it asks first; the way back is easier to hit
 // 2.12.0 = larger controls in the Display order; "Saved" after Save; plain errors; the same Save button everywhere; icons of their own
-#define FW_VERSION "2.16.0"
+// 2.17.0 = four Display tests an owner can judge, with how to fix what they show and the panel timing beside them; panels fitted upside down;
+//          What's new always on the Firmware update page; no switch for all the built-in feeds together
+#define FW_VERSION "2.17.0"
+// What the Firmware update page lists under the version that is running: the "## Summary" of its release
+// notes, word for word (a test compares them), so the page needs no internet for it.
+const char* const WHATS_NEW[] = {"Simpler display tests that say how to fix faults", "Settings for swapped and upside-down panels",
+                                 "What's new is always on this page", "A bigger logo on the About page"};
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -256,6 +262,7 @@ int  redGain, greenGain;  // 0..100 %, colour of the clock and animations (red o
 int  colourMode;      // 0 = one colour (redGain/greenGain), 1 = fire (dim red -> bright yellow), 2 = red -> amber -> green by brightness
 bool invertData;      // some HUB08 panels light on a LOW data line
 bool swapPanels;      // if the left and right halves come out swapped
+int  panelPic = 0;    // panels fitted upside down: 0 none, 1 both, 2 the left one, 3 the right one, as you look at them
 int  animEveryMin;    // random animation every N minutes while the clock shows (0 = off)
 int  animSpeedPct;    // always 100 since 2.7.0 (the Speed setting went): durations as stored on the card
 // ---- Display order (2.7.0): what the panel shows when nothing else owns it. Up to eight steps, each one
@@ -347,6 +354,7 @@ void loadSettings() {
   colourMode   = prefs.getInt("cmode", 0);
   invertData   = prefs.getBool("invert", false);
   swapPanels   = prefs.getBool("swap", false);
+  panelPic     = constrain(prefs.getInt("panelPic", 0), 0, 3);
   animEveryMin = prefs.getInt("animevery", 5);
   animSpeedPct = 100;                              // 2.7.0: animations always play at the speed stored on the card
   playFor      = constrain(prefs.getInt("playFor", 0), 0, 4);
@@ -398,6 +406,7 @@ void saveSettings() {
   prefs.putInt("cmode", colourMode);
   prefs.putBool("invert", invertData);
   prefs.putBool("swap", swapPanels);
+  prefs.putInt("panelPic", panelPic);
   prefs.putInt("animevery", animEveryMin);
   prefs.putInt("animspeed", animSpeedPct);
   prefs.putBool("clock24", clock24);
@@ -501,6 +510,9 @@ uint8_t shadow[128 * 32];   // what the panel shows, for the picture on the Home
 void putPixel(int x, int y, uint8_t r, uint8_t g) {
   shadow[y * W + x] = (r & 0xF0) | (g >> 4);
   if (invertData) { r = 255 - r; g = 255 - g; }
+  // only what goes to the panels is turned: the picture on the web pages stays the right way up
+  if (panelPic == 1) { x = W - 1 - x; y = H - 1 - y; }
+  else if (panelPic && (x >= 64) == (panelPic == 3)) { x = (x & 64) + 63 - (x & 63); y = H - 1 - y; }
   dma->drawPixelRGB888(swapPanels ? (x + 64) % W : x, y, r, g, 0);
 }
 
@@ -1101,7 +1113,6 @@ void infoText(const String& s, int x, int y, uint8_t colour, int align = 0, int 
 
 // ---------------- feature switches ----------------
 bool featTimer, featWeather, featNews, featFootball, featCountdown;
-bool builtinOn = true;    // 2.10.0: one switch for all the built-in feeds together
 bool featFeed;            // data feed pieces over MQTT (shared-contract.md section 3)
 bool useHa = false;       // the Home Assistant feeds are switched on (their own page has the switch)
 String feedSeen = "\n";         // 2.5.0: every reading the board has met ("\nm:lexus.battery\n"); one it has not met arrives switched off
@@ -1147,7 +1158,7 @@ void loadFeatures() {
   featNews     = prefs.getBool("fNews", false);
   featFootball = prefs.getBool("fFoot", false);
   bool before210 = !prefs.isKey("bltOn");             // saved by 2.9.1 or older (or never)
-  builtinOn    = prefs.getBool("bltOn", true);
+  bool allOff  = !prefs.getBool("bltOn", true);       // 2.10.0 to 2.16.0 had one switch for all the built-in feeds together
   featCountdown= prefs.getBool("fCount", false);
   featFeed     = prefs.getBool("fFeed", false);
   feedPrefix   = prefs.getString("feedPfx", FEED_DEFAULT_PREFIX);
@@ -1199,6 +1210,7 @@ void loadFeatures() {
     prefs.end();
   }
   if (before210) upgradeTo210();
+  if (allOff) { featWeather = featNews = featFootball = featCountdown = fbOn = false; saveFeatures(); }     // it was OFF and none of them showed: each of them is OFF now
   if (movedUrl) saveFeatures();     // store the new address too (1.2.4 only changed it in memory, every start)
 }
 // 2.10.0: no UK trains, one fixed set of feed colours, and Home Assistant read directly (it has to be linked again). Does nothing to a new board.
@@ -1215,7 +1227,7 @@ void upgradeTo210() {
 }
 void saveFeatures() {
   prefs.begin("runboard", false);
-  prefs.putBool("bltOn", builtinOn);
+  prefs.putBool("bltOn", true);                       // still written: it tells 2.10.0 and later from what came before, and an older version put back looks at it
   prefs.putBool("fWx", featWeather);    prefs.putBool("fNews", featNews);
   prefs.putBool("fFoot", featFootball); prefs.putBool("fCount", featCountdown);
   prefs.putBool("fFeed", featFeed); prefs.putString("feedPfx", feedPrefix);
@@ -1328,7 +1340,6 @@ struct Weather { bool ok = false; float temp = 0, hi = 0, lo = 0, wind = 0; int 
 std::vector<String> headlines;
 String errWx, errNews, errFoot;    // last problem, shown on the feed's row
 unsigned long nextWx = 0, nextNews = 0;
-bool featureOn(bool feat) { return builtinOn && feat; }
 long daysFromCivil(int y, int m, int d);
 String urlEncode(const String& v);
 
@@ -1421,7 +1432,7 @@ std::vector<Goal> goals;                 // goals and red cards waiting to be sh
 uint32_t fbNext = 0, fbAt = 0;           // when to ask next, and when it last answered (Unix time)
 String fbWide;                           // the day the week ahead was last read ("" = read it next time)
 extern int playMode;
-bool footReady() { return featureOn(featFootball) && fbKey.length() > 0; }     // switched on in Built-in feeds: the button is on Home
+bool footReady() { return featFootball && fbKey.length() > 0; }     // switched on in Built-in feeds: the button is on Home
 bool footOn() { return fbOn && footReady(); }
 bool footPlaying(const Match& m) { return m.state == 'l' || m.state == 'h'; }
 bool sameDay(uint32_t a, uint32_t b) { return localText(a, "%Y%j") == localText(b, "%Y%j"); }
@@ -2024,8 +2035,8 @@ void serviceLiveFetch() {
   unsigned long now = millis();
   // one fetch per pass so the web pages stay responsive
   auto note = [](const char* n, const String& e) { if (!e.startsWith("ok")) logEvent(String(n) + ": " + e); };
-  if (featureOn(featWeather) && (long)(now - nextWx) >= 0 && mayAsk(0))        { countAsk(0); fetchWeather();  note("Weather", errWx);    nextWx    = millis() + (wx.ok ? 15UL : 5UL) * 60000UL; return; }
-  if (featureOn(featNews) && (long)(now - nextNews) >= 0 && mayAsk(1))         { countAsk(1); fetchNews();     note("News", errNews);     nextNews  = millis() + (headlines.size() ? 20UL : 5UL) * 60000UL; return; }
+  if (featWeather && (long)(now - nextWx) >= 0 && mayAsk(0))        { countAsk(0); fetchWeather();  note("Weather", errWx);    nextWx    = millis() + (wx.ok ? 15UL : 5UL) * 60000UL; return; }
+  if (featNews && (long)(now - nextNews) >= 0 && mayAsk(1))         { countAsk(1); fetchNews();     note("News", errNews);     nextNews  = millis() + (headlines.size() ? 20UL : 5UL) * 60000UL; return; }
   uint32_t utc = (uint32_t)time(nullptr);
   if (footOn() && utc >= fbNext && mayAsk(2)) {
     countAsk(2); String was = errFoot;
@@ -2317,9 +2328,9 @@ String feedStatus() {
 bool infoShowing() { return infoPage >= 0; }
 bool infoAvailable(int p) {
   switch (p) {
-    case IP_WEATHER:   return featureOn(featWeather) && wx.ok;
-    case IP_NEWS:      return featureOn(featNews) && headlines.size();
-    case IP_COUNTDOWN: return featureOn(featCountdown) && countdownDays() >= 0;
+    case IP_WEATHER:   return featWeather && wx.ok;
+    case IP_NEWS:      return featNews && headlines.size();
+    case IP_COUNTDOWN: return featCountdown && countdownDays() >= 0;
     case IP_FEED:      return feedDrawCount() > 0;
   }
   return false;
@@ -3265,7 +3276,7 @@ bool installUpdate() { return installFrom(updBin, updMd5, updSha); }
 bool installFrom(const String& bin, const String& md5, const String& sha) {
   updErr = "";
   if (!bin.length()) { updErr = "check for updates first"; return false; }
-  stopAnimation(); testActive = true; testUntil = millis() + 600000UL;
+  stopAnimation(); diagTestKey = ""; testActive = true; testUntil = millis() + 600000UL;
   installing = true;
   noteProgress(0, "UPDATING...");
   bool done = false;
@@ -3438,69 +3449,49 @@ String wifiQuality(int rssi) {
   if (rssi >= -60) return "good"; if (rssi >= -70) return "fair"; if (rssi >= -80) return "weak"; return "very weak (move the router or the board)";
 }
 
-// Guided panel tests. Each one draws raw red/green straight to the panel (colour settings ignored).
-struct PanelTest { const char* key; const char* name; const char* expect; const char* ifWrong; };
-const PanelTest PANEL_TESTS[] = {
-  {"red", "All red", "Every dot lit red on both panels.",
-   "Top half dark or patchy: wire R1 (header pin 9, GPIO 26). Bottom half: wire R2 (pin 11, GPIO 14). One whole panel dark: the ribbon between the two panels."},
-  {"green", "All green", "Every dot lit green (on these panels green can look yellow-green).",
-   "Top half dark: wire G1 (pin 10, GPIO 25). Bottom half dark: wire G2 (pin 12, GPIO 27). Red showing as well: G and R wires touching, or the 74AHCT125 inputs swapped."},
-  {"halves", "Top red, bottom green", "Rows 1-16 red, rows 17-32 green.",
-   "Colours swapped top/bottom: R1/G1 and R2/G2 wires swapped. Both halves the same colour: R2/G2 joined to R1/G1."},
-  {"rowA", "Row line A", "Thin stripes: one row on, one row off, all the way down.",
-   "Solid block, or stripes twice as thick: wire A (pin 2, GPIO 32)."},
-  {"rowB", "Row line B", "Stripes two rows on, two rows off.",
-   "Solid, missing or one-row stripes: wire B (pin 4, GPIO 33)."},
-  {"rowC", "Row line C", "Stripes four rows on, four rows off.",
-   "Wrong stripe width: wire C (pin 6, GPIO 21)."},
-  {"rowD", "Row line D", "Rows 1-8 on, 9-16 off, 17-24 on, 25-32 off.",
-   "Wrong pattern: wire D (pin 8, GPIO 15)."},
-  {"cols", "Columns", "Thin vertical lines every 8 dots, straight and evenly spaced, on both panels.",
-   "Lines wobbly, doubled or the picture smeared sideways: wire CLK (pin 16, GPIO 16) or LAT (pin 14, GPIO 4); try a lower Signal speed or the other Signal timing under Display panel hardware. Random dots everywhere: a ground wire."},
-  {"walk", "Moving dot", "One bright dot travelling left to right along the top row, then down.",
-   "Dot jumps, leaves a trail or appears in two places: CLK (pin 16) or LAT (pin 14) wiring; also try Stray dot guard 8 under Display panel hardware."},
-  {"bright", "Brightness steps", "8 blocks from very dim to full brightness, left to right.",
-   "All blocks the same, or nothing lit at all: wire OE (pin 7, GPIO 22). Picture flickers: power supply or ground."},
-  {"sides", "Left and right", "LEFT in red on the left panel, RIGHT in green on the right panel.",
-   "Words swapped: swap Left and right panels under Display panel hardware. One side blank: the short ribbon between the panels."},
+// Diagnostics > Display tests (2.17.0): four tests an owner can judge without knowing the wiring. The words are Paul's.
+// Drawn in raw red and green (the colour settings are ignored), on the panel and as the picture on the page.
+struct DisplayTest { const char* key; const char* name; const char* detects; };
+const DisplayTest DISPLAY_TESTS[] = {
+  {"colours", "Colours", "Detects dead pixels, a missing colour, or a weak power supply"},
+  {"slanted", "Slanted lines", "Detects missing, doubled, or muddled rows"},
+  {"vertical", "Vertical lines", "Detects a smeared or wobbly display"},
+  {"shades", "Shades", "Detects missing dim areas or flickering"},
 };
-const int PANEL_TEST_N = sizeof(PANEL_TESTS) / sizeof(PANEL_TESTS[0]);
-unsigned long diagWalkAt = 0; int diagWalkPos = 0;
-
-void drawPanelTest(const String& key) {
-  canvas.fillScreen(0);
-  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
-    uint8_t r = 0, g = 0; int row = y % 16;
-    if (key == "red") r = 255;
-    else if (key == "green") g = 255;
-    else if (key == "halves") { if (y < 16) r = 255; else g = 255; }
-    else if (key == "rowA") r = (y & 1) ? 0 : 255;
-    else if (key == "rowB") r = (row & 2) ? 0 : 255;
-    else if (key == "rowC") r = (row & 4) ? 0 : 255;
-    else if (key == "rowD") r = (row & 8) ? 0 : 255;
-    else if (key == "cols") r = (x % 8 == 0) ? 255 : 0;
-    else if (key == "walk") r = (y * W + x == diagWalkPos) ? 255 : 0;
-    else if (key == "bright") { static const uint8_t L[8] = {4, 12, 28, 52, 90, 140, 200, 255}; if (y > 3 && y < 28 && x % 16 < 14) r = L[x / 16]; }
-    putPixel(x, y, r, g);
-  }
-  if (key == "sides") {   // text through the info palette: red left, green right
-    infoText("LEFT", 8, 8, P_RED, 0, 2); infoText("RIGHT", 72, 8, P_GREEN, 0, 2);
-    present(true);
-    return;
-  }
+const int DISPLAY_TEST_N = sizeof(DISPLAY_TESTS) / sizeof(DISPLAY_TESTS[0]);
+const unsigned long TEST_MS = 30000, TEST_STEP_MS = TEST_MS / 3;      // Colours: red, green, both, ten seconds each
+int testStep = 0;
+int displayTestIndex(const String& key) { for (int i = 0; i < DISPLAY_TEST_N; i++) if (key == DISPLAY_TESTS[i].key) return i; return -1; }
+void testDot(int test, int step, int x, int y, uint8_t& r, uint8_t& g) {
+  static const uint8_t SHADE[8] = {8, 16, 32, 56, 90, 140, 200, 255};
+  r = g = 0;
+  if (test == 0) { r = step == 1 ? 0 : 255; g = step ? 255 : 0; }
+  else if (test == 1) r = x / 8 == y % 16 ? 255 : 0;                  // the top and bottom half share their row wires: a line in each uses all 16
+  else if (test == 2) r = x % 8 ? 0 : 255;
+  else if (y < 30 && y % 10 < 9 && x % 16 < 15) { uint8_t v = SHADE[x / 16]; if (y / 10 != 1) r = v; if (y / 10) g = v; }
+}
+void drawDisplayTest() {
+  int test = displayTestIndex(diagTestKey); uint8_t r, g;
+  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { testDot(test, testStep, x, y, r, g); putPixel(x, y, r, g); }
   dma->flipDMABuffer();
 }
-void startPanelTest(const String& key) {
-  stopAnimation(); diagTestKey = key; diagWalkPos = 0; diagWalkAt = millis();
-  drawPanelTest(key);
-  testActive = true; testUntil = millis() + 30000;
-  logEvent("Panel test: " + key);
+void startDisplayTest(int i) {
+  stopAnimation(); startupInfoPending = false;
+  diagTestKey = DISPLAY_TESTS[i].key; testStep = 0;
+  testActive = true; testUntil = millis() + TEST_MS;
+  drawDisplayTest();
+  logEvent("Display test: " + diagTestKey);
 }
-void serviceDiagTest() {   // only the moving dot needs redrawing
-  if (!testActive || diagTestKey != "walk" || millis() - diagWalkAt < 40) return;
-  diagWalkAt = millis(); diagWalkPos = (diagWalkPos + 1) % (W * H); drawPanelTest("walk");
+// How long the display test on the panel still runs, 0 = there is none (other things use testActive too: they clear diagTestKey)
+unsigned long displayTestLeft() { long left = testActive && diagTestKey.length() ? (long)(testUntil - millis()) : 0; return left > 0 ? left : 0; }
+void serviceDisplayTest() {   // only the colours take turns
+  unsigned long left = displayTestLeft();
+  if (!left || diagTestKey != DISPLAY_TESTS[0].key) return;
+  int step = constrain((int)((TEST_MS - left) / TEST_STEP_MS), 0, 2);
+  if (step != testStep) { testStep = step; drawDisplayTest(); }
 }
 
+const char* const PANEL_PIC[4] = {"Normal", "Upside down", "Left panel upside down", "Right panel upside down"};
 int brightnessPct();
 String boardId() { String s = devId.substring(9); s.toUpperCase(); return "TD-" + s; }   // from the ESP32's factory MAC, e.g. TD-A1B2C3 (TurboDMD Colour boards are TC-)
 String diagReport() {
@@ -3521,9 +3512,8 @@ String diagReport() {
   r += "Showing: " + showingText() + "\n";
   r += "Panel: " + String(clkMHz) + " MHz, clock phase " + (clkPhase ? "ticked" : "unticked") + ", latch blanking " + String(latBlank) +
        ", brightness " + String(brightnessPct()) + "%, colour " + COLOUR_NAMES[constrain(colourMode, 0, 2)] + " (red " + String(redGain) + "% green " + String(greenGain) + "%)" +
-       (invertData ? ", inverted" : "") + (swapPanels ? ", panels swapped" : "") + "\n";
+       (invertData ? ", inverted" : "") + (swapPanels ? ", panels swapped" : "") + (panelPic ? String(", ") + PANEL_PIC[panelPic] : String("")) + "\n";
   r += "Brightness: " + scheduleStatus() + "\n";
-  r += "Built-in feeds: " + String(builtinOn ? "on" : "off") + "\n";
   r += "Home Assistant: " + haStatus() + "\n";
   r += "Broker: " + mqttStatus() + "\n";
   r += "Data feed: " + feedStatus() + "\n";
@@ -3552,7 +3542,7 @@ std::vector<String> diagProblems() {
   if (mqttWanted() && !mqtt.connected()) p.push_back("Not connected to the broker Mintyserver sends to. Check Feeds, Mintyserver feeds, Connection information.");
   if (featFeed && !mqHost.length()) p.push_back("Mintyserver feeds have no broker address yet. Add it under Feeds, Mintyserver feeds, Connection information.");
   if (haReady() && haError.length()) p.push_back("Home Assistant feeds: " + haError + ". Check Feeds, Home Assistant feeds, Connection information.");
-  auto bad = [&](bool on, const String& e, const char* n) { if (builtinOn && on && e.length() && !e.startsWith("ok")) p.push_back(String(n) + ": " + e); };
+  auto bad = [&](bool on, const String& e, const char* n) { if (on && e.length() && !e.startsWith("ok")) p.push_back(String(n) + ": " + e); };
   bad(featWeather, errWx, "Weather"); bad(featNews, errNews, "News"); bad(featFootball, errFoot, "Football");
   if (updErr.length()) p.push_back("Updates: " + updErr);
   if (adminPass == ADMIN_PASS) p.push_back("The board password is still the starting one. Change it under Settings, Board password.");
@@ -3650,25 +3640,6 @@ String scheduleStatus() {
   return s;
 }
 
-// Colour test: four bands of 8 blocks, 16 px wide.
-//  top: red getting brighter | 2nd: green getting brighter | 3rd: amber (red+green) getting brighter
-//  bottom: full-brightness mixes from pure red through orange, amber and yellow-green to pure green
-void drawColourTest() {
-  static const uint8_t RAMP[8] = {8, 16, 32, 56, 90, 140, 200, 255};
-  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
-    int band = y / 8, step = x / 16; uint8_t r = 0, g = 0;
-    bool gap = (x % 16) == 15 || (y % 8) == 7;          // 1 px dark grid between blocks
-    if (!gap) {
-      uint8_t l = RAMP[step];
-      if (band == 0) r = l;
-      else if (band == 1) g = l;
-      else if (band == 2) { r = l; g = l; }
-      else { r = step <= 4 ? 255 : 255 - (step - 4) * 64; g = step >= 4 ? 255 : step * 64; }   // red..green crossfade
-    }
-    putPixel(x, y, r, g);
-  }
-  dma->flipDMABuffer();
-}
 // The logo on the panel. One byte per pixel (red level, green level, 0-15 each), through the
 // same brightness curve as the animations.
 unsigned long logoShownAt = 0;
@@ -3695,9 +3666,9 @@ void drawStartupInfo() {
     canvas.print(lines[i]);
   }
   present(false);
-  testActive = true; testUntil = millis() + 10000;
+  diagTestKey = ""; testActive = true; testUntil = millis() + 10000;
 }
-void showStartupScreen() { startupInfoPending = true; testActive = true; testUntil = millis() + 20000; }
+void showStartupScreen() { startupInfoPending = true; diagTestKey = ""; testActive = true; testUntil = millis() + 20000; }
 void serviceStartup() {
   if (!startupInfoPending || millis() - logoShownAt < 5000) return;
   startupInfoPending = false;
@@ -3969,16 +3940,6 @@ void handlePlay() {
   String back = server.arg("back");
   if (back.startsWith("/files")) { if (homeMsgBad) homeMsg = ""; homeMsgBad = false; redirectTo(back.c_str()); } else redirectHome();
 }
-void drawTestPattern() {
-  canvas.fillScreen(0);
-  for (int x = 0; x < W; x++) for (int y = 0; y < 8; y++) canvas.drawPixel(x, y, x / 8);   // 16-step ramp
-  canvas.drawRect(0, 0, W, H, 15);
-  canvas.setTextSize(1); canvas.setTextColor(15);
-  canvas.setCursor(4, 12); canvas.print("LEFT");
-  canvas.setCursor(W - 34, 12); canvas.print("RIGHT");
-  canvas.setCursor(4, 22); canvas.print("TOP-LEFT IS HERE ^");
-  present(false);
-}
 void handleSystem() {
   if (!adminOk()) return;
   String a = server.arg("a");
@@ -4117,7 +4078,7 @@ String biStatus(int i, bool& bad) {
   String need = biNeeds(i);
   if (need.length()) return need;
   const String* err[3] = {&errWx, &errNews, &errFoot};
-  if (i < 3 && featureOn(*featPtr(i))) {
+  if (i < 3 && *featPtr(i)) {
     bool failing = err[i]->length() && !err[i]->startsWith("ok");
     if (failing) {
       bad = i == BI_WEATHER ? !wx.ok : i == BI_NEWS ? !headlines.size() : !fbAt;
@@ -4129,7 +4090,7 @@ String biStatus(int i, bool& bad) {
   switch (i) {
     case BI_WEATHER: return wxPlace.length() ? wxPlace : wxLat + ", " + wxLon;
     case BI_NEWS: { String h = newsUrl.substring(newsUrl.indexOf("//") + 2); int e = h.indexOf('/'); return newsUrl.indexOf("bbc") >= 0 ? String("BBC News") : e > 0 ? h.substring(0, e) : h; }
-    case BI_FOOT: return featureOn(featFootball) ? "Button on Home" : "No button on Home";
+    case BI_FOOT: return featFootball ? "Button on Home" : "No button on Home";
     default: return cdName + " · " + cdDate;
   }
 }
@@ -4144,19 +4105,19 @@ String navRow(const char* icon, const String& name, const String& st, const Stri
   return String("<a class='srow") + (grey ? " grey" : "") + "' href=\"" + href + "\"><span class=ic>" + svgIcon(icon) + "</span><span class=tx><b>" + name + "</b><span class='" + cls + "'>" + st +
          "</span></span><span class=go>&rsaquo;</span></a>";
 }
-String onOff(int state, const String& key, const String& back, bool locked = false) {
-  if (state >= 2 || locked) return String("<button class='oo na' disabled>") + (state == 1 ? "ON" : "OFF") + "</button>";
+String onOff(int state, const String& key, const String& back) {
+  if (state >= 2) return String("<button class='oo na' disabled>") + (state == 1 ? "ON" : "OFF") + "</button>";
   return "<form method=post action=/feeds/toggle><input type=hidden name=k value=\"" + esc(key) + "\"><input type=hidden name=back value=\"" + esc(back) +
          "\"><button class='oo " + String(state ? "on'>ON" : "off'>OFF") + "</button></form>";
 }
 // name and st are already safe to put in a page. bin = Home Assistant's readings can be taken off the list
 String feedRow(const char* icon, const String& name, const String& st, const String& cog, int state, const String& key, const String& back,
-               const char* cls = "", bool bin = false, bool locked = false) {
-  String h = String("<div class='srow") + (locked ? " sup" : "") + "'>";
+               const char* cls = "", bool bin = false) {
+  String h = "<div class=srow>";
   if (icon) h += "<span class=ic>" + svgIcon(icon) + "</span>";
   h += "<span class=tx><b>" + name + "</b><span class='" + cls + "'>" + st + "</span></span>";
   if (cog.length()) h += "<a class=cogb href=\"" + cog + "\" title=Settings>" + svgIcon(IC_COG) + "</a>";
-  h += onOff(state, key, back, locked);
+  h += onOff(state, key, back);
   if (bin) h += "<form method=post action=/feeds/remove><input type=hidden name=k value=\"" + esc(key) + "\"><input type=hidden name=back value=\"" + esc(back) +
                 "\"><button class='cogb binb' title=Remove aria-label='Remove'>" + svgIcon(IC_BIN) + "</button></form>";
   return h + "</div>";
@@ -4209,22 +4170,21 @@ void handleFeeds() {
   int on = 0; for (int i = 0; i < BI_N; i++) if (biState(i) == 1) on++;
   const char* cls = "";
   String h = feedsHead("Feeds", "/", "Home") + "<div class=stack>";
-  h += navRow(IC_GRID, "Built-in feeds", builtinOn ? String(on) + " of " + String(BI_N) + " switched on" : String("Switched off"), "/feeds/builtin", builtinOn ? "" : "st-bad");
+  h += navRow(IC_GRID, "Built-in feeds", String(on) + " of " + String(BI_N) + " switched on", "/feeds/builtin");
   if (featFeed) { String st = sourceStatus('m', cls); h += navRow(IC_SERVER, "Mintyserver feeds", st, "/feeds/source?src=m", cls); }
   String st = sourceStatus('h', cls); h += navRow(IC_HAHOME, "Home Assistant feeds", st, "/feeds/source?src=h", cls, !useHa);
   server.send(200, "text/html", h + "</div>" + feedsFoot());
 }
 // ---- built-in feeds ----
-bool builtinUsed() { return builtinOn && (featWeather || featNews || featCountdown); }      // football has its own button instead
+bool builtinUsed() { return featWeather || featNews || featCountdown; }      // football has its own button instead
 void handleFeedsBuiltin() {
   if (!adminOk()) return;
   const String here = "/feeds/builtin";
   String h = feedsHead("Built-in feeds", "/feeds", "Feeds") + "<div class=stack>";
-  h += feedRow(IC_GRID, "Built-in feeds", "All of the feeds below", "", builtinOn ? 1 : 0, "builtin", here);
   for (int i = 0; i < BI_N; i++) {
     bool bad; String st = biStatus(i, bad);
-    if (!bad && i != BI_FOOT && featureOn(*featPtr(i)) && !orderHas('b')) { st = NOT_LISTED; bad = true; }      // it is on, and the panel still never shows it
-    h += feedRow(BI_ICON[i], BI_NAME[i], esc(st), "/feeds/set?f=" + String(i), biState(i), "b:" + String(i), here, bad ? "st-bad" : "", false, !builtinOn);
+    if (!bad && i != BI_FOOT && *featPtr(i) && !orderHas('b')) { st = NOT_LISTED; bad = true; }      // it is on, and the panel still never shows it
+    h += feedRow(BI_ICON[i], BI_NAME[i], esc(st), "/feeds/set?f=" + String(i), biState(i), "b:" + String(i), here, bad ? "st-bad" : "");
   }
   server.send(200, "text/html", h + "</div>" + feedsFoot());
 }
@@ -4249,7 +4209,7 @@ void sendFeedSet(int i, const String& msg) {
   String h = feedsHead(BI_NAME[i], "/feeds/builtin", "Built-in feeds", msg) + (i == BI_WEATHER ? findBox("") : String(""));
   h += "<form method=post action=\"/feeds/set?f=" + String(i) + "\" class=f>";
   switch (i) {
-    case BI_WEATHER: h += fField("Place name on the panel", "wxPlace", wxPlace, "text", "maxlength=12") +          // the position is not shown (2.16.0): Find fills it in, and Save leaves it alone
+    case BI_WEATHER: h += fField("Location displayed on panel", "wxPlace", wxPlace, "text", "maxlength=12") +          // the position is not shown (2.16.0): Find fills it in, and Save leaves it alone
                  "<style>.wxc{text-align:center;font-size:13px;color:var(--dim);margin:14px 0 0}</style><p class=wxc>Weather data from <a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)</p>"; break;      // Open-Meteo asks for this wherever its data is used
     case BI_NEWS: h += fField("Feed address" + infoI("Any RSS feed. The board starts with BBC News."), "newsUrl", newsUrl, "url"); break;
     case BI_FOOT: h += fKey("football-data.org key", "fbKey", fbKey.length() > 0, "Free from football-data.org. Scores may be late, and red cards need a paid plan."); break;
@@ -4484,7 +4444,6 @@ String haFlip(char what, const String& key) {
 }
 // How an ON/OFF button on the Feeds pages shows now: 1, 0, or -1 for one that isn't known
 int feedStands(const String& k) {
-  if (k == "builtin") return builtinOn;
   if (k == "ha") return useHa;
   if (k == "mintyserver") return featFeed;
   if (k == "s:m") return spotM;
@@ -4504,12 +4463,11 @@ void handleFeedsToggle() {
   if (k == "ha") back = "/feeds/source?src=h";
   if (already(feedStands(k))) { redirectTo(back.c_str()); return; }
   bool used = builtinUsed(), sent = featFeed;
-  if (k == "builtin") builtinOn = !builtinOn;
-  else if (k == "s:m") spotM = !spotM;
+  if (k == "s:m") spotM = !spotM;
   else if (k == "s:h") { spotH = !spotH; spotForget('h'); haMusicAt = millis() - 10000; }        // read at once
   else if (k.startsWith("b:") && k.length() == 3 && k[2] >= '0' && k[2] < '0' + BI_N) {
     int i = k[2] - '0';
-    if (biState(i) < 2 && builtinOn) { *featPtr(i) = !*featPtr(i); if (*featPtr(i)) askSoon(i); }
+    if (biState(i) < 2) { *featPtr(i) = !*featPtr(i); if (*featPtr(i)) askSoon(i); }
   }
   else if (k.startsWith("g:h:") || k.startsWith("i:h:")) {
     String r = haReady() ? haFlip(k[0], k.substring(2, 2 + HA_ID_MAX + 2)) : String("");
@@ -4849,35 +4807,48 @@ void handleOrderSave() {
 String panelSelect(const char* label, const char* name, const String& opts) {
   return String("<label><span>") + label + "</span><select name=" + name + ">" + opts + "</select></label>";
 }
+String speedSelect() { return panelSelect("Signal speed", "clkmhz", mhzOpt(8) + mhzOpt(10) + mhzOpt(16) + mhzOpt(20)); }
+String timingSelect();
 String twoOpts(bool second, const char* a, const char* b) {
   return String("<option value=0") + (second ? ">" : " selected>") + a + "</option><option value=1" + (second ? " selected>" : ">") + b + "</option>";
+}
+String timingSelect() { return panelSelect("Signal timing", "clkphase", twoOpts(!clkPhase, "Normal", "Early")); }
+String pictureSelect() {
+  String o; for (int i = 0; i < 4; i++) o += "<option value=" + String(i) + (i == panelPic ? " selected>" : ">") + PANEL_PIC[i] + "</option>";
+  return panelSelect("Picture", "pic", o);
 }
 void handlePanelPage() {
   if (!adminOk()) return;
   String h = pageHead("Display panel hardware", "/settings", true, "", true);
   h += "<a class=back href=/diag>&lsaquo; Diagnostics</a><div class=title>Display panel hardware</div>"
        "<p class=dnote>Only change these if you have fitted different panels.</p>"
-       "<form method=post action=/settings/panel class='f cform pform'>" +
+       "<style>.cform .two label{margin:4px 0}@media(max-height:600px){.cform .two label{margin:1px 0}}</style>"
+       "<form method=post action=/settings/panel class='f cform pform'><div class=two>" +
        panelSelect("Lit and unlit dots", "invert", twoOpts(invertData, "Normal", "Swapped over")) +
-       panelSelect("Left and right panels", "swap", twoOpts(swapPanels, "Normal", "Swapped over")) +
-       panelSelect("Signal speed", "clkmhz", mhzOpt(8) + mhzOpt(10) + mhzOpt(16) + mhzOpt(20)) +
-       panelSelect("Signal timing", "clkphase", twoOpts(!clkPhase, "Normal", "Early")) +
+       panelSelect("Left and right panels", "swap", twoOpts(swapPanels, "Normal", "Swapped over")) + "</div><div class=two>" +
+       pictureSelect() + speedSelect() + "</div><div class=two>" + timingSelect() +
        panelSelect("Stray dot guard", "latblank", blankOpts()) +
-       "<div class=actbar><button class='send sv'>Save</button></div></form>";
+       "</div><div class=actbar><button class='send sv'>Save</button></div></form>";
   server.send(200, "text/html", h + pageFoot());
 }
-void handlePanelSave() {
-  if (!adminOk()) return;
-  invertData = server.arg("invert") == "1";
-  swapPanels = server.arg("swap") == "1";
+// The timing choices in the form that was sent. True if one of them changed: the panel driver only takes these at start-up.
+bool takeTiming() {
   int  newMHz   = server.arg("clkmhz").toInt();
   if (newMHz != 8 && newMHz != 10 && newMHz != 16 && newMHz != 20) newMHz = clkMHz;
   bool newPhase = server.hasArg("clkphase") ? server.arg("clkphase") != "1" : clkPhase;
   int  newBlank = server.hasArg("latblank") ? constrain((int)server.arg("latblank").toInt(), 1, 8) : latBlank;
   bool timingChanged = newMHz != clkMHz || newPhase != clkPhase || newBlank != latBlank;
   clkMHz = newMHz; clkPhase = newPhase; latBlank = newBlank;
+  return timingChanged;
+}
+void handlePanelSave() {
+  if (!adminOk()) return;
+  invertData = server.arg("invert") == "1";
+  swapPanels = server.arg("swap") == "1";
+  if (server.hasArg("pic")) panelPic = constrain((int)server.arg("pic").toInt(), 0, 3);
+  bool timingChanged = takeTiming();
   saveSettings();        // before the restart below: 1.2.4 lost changes saved together with a timing change
-  if (timingChanged) {   // the panel driver only takes these at start-up
+  if (timingChanged) {
     sendMsg("Restarting", "<p>Saved. Restarting with the new panel settings. This page goes back in 15 seconds.</p>", 15, "/settings/panel");
     restartPending = true; restartAt = millis() + 1000;
     return;
@@ -4911,7 +4882,7 @@ void handleApiPlaying() {       // Home asks every few seconds, so its Spotify a
 }
 String feedsSummary() {
   int on = 0; for (int i = 0; i < BI_N; i++) if (biState(i) == 1) on++;
-  String t = on && builtinOn ? String(on) + " built-in on" : String("");
+  String t = on ? String(on) + " built-in on" : String("");
   for (char src : {'m', 'h'}) {
     if (!(src == 'm' ? featFeed : haReady())) continue;
     int n = 0, all = 0; for (auto& p : feedPieces) if (p.src == src) { all++; if (feedIsOn(p)) n++; }
@@ -5234,37 +5205,65 @@ void handleSplashSave() {
   splashSecs = constrain((int)server.arg("splash_secs").toInt(), 1, 10); saveFeatures();
   redirectTo("/settings/splash");
 }
-// ---- Diagnostics > Panel tests: pick one, see what it should look like, start it ----
+// ---- Diagnostics > Display tests: pick one, see what it should look like and how to fix a fault, start it ----
+#define FIX_RIBBON "switch off, then push the ribbon cables fully in at both ends."
+String testsAddress(int i) { return String("/settings/tests?t=") + DISPLAY_TESTS[i].key; }
 void handleTestsPage() {
   if (!adminOk()) return;
-  String cur = server.arg("t");
-  auto opt = [&](const char* key, const char* name, const char* ok, const char* bad) {
-    return String("<option value=") + key + (cur == key ? " selected" : "") + " data-ok=\"" + esc(ok) + "\" data-bad=\"" + esc(bad) + "\">" + name + "</option>"; };
-  String h = oneHead("Panel tests", "/settings", "/diag", "Diagnostics");
-  h += F("<img id=pv class=hpv style='aspect-ratio:128/32' src=/preview.bmp alt='What the panel shows'>"
-         "<form method=post action=/settings/tests class=f><label><span>Test (30 seconds)</span><select name=t id=tt>");
-  h += opt("colour", "Colour test", "", "");
-  for (int i = 0; i < PANEL_TEST_N; i++) h += opt(PANEL_TESTS[i].key, PANEL_TESTS[i].name, PANEL_TESTS[i].expect, PANEL_TESTS[i].ifWrong);
-  h += opt("pattern", "Test pattern", "", "") + opt("logo", "Show logo", "", "");
-  h += F("</select></label><p id=ok class=tnote></p><p id=bad class='dim tnote'></p><style>.tnote{font-size:14px;margin:6px 0}</style>"
-         "<div class=actbar><button class=wide form=stopf>Stop the test</button><button class=send>Start</button></div></form>"
-         "<form method=post action=/settings/tests id=stopf><input type=hidden name=t value=stop></form>"
-         "<script>(function(){var t=document.getElementById('tt');function f(){var o=t.options[t.selectedIndex].dataset;"
-         "document.getElementById('ok').textContent=o.ok?'You should see: '+o.ok:'';"
-         "document.getElementById('bad').textContent=o.bad?'If not: '+o.bad:''}t.onchange=f;f()})()</script>");
-  server.send(200, "text/html", h + livePicture() + pageFoot());
+  int cur = max(0, displayTestIndex(server.arg("t"))); unsigned long left = displayTestLeft();
+  String h = oneHead("Display tests", "/settings", "/diag", "Diagnostics");
+  h += "<img id=pv class=hpv style='aspect-ratio:128/32' src='/settings/tests/picture?t=" + String(DISPLAY_TESTS[cur].key) + "' alt='What the panel should show'>"
+       "<div class=f><select name=t id=tt form=tf aria-label=Test>";
+  for (int i = 0; i < DISPLAY_TEST_N; i++) h += String("<option value=") + DISPLAY_TESTS[i].key + (i == cur ? " selected>" : ">") + DISPLAY_TESTS[i].name + "</option>";
+  h += "</select></div>";
+  for (int i = 0; i < DISPLAY_TEST_N; i++) {
+    String at = String(" data-t=") + DISPLAY_TESTS[i].key + (i == cur ? ">" : " hidden>");
+    h += "<div class=tdet" + at + DISPLAY_TESTS[i].detects + "</div><div class=tfix" + at;
+    if (i == 0) h += F("To fix: switch off, push the ribbon cables fully in at both ends, and check the power leads. Dead pixels can only be fixed by replacing the panel.");
+    else if (i == 1) h += F("To fix: " FIX_RIBBON " If that doesn't help, try a new ribbon cable.");
+    else if (i == 2) h += String(F("To fix: " FIX_RIBBON " If that doesn't help, try the other Signal timing, then the lowest Signal speed."
+                            "<form method=post action=/settings/tests data-whole class=tset><input type=hidden name=a value=set><input type=hidden name=t value=vertical><div class=tline>")) +
+                          timingSelect() + speedSelect() + F("<button class='send sv'>Save</button></div></form><div class=tsm>Save restarts the board (about 20 seconds).</div>");
+    else h += F("To fix missing dim areas: " FIX_RIBBON "<div class=tnx>To fix flickering: check the power leads and the power supply.</div>");
+    h += "</div>";
+  }
+  h += String("<form method=post action=/settings/tests id=tf><div class=actbar><button class='send") + (left ? " run' id=go name=a value=stop>Stop" : "' id=go name=a value=start>Start") + " test</button></div></form>";
+  h += F("<style>.tdet{margin:8px 0 0}.tfix{color:var(--dim);margin:10px 0 0}.tfix[hidden],.tdet[hidden]{display:none}.tset{margin:12px 0 0}"
+         ".tline{display:flex;gap:8px;align-items:flex-end}.tline label{flex:1;min-width:0;margin:0}.tline label span{display:block;font-size:13px}"
+         ".tline select{width:100%;height:44px;color:var(--text)}.tline button.send{flex:0 0 84px;width:auto;height:44px;min-height:44px;padding:0;font-size:17px;border-radius:8px}"
+         ".tsm{font-size:14px;margin-top:8px}.tnx{margin-top:8px}#tt{width:100%;min-height:44px}"
+         "#pv{width:min(95vw,60dvh);margin-left:50%;margin-right:0;transform:translateX(-50%)}#go{background:#1f8a3b;color:#fff}#go.run{background:#b3261e}"
+         "@media(max-height:680px){.tdet{margin-top:6px}.tfix{margin-top:8px}.tset{margin-top:8px}}"
+         "@media(max-height:640px){.one main{padding-top:2px}#pv{width:56vw;margin-top:2px;margin-bottom:6px}.tdet,.tfix{font-size:14px;line-height:1.3;margin-top:5px}.tset{margin-top:5px}"
+         ".tsm{font-size:13px;margin-top:4px}.tline select,.tline button.send,#tt{height:40px;min-height:40px}}</style>");
+  h += "<script>(function(){var tt=document.getElementById('tt'),pv=document.getElementById('pv'),go=document.getElementById('go'),run='" + (left ? diagTestKey : String("")) + "',end=Date.now()+" + String(left) + ",was='';";
+  h += "function show(){var k=tt.value,left=end-Date.now();if(run&&left<=0){run='';go.className='send';go.value='start';go.textContent='Start test'}"
+       "var u='/settings/tests/picture?t='+k+(run==k&&k=='colours'?'&n='+Math.floor((" + String(TEST_MS) + "-left)/" + String(TEST_STEP_MS) + "):'');if(u!=was){if(was||run)pv.src=u;was=u}";
+  h += F("[].forEach.call(document.querySelectorAll('[data-t]'),function(e){e.hidden=e.dataset.t!=k})}"
+         "tt.onchange=show;show();if(run)setInterval(show,250)})()</script>");
+  server.send(200, "text/html", h + pageFoot());
+}
+void handleTestsPicture() {      // what a test should look like; n: which of the colours
+  if (!adminOk()) return;
+  int i = displayTestIndex(server.arg("t")), n = constrain((int)server.arg("n").toInt(), 0, 2);
+  if (i < 0) { server.send(404, "text/plain", ""); return; }
+  std::vector<uint8_t> dots(W * H); uint8_t r, g;
+  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { testDot(i, n, x, y, r, g); dots[y * W + x] = (r & 0xF0) | (g >> 4); }
+  sendLevelsBmp(dots.data());
 }
 void handleTestsDo() {
   if (!adminOk()) return;
-  String k = server.arg("t"); bool known = false;
-  if (k == "stop") { if (testActive) { testActive = false; showCurrent(); } }
-  else if (k == "colour" || k == "pattern" || k == "logo") {
-    known = true; stopAnimation(); diagTestKey = ""; startupInfoPending = false;
-    if (k == "colour") drawColourTest(); else if (k == "logo") drawLogo(); else drawTestPattern();
-    testActive = true; testUntil = millis() + 30000;
+  int i = displayTestIndex(server.arg("t")); String a = server.arg("a"), here = testsAddress(max(0, i));
+  if (a == "stop") { if (displayTestLeft()) { testActive = false; diagTestKey = ""; showCurrent(); } }
+  else if (a == "start" && i >= 0) startDisplayTest(i);
+  else if (a == "set" && i == 2 && takeTiming()) {
+    saveSettings();
+    server.send(200, "text/html", pageHead("Restarting", "/settings", true, "<meta http-equiv=refresh content='20;url=" + here + "'>", true) +
+                                  "<div class=title>Restarting</div><p>Restarting with the new setting(s)</p>" + pageFoot());
+    restartPending = true; restartAt = millis() + 1000;
+    return;
   }
-  else for (int i = 0; i < PANEL_TEST_N; i++) if (k == PANEL_TESTS[i].key) { known = true; startPanelTest(k); }
-  redirectTo(known ? ("/settings/tests?t=" + k).c_str() : "/settings/tests");
+  redirectTo(here.c_str());
 }
 void handleSystemPage() {
   if (!adminOk()) return;
@@ -5480,7 +5479,11 @@ void handleUpdatesPage() {
   if (!adminOk()) return;
   String h = pageHead("Firmware update", "/updates", true, "", true, false);
   h += F("<div class=title>Firmware update</div><div class=urow>Firmware version <b>" FW_VERSION "</b> installed</div>"
-         "<div id=fw><div class=ucheck>Checking for updates... please wait</div></div>"
+         "<style>.wnew{color:var(--dim);font-size:14px;margin-top:-10px}.wnew+.ulist{margin:4px 0 16px;font-size:15px;line-height:1.5}#fw>.ucheck,#fw>.uok{margin-top:0}"
+         "@media(max-height:660px){.wnew{font-size:13px}.wnew+.ulist{margin:2px 0 6px;font-size:13px;line-height:1.3}#fw .ulist{font-size:13px;line-height:1.3;margin-top:5px;margin-bottom:0}#fw .uup{padding:6px 12px;font-size:15px}#fw .umore{font-size:13px;margin-top:0}}</style>"
+         "<div class=wnew>What's new</div><ul class=ulist>");
+  for (auto w : WHATS_NEW) h += String("<li>") + w + "</li>";
+  h += F("</ul><div id=fw><div class=ucheck>Checking for updates... please wait</div></div>"
          "<form method=post action=/updates class=actbar id=fwb hidden><button class=send name=a value=install>Update now</button></form>"
          "<script>(function(){var box=document.getElementById('fw'),btn=document.getElementById('fwb'),last='',wait=false;"
          "function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}"
@@ -5544,7 +5547,7 @@ void handleDiagPage() {
   if (!adminOk()) return;
   int n = diagProblems().size();
   String h = oneHead("Diagnostics", "/settings", "/settings", "Settings") + "<div class=stack>" +
-             navRow(IC_GRID, "Panel tests", "", "/settings/tests") +
+             navRow(IC_GRID, "Display tests", "", "/settings/tests") +
              navRow(IC_DOC, "Status report", thingsToLookAt(n), "/diag/report", n ? "st-bad" : "") +
              navRow(IC_CHIP, "Display panel hardware", "128 x 32 &middot; 2 panels", "/settings/panel") +
              navRow(IC_POWER, "Pause or restart", displayPaused ? "Paused" : "", "/settings/system") + "</div>";
@@ -5577,7 +5580,13 @@ void handleDiagTxt() {
 void handleInfoPage() {
   if (!adminOk()) return;
   String h = oneHead("About", "/info", nullptr, "", "", false);
-  h += F("<style>body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}main{flex:1;width:100%;display:flex;flex-direction:column}.abt{text-align:center;font-size:14px;line-height:1.38}.abt p{margin:0 0 9px}.abt .n{font-size:20px;font-weight:800;margin:0}.abt .m{font-size:16px}.abt .h{color:var(--dim);font-size:12px;font-weight:700;letter-spacing:.08em;margin:12px 0 3px}.abt .c{font-size:13.5px}.abt b{margin-right:4px}.abt .v{font-size:12px;color:var(--dim);margin:1px 0}.abt .q{margin:52px 0 0}.mint{display:block;width:30vw;max-width:150px;margin:auto auto 0;padding-top:8px}.mint span{display:block;overflow:hidden}.mint img{display:block;width:118%;height:auto;margin-left:-18%;mix-blend-mode:lighten}.ver{text-align:center;font-size:12px;line-height:1.2;color:var(--dim);margin:5px 0 2px}@media(max-height:600px){.abt{line-height:1.3}.abt p{margin-bottom:6px}.abt .h{margin-top:7px}.abt .q{margin-top:22px}}@media(max-width:340px){.abt,.abt .c{font-size:12.5px}.abt .v,.ver{font-size:11px}}</style>"
+  h += F("<style>body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}main{flex:1;width:100%;display:flex;flex-direction:column}.abt{text-align:center;font-size:14px;line-height:1.38}.abt p{margin:0 0 9px}.abt .n{font-size:20px;font-weight:800;margin:0}.abt .m{font-size:16px}.abt .h{color:var(--dim);font-size:12px;font-weight:700;letter-spacing:.08em;margin:12px 0 3px}.abt .c{font-size:13.5px}.abt b{margin-right:4px}.abt .v{font-size:12px;color:var(--dim);margin:1px 0}.abt .q{margin:52px 0 0}.mint{display:block;width:30vw;max-width:150px;margin:auto auto 0;padding-top:8px}.mint span{display:block;overflow:hidden}.mint img{display:block;width:118%;height:auto;margin-left:-18%;mix-blend-mode:lighten}.ver{text-align:center;font-size:12px;line-height:1.2;color:var(--dim);margin:5px 0 2px}@media(max-height:600px){.abt{line-height:1.3}.abt p{margin-bottom:6px}.abt .h{margin-top:7px}.abt .q{margin-top:22px}}@media(max-width:340px){.abt,.abt .c{font-size:12.5px}.abt .v,.ver{font-size:11px}}"
+         // 2.17.0: the logo is four fifths of the page wide, or as wide as the text below leaves room for (496px is what
+         // the page needs without it, and it is 4 times as wide as high); the text is spread down the page
+         ":root{--lw:calc((100dvh - 496px)*4)}@media(max-height:600px){:root{--lw:46vw}}"
+         ".one header .brand img{width:min(80vw,var(--lw));max-width:560px}.abt{flex:1;display:flex;flex-direction:column}.abt p{margin:0}"
+         ".abt .n,.abt .m+p,.abt .m+p+p,.abt .h,.abt .h+.c+.c,.abt .q{margin-top:auto}.abt .m+p,.abt .m+p+p,.abt .h,.abt .h+.c+.c{padding-top:7px}.abt .h{padding-bottom:3px}"
+         ".abt .q{padding-top:16px;margin-bottom:auto}.mint{margin-top:0;padding-top:6px}</style>"
          "<div class=abt><p class=n>TurboDMD</p><p class=v>Version " FW_VERSION "</p><p class=m>by <a href=https://www.mintysoft.co.uk/turbodmd>MintySoft</a></p>"
          "<p>Developed by Paul Rubens (Mfresh)<br>with a little help from Claude</p>"
          "<p>Open source software under the <a href=https://github.com/Mintysoft2026/turbodmd/blob/main/LICENSE>GPL-3.0 licence</a></p>"
@@ -5674,6 +5683,7 @@ void setup() {
   server.on("/settings/splash", HTTP_POST, handleSplashSave);
   server.on("/settings/tests", HTTP_GET, handleTestsPage);
   server.on("/settings/tests", HTTP_POST, handleTestsDo);
+  server.on("/settings/tests/picture", HTTP_GET, handleTestsPicture);
   server.on("/settings/system", HTTP_GET, handleSystemPage);
   server.on("/features", HTTP_GET, []() { server.sendHeader("Location", "/feeds"); server.send(303); });   // its name before 2.2.0
   server.on("/feeds", HTTP_GET, handleFeeds);
@@ -5749,7 +5759,7 @@ void loop() {
   serviceUpdateCheck();
   serviceInstall();
   serviceOtaConfirm();
-  serviceDiagTest();
+  serviceDisplayTest();
   serviceBrightness();
   serviceWaiting();
   static unsigned long lastWifi = 0;
