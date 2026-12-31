@@ -4356,7 +4356,7 @@ const int SEARCH_FROM = 12;              // a group with more readings than this
 // The board's own feeds, in the order they are listed
 const int BI_N = 5;
 enum { BI_WEATHER, BI_NEWS, BI_FOOT, BI_COUNT, BI_SPOT };
-const char* const BI_NAME[BI_N]  = {"Weather", "News", "Football", "Countdown", "Spotify"};
+const char* const BI_NAME[BI_N]  = {"Weather", "News", "Football", "Countdown", "Spotify Now Playing"};
 const char* const BI_ICON[BI_N]  = {IC_SUN, IC_NEWS, IC_BALL, IC_CAL, IC_MUSIC};
 bool* featPtr(int i) { bool* f[BI_N] = {&featWeather, &featNews, &featFootball, &featCountdown, &featSpotify}; return f[i]; }
 // "" when the feed is fully set up, otherwise the few words shown beside its grey OFF
@@ -4485,7 +4485,7 @@ bool builtinUsed() { return featWeather || featNews || featCountdown; }      // 
 void handleFeedsBuiltin() {
   if (!adminOk()) return;
   const String here = "/feeds/builtin";
-  String h = feedsHead("Built-in feeds", "/feeds", "Feeds") + "<div class=stack>";
+  String h = feedsHead("Built-in feeds", "/feeds", "Feeds") + "<style>.srow .tx b{white-space:normal}</style><div class=stack>";
   for (int i = 0; i < BI_N; i++) {
     bool bad; String st = biStatus(i, bad);
     if (!bad && i != BI_FOOT && i != BI_SPOT && *featPtr(i) && !orderHas('b')) { st = NOT_LISTED; bad = true; }      // it is on, and the panel still never shows it
@@ -4524,9 +4524,13 @@ void sendFeedSet(int i, const String& msg) {
 }
 // ---- Spotify, asked directly (2.19.0) ----
 void feedsChanged(); bool sessionOk();
+// What the owner gets: the panel with a made-up song, as drawPlaying() draws it (test.cpp writes spotify-example.bmp). 128 x 32, PNG
+#define SPOT_PIC "iVBORw0KGgoAAAANSUhEUgAAAIAAAAAgCAIAAABVQOdyAAABpklEQVR42u1a0RGDIAwFj5E6TkdwHMZygG5DP7RcSgKEUCucedfrISQm8JKoqDGKS2HDZuzjOIjtsH2Gvw9hT1ULK2ItKAAVIUjrWAX7LLB1AcJ2eBYbeNq4zZcsa+H/MgG/sj4OFhybfOYaEu1R7x8lJP8LJy9e59PGOU+TAzKtQQmIHDCnvc+ZvDz8jf4Bk2zp9IyjeNK0y/THUQFP12cAdp2TvIkWMz96SgfMA+wzzhLy9kmhUChu/CS8Gus/JXI11puwfkv4Yyg5TLSIwp2RSdo5Q7GHY53UmgPQ9b2dEFCVwfI5LazOObOsZxYsYo8FWjFycZ7dFi4uB8zcJOXp4uWzxaeJJGyLY51znpm2ImRltBrIeE2xPCayenURB8SgJagncFq1rD9+TUQ2cTBfCSqXjn29zk5wGL+JLWy94M+keaBQKBQKhUJxN1hdAjHIXcuCcOejvoJFRljp3czc/qMzg3wt85xkpV+V6M6N5qLeafCeWohIbiAZVjOgPwPgQu+LS75xMtROiTP6cUBH7FevotWdXb0L+k39qTKBtxoVQ+ANW28ta0seELUAAAAASUVORK5CYII="
 void sendSpotify(const String& msg, const String& typed) {
   const char* here = "/feeds/set?f=4"; bool in = spotSignedIn();
-  String h = feedsHead("Spotify", "/feeds/builtin", "Built-in feeds", msg);
+  String h = feedsHead("Spotify Now Playing", "/feeds/builtin", "Built-in feeds", msg);
+  h += F("<style>#ex{display:block;width:100%;aspect-ratio:4/1;margin:0 0 12px;background:#000;border:1px solid var(--line);border-radius:6px;image-rendering:pixelated}@media(max-height:620px){#ex{width:180px;margin:0 auto 6px}}</style>"
+         "<img id=ex src='data:image/png;base64," SPOT_PIC "' alt=\"The panel showing a song's name and artist, and how far it has got\">");
   if (in) {
     bool err = featSpotify && spotError.length();
     h += String("<p class=pillrow><span class='pill ") + (err || spotSoon() ? "bad" : "ok") + "'>" + (err ? spotError : "Signed in until " + spotDay(spotEnds())) + "</span></p>";
@@ -4534,8 +4538,8 @@ void sendSpotify(const String& msg, const String& typed) {
   h += String("<form method=post action='") + here + "' class=f data-whole>";
   if (!in) {
     if (!spotRanOut())               // an owner whose six months are over has done all this: only the sign-in again
-      h += F("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:0 0 14px}@media(max-height:620px){#how{font-size:12.5px;line-height:1.32;margin:0 0 8px}.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.28}}</style>"   // a short phone: smaller, and the boxes beside their names, so that no step is behind the button
-             "<div id=how><b>How to set up Spotify</b><br>You need Spotify Premium. You only do this once.<br>1. Press <b>Copy</b> below.<br>2. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
+      h += F("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:0 0 14px}#cp{margin:0}@media(max-height:700px){.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px){#how{font-size:12.5px;line-height:1.27;margin:0 0 4px}.f label{margin:4px 0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.25}}</style>"   // a short phone: smaller, and the boxes beside their names, so that no step is behind the button
+             "<div id=how><b>How to set up Spotify Now Playing</b><br>You need Spotify Premium. You only do this once.<br>1. Press <b>Copy</b> below.<br>2. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
              "3. Press <b>Create app</b>. Any name and description will do.<br>4. Paste into <b>Redirect URI</b>, tick <b>Web API</b> and save.<br>"
              "5. Copy the app's <b>Client ID</b> and paste it in the box below.<br>6. Press <b>Sign in to Spotify</b>.</div>");
     h += F("<label><span>Redirect URI</span><div style='display:flex;gap:8px'><input id=ru readonly value='" SPOT_RETURN "' style='flex:1;min-width:0'><button type=button class=alt id=cp style='flex:none'>Copy</button></div></label>");
@@ -4567,7 +4571,7 @@ void handleSpotifyBack() {
   if (installing) { server.send(503, "text/plain", "The board is installing an update. Try again in a minute."); return; }
   String msg = spotFinish(server.arg("code").substring(0, 2000), server.arg("state").substring(0, 300), server.arg("error").substring(0, 60));
   if (!msg.length() && sessionOk()) { redirectTo("/feeds/builtin"); return; }                  // where its ON/OFF button is
-  server.send(200, "text/html", pageHead("Spotify", "", false) + "<p>" + (msg.length() ? esc(msg) + "." : String("You are signed in. Now switch Spotify on under Built-in feeds.")) +
+  server.send(200, "text/html", pageHead("Spotify Now Playing", "", false) + "<p>" + (msg.length() ? esc(msg) + "." : String("You are signed in. Now switch Spotify on under Built-in feeds.")) +
               "</p><p><a href='" + (msg.length() ? "/feeds/set?f=4" : "/feeds/builtin") + "'>Back to " PRODUCT_NAME "</a></p>" + pageFoot(false));
 }
 int feedSetIndex() { String f = server.arg("f"); int i = f.length() == 1 ? f[0] - '0' : -1; return i >= 0 && i < BI_N ? i : -1; }
@@ -4696,7 +4700,7 @@ void handleFeedsSource() {
   };
   if (src == 'h' ? haMusic.length() > 0 : spot[0].have) {        // not a reading: it decides whether Home has the Spotify button
     bool on = src == 'h' ? spotH : spotM;
-    rows.push_back(feedRow(IC_MUSIC, "Spotify", on ? "Button on Home" : "No button on Home", "", on ? 1 : 0, String("s:") + src, base + "&p=" + pageArg()));
+    rows.push_back(feedRow(IC_MUSIC, "Spotify Now Playing", on ? "Button on Home" : "No button on Home", "", on ? 1 : 0, String("s:") + src, base + "&p=" + pageArg()));
   }
   if (src == 'h') { for (int k = 0; k < HA_KINDS; k++) if (haCount[k]) { String g = String("h:") + HA_KIND[k][0]; add(haIcon(k), HA_KIND[k][1], g, feedPickedIn(g), haCount[k]); } }
   else {
