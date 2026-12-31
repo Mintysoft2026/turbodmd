@@ -245,7 +245,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.18.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.19.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -471,7 +471,7 @@ void familytests() {
     feedGroupsOff = "\n"; feedItemsOff = "\n"; fbKey = ""; cdDate = ""; wxLat = "51.5"; wxLon = "-0.1"; saveFeatures();
     // the menu: built-in feeds, the schedule and Home Assistant; nothing about Mintyserver; the words "live info" nowhere
     server.page("GET", "/feeds"); { const std::string& b = server.lastBody;
-      CHECK(has(b, "<body class=one>") && has(b, "Built-in feeds") && has(b, "0 of 4 switched on") && !has(b, "Feed display schedule") && has(b, "Switched off") && has(b, "Home Assistant feeds") && !has(b, "ive info")); }
+      CHECK(has(b, "<body class=one>") && has(b, "Built-in feeds") && has(b, "0 of 5 switched on") && !has(b, "Feed display schedule") && has(b, "Switched off") && has(b, "Home Assistant feeds") && !has(b, "ive info")); }
     server.page("GET", "/features"); CHECK(server.lastCode == 303 && server.sent["Location"] == "/feeds");
     server.page("GET", "/"); CHECK(!has(server.lastBody, "ive info") && !has(server.lastBody, "Timer") && has(server.lastBody, "Display order") && !has(server.lastBody, "Show the feeds now"));
     // built-in feeds: red OFF when ready, grey OFF that cannot be pressed until set up, green ON when on. One size for all three.
@@ -1693,9 +1693,9 @@ void v2101tests(bool upgraded) {
     n["bltOn"] = 1; n["fStock"] = 1; n["fWx"] = 1; t["stIdx"] = "^FTSE,^DJI"; t["stShr"] = "VOD.L"; t["fbKey"] = "FB-KEY"; prefRemoved().clear(); prefPutInt().clear(); prefPut().clear(); loadFeatures();
     for (auto k : {"fStock", "stIdx", "stShr"}) CHECK(prefRemoved().count(k));
     CHECK(featWeather && fbKey == "FB-KEY"); saveFeatures(); CHECK(!prefPutInt().count("fStock") && !prefPut().count("stIdx") && !prefPut().count("stShr"));
-    server.page("GET", "/feeds/builtin"); std::string b = server.lastBody; CHECK(!has(b, "Stock market") && has(b, "Football") && has(b, "Countdown") && has(b, "b:3") && !has(b, "b:4"));
+    server.page("GET", "/feeds/builtin"); std::string b = server.lastBody; CHECK(!has(b, "Stock market") && has(b, "Football") && has(b, "Countdown") && has(b, "b:3") && !has(b, "b:5"));
     server.page("GET", "/feeds/set", {{"f","2"}}); CHECK(has(server.lastBody, "name=fbKey")); server.page("GET", "/feeds/set", {{"f","3"}}); CHECK(has(server.lastBody, "name=cdDate"));
-    server.page("GET", "/feeds/set", {{"f","4"}}); CHECK(server.sent["Location"] == "/feeds/builtin");
+    server.page("GET", "/feeds/set", {{"f","5"}}); CHECK(server.sent["Location"] == "/feeds/builtin");
     for (const char* p : {"/", "/diag", "/diag/report", "/feeds"}) { server.page("GET", p); CHECK(!has(server.lastBody, "Stock market")); }
     n = n0; t = t0; loadFeatures(); }
   // ---- football: the button on Home, and what the panel does ----
@@ -1916,8 +1916,8 @@ void v217tests(int kind) {
   // ---- built-in feeds ----
   { std::string b = page("/feeds/builtin"); CHECK(!has(b, "All of the feeds below") && !has(b, "srow sup") && !has(b, "value=\"builtin\"") && has(b, "value=\"b:0\""));
     bool w = featWeather, m = featNews; server.page("POST", "/feeds/toggle", {{"k","builtin"},{"on","0"},{"back","/feeds/builtin"}}); CHECK(server.lastCode == 303 && featWeather == w && featNews == m);     // from a page left open
-    featWeather = featNews = featFootball = featCountdown = false; CHECK(has(page("/feeds"), "0 of 4 switched on"));
-    server.page("POST", "/feeds/toggle", {{"k","b:3"},{"on","1"},{"back","/feeds/builtin"}}); CHECK(featCountdown && has(page("/feeds"), "1 of 4 switched on")); featCountdown = false; }
+    featWeather = featNews = featFootball = featCountdown = false; CHECK(has(page("/feeds"), "0 of 5 switched on"));
+    server.page("POST", "/feeds/toggle", {{"k","b:3"},{"on","1"},{"back","/feeds/builtin"}}); CHECK(featCountdown && has(page("/feeds"), "1 of 5 switched on")); featCountdown = false; }
   { server.page("GET", "/feeds/set", {{"f","0"}}); CHECK(has(server.lastBody, "Location displayed on panel") && !has(server.lastBody, "Place name on the panel")); }
   // ---- the four tests ----
   { CHECK(has(page("/diag"), "Display tests") && !has(server.lastBody, "Panel tests"));
@@ -2017,6 +2017,89 @@ void v218tests(bool upgraded) {
     CHECK(rows - 1 == stored - 5); if (rows - 1 != stored - 5) std::cout << "  settings stored " << stored << ", rows " << rows << "\n"; }
   server.page("GET", "/info"); CHECK(has(server.lastBody, "<p class=m><a href=https://www.mintysoft.co.uk/turbodmd>www.mintysoft.co.uk/turbodmd</a></p>") && !has(server.lastBody, "by <a"));
   t.clear(); n.clear(); loadSettings(); loadFeatures();
+  std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
+}
+
+// ---------------- 2.19.0: Spotify asked directly, each owner with a Spotify app of their own
+void v219tests(bool upgraded) {
+  std::cout << (upgraded ? "2.19.0 on a board upgraded from 2.18.0\n" : "2.19.0 on a new board\n");
+  int before = fails; auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); feedClear(); spotEnd(); spotTryState = ""; spotTryId = ""; spotAt = 0;
+  if (upgraded) { n["setv"] = 29; n["bltOn"] = 1; n["fWx"] = 1; n["useHa"] = 0; t["wxPlace"] = "LEEDS"; t["order"] = "c45,a60,b30"; t["wssid"] = "HomeNet"; t["fbKey"] = "K"; }
+  skipVer = ""; loadSettings(); loadFeatures(); loadWaiting(); featFeed = useHa = false;
+  server.headers.clear(); server.headers["Host"] = "192.168.1.60"; server.authOk = true; apMode = false; testActive = false; displayPaused = false; installing = false; WiFi.connected = true; exitNote(); stopPlaying();
+  const std::string CID = "0123456789abcdef0123456789abcdef", S = "/feeds/set?f=4", TOK = SPOT_TOKEN_URL, NOW = SPOT_NOW_URL;
+  auto page = [&](const char* a) { server.page("GET", a); return server.lastBody; };
+  auto flat = [](std::string s) { std::string o; for (char c : s) if (c != '\n') o += c; return o; };
+  auto param = [](const std::string& s, const std::string& k) { size_t a = s.find(k + "="); if (a == std::string::npos) return std::string(); a += k.size() + 1; std::string v = s.substr(a, s.find('&', a) - a), o;
+    for (size_t i = 0; i < v.size(); i++) if (v[i] == '%') { o += (char)std::stoi(v.substr(i + 1, 2), nullptr, 16); i += 2; } else o += v[i]; return o; };
+  auto song = [&](bool playing, int pos) { g_web[NOW] = {200, std::string("{\"is_playing\":") + (playing ? "true" : "false") + ",\"progress_ms\":" + std::to_string(pos * 1000) +
+    ",\"item\":{\"name\":\"Blue Monday\",\"duration_ms\":449000,\"available_markets\":[\"GB\",\"US\"],\"artists\":[{\"name\":\"New Order\"},{\"name\":\"Someone\"}],\"album\":{\"images\":[{\"url\":\"https://x\"}]}}}"}; };
+  auto pass = [&](int i) { g_web[TOK] = {200, "{\"access_token\":\"ACCESS-" + std::to_string(i) + "\",\"refresh_token\":\"REFRESH-" + std::to_string(i) + "\",\"expires_in\":3600}"}; };
+  auto asks = [&] { return (int)std::count(g_asked.begin(), g_asked.end(), NOW); };
+  auto signIn = [&](bool board = true) { server.page("POST", S.c_str(), {{"spotId", CID}}); std::string to = server.sent["Location"]; CHECK(server.lastCode == 303 && has(to, "https://accounts.spotify.com/authorize?"));
+    sessions[0] = board ? "0123456789abcdef0123456789abcdef" : ""; server.headers["Cookie"] = "td=0123456789abcdef0123456789abcdef"; server.page("GET", "/spotify", {{"code", "C/1"}, {"state", param(to, "state")}}); sessions[0] = ""; server.headers.erase("Cookie"); return to; };
+  // it starts off, with nothing to switch on
+  CHECK(!featSpotify && !spotToken.length() && !spotAvailable() && (upgraded ? featWeather && wxPlace == "LEEDS" && fbKey == "K" : !featWeather));
+  CHECK(has(page("/feeds/builtin"), "<b>Spotify</b><span class=''>Needs signing in</span>") && !has(page("/"), "Now Playing"));
+  server.page("POST", "/feeds/toggle", {{"k","b:4"},{"on","1"},{"back","/feeds/builtin"}}); CHECK(!featSpotify);
+  { std::string b = page(S.c_str()); CHECK(has(b, "value='" SPOT_RETURN "'") && has(b, "name=spotId") && has(b, ">Sign in to Spotify</button>") && has(b, "data-whole")); }
+  // the sums behind the sign-in: the example in RFC 7636
+  CHECK(spotChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+  for (auto ok : {"192.168.1.20", "10.0.0.5:8080", "172.16.3.4", "100.101.5.6", "turbodmd.local", "turbodmd.local:80"}) CHECK(homeAddress(ok) == ok);
+  for (auto no : {"", "evil.com", "8.8.8.8", "x.local.evil.com", "a@192.168.1.2", "192.168.1.2/x", "192.168.1.2:999999", "192.168.1.2:", "100.1.2.3", "172.32.0.1", ".local", "192.168.1.2.3"}) CHECK(homeAddress(no) == "");
+  // mistakes, and nobody else can finish a sign-in
+  server.page("POST", S.c_str(), {{"spotId", ""}}); CHECK(has(server.lastBody, "Type the Client ID"));
+  server.page("POST", S.c_str(), {{"spotId", "\"><script>x"}}); CHECK(has(server.lastBody, "That is not a Client ID") && !has(server.lastBody, "\"><script>x"));
+  pass(1); g_posts = 0;
+  server.page("GET", "/spotify", {{"code", "C"}, {"state", ""}}); CHECK(has(server.lastBody, "too old"));
+  server.page("POST", S.c_str(), {{"spotId", CID}}); std::string to = server.sent["Location"], st = param(to, "state");
+  CHECK(param(to, "client_id") == CID && param(to, "redirect_uri") == SPOT_RETURN && param(to, "code_challenge") == spotChallenge(spotTryVerifier).s && has(st, "~192.168.1.60") && st.size() > 32 && spotTryVerifier.length() == 64);
+  server.page("GET", "/spotify", {{"code", "C"}, {"state", "guess~192.168.1.60"}}); CHECK(has(server.lastBody, "too old") && g_posts == 0 && !spotToken.length());
+  server.page("GET", "/spotify", {{"error", "access_denied"}, {"state", st}}); CHECK(has(server.lastBody, "You did not agree on Spotify's page") && has(page(S.c_str()), CID));
+  server.page("GET", "/spotify", {{"code", "C"}, {"state", st}}); CHECK(has(server.lastBody, "too old") && g_posts == 0);       // one go only
+  server.page("POST", S.c_str(), {{"spotId", CID}}); g_millis += 901000; server.page("GET", "/spotify", {{"code", "C"}, {"state", param(server.sent["Location"], "state")}}); CHECK(!spotToken.length());
+  g_web[TOK] = {400, "{\"error\":\"invalid_grant\"}"}; signIn(); CHECK(has(server.lastBody, "Spotify did not accept the sign-in") && !spotToken.length());
+  // signed in: still off until ON is pressed, and nothing is asked before the panel shows it
+  pass(1); song(true, 83); g_asked.clear(); signIn();
+  CHECK(server.sent["Location"] == "/feeds/builtin" && spotToken == "REFRESH-1" && spotId == CID.c_str() && !featSpotify && !spotAvailable() && prefPut()["spotTok"] == "REFRESH-1" && prefPutInt()["spotAt"] > 1700000000);
+  CHECK(param(g_lastPostBody, "code") == "C/1" && param(g_lastPostBody, "code_verifier").size() == 64 && param(g_lastPostBody, "redirect_uri") == SPOT_RETURN && !has(g_lastPostBody, "secret"));
+  CHECK(has(page("/feeds/builtin"), "No button on Home"));
+  server.page("POST", "/feeds/toggle", {{"k","b:4"},{"on","1"},{"back","/feeds/builtin"}}); CHECK(featSpotify && prefPutInt()["fSpot"] == 1 && has(page("/feeds/builtin"), "Button on Home") && has(page("/"), "Show Spotify"));
+  tick(30000); CHECK(asks() == 0);
+  server.page("POST", "/playing", {{"a","show"}}); CHECK(playMode == 1 && litPixels() > 20); tick(50);
+  CHECK(asks() == 1 && spotSrc() == 2 && spot[2].track == "BLUE MONDAY" && spot[2].artist == "NEW ORDER, SOMEONE" && spot[2].len == 449 && spotPlaying() && g_lastHeaders["Authorization"] == "Bearer ACCESS-1");
+  tick(9000); CHECK(asks() == 1); tick(1100); CHECK(asks() == 2);
+  // the panel keeps moving while Spotify is asked, and the other questions wait
+  g_taskHeld = true; tick(10100); CHECK(spotBusy()); { int f = dma->flips; tick(3000); CHECK(dma->flips > f && spotBusy()); } g_task(); g_taskHeld = false; tick(20); CHECK(!spotBusy());
+  // three seconds before the end of a song the next one is not missed
+  song(true, 446); tick(10100); { int a = asks(); tick(4100); CHECK(asks() == a + 1); } song(true, 10); tick(10000);
+  // a pass lasts an hour; the new sign-in that comes with the next one is kept
+  pass(2); spotAccessUntil = millis(); tick(10100); CHECK(spotToken == "REFRESH-2" && spotAccess == "ACCESS-2" && prefPut()["spotTok"] == "REFRESH-2" && spot[2].track == "BLUE MONDAY");
+  // nothing playing
+  g_web[NOW] = {204, ""}; tick(10100); CHECK(!spotPlaying() && spot[2].track == "" && playMode == 1); tick(121000); CHECK(!playMode);
+  { int a = asks(); tick(60000); CHECK(asks() == a); }
+  // Spotify's own limit is obeyed, also by the button
+  song(true, 5); g_web[NOW] = {429, ""}; g_retryAfter = "600"; showPlaying(4); tick(50); { int a = asks(); tick(300000); stopPlaying(); showPlaying(4); tick(1000); CHECK(asks() == a && spotError == "Spotify asked the board to wait"); }
+  song(true, 5); tick(301000); CHECK(spotError == "" && spotPlaying()); g_retryAfter = "";
+  g_web[NOW] = {403, "{}"}; tick(10100); CHECK(has(page("/feeds/builtin"), "Check that the account has Premium")); g_web[NOW] = {200, "{\"item\":"}; tick(30100); CHECK(spotError == "Spotify is not working at the moment");
+  g_web.erase(NOW); tick(30100); CHECK(spotError == "No connection"); song(true, 5); tick(30100); CHECK(spotError == "");
+  for (auto odd : {"{}", "{\"item\":null,\"is_playing\":true}", "{\"is_playing\":true,\"item\":{\"name\":null,\"artists\":null,\"duration_ms\":null}}", "[1]"}) { g_web[NOW] = {200, odd}; tick(10100); CHECK(spotError == "" && spot[2].track == ""); }
+  g_web[NOW] = {200, "{\"is_playing\":false,\"progress_ms\":1000,\"item\":{\"name\":\"Episode 4\",\"duration_ms\":60000,\"show\":{\"name\":\"A Podcast\"}}}"}; tick(30100); CHECK(spot[2].artist == "A PODCAST" && spot[2].paused);
+  // Mintyserver comes first
+  featFeed = spotM = true; spot[0].have = true; CHECK(spotSrc() == 0); spot[0] = Spot(); featFeed = false; CHECK(spotSrc() == 2);
+  // nothing secret on any page
+  spotToken = "SECRET-TOKEN"; for (auto a : {S.c_str(), "/diag/export", "/diag/report", "/diag.txt", "/feeds/builtin"}) CHECK(!has(page(a), "SECRET-TOKEN")); CHECK(has(page("/diag/report"), "Spotify: on, signed in until "));
+  // six months: a warning first, then the button goes until the owner signs in again
+  stopPlaying(); spotAt = (uint32_t)time(nullptr) - 170 * 86400; CHECK(has(page("/feeds/builtin"), "Sign in again by ") && spotAvailable());
+  spotAt = (uint32_t)time(nullptr) - 181 * 86400; CHECK(has(page("/feeds/builtin"), ">Sign in again<") && !spotAvailable() && has(page(S.c_str()), "every six months") && has(page(S.c_str()), CID));
+  pass(3); signIn(false); CHECK(server.lastCode == 200 && has(server.lastBody, "You are signed in. Now switch Spotify on") && !has(server.lastBody, "<nav>") && spotAvailable());        // another browser came back
+  // Spotify ends the sign-in, for example because the owner removed the app
+  g_web[TOK] = {400, "{\"error\":\"invalid_grant\"}"}; spotAccess = ""; showPlaying(0); tick(50); CHECK(!spotToken.length() && !playMode && has(page("/feeds/builtin"), ">Sign in again<") && prefPut()["spotTok"] == "");
+  // signed out while a question was under way: its answer is dropped
+  pass(4); song(true, 5); signIn(); g_taskHeld = true; showPlaying(0); tick(20); CHECK(spotBusy());
+  server.page("POST", S.c_str(), {{"a","out"}}); CHECK(!featSpotify && !spotToken.length() && !spotAt); g_task(); g_taskHeld = false; tick(50); CHECK(!spot[2].have && !spotToken.length() && !playMode && has(page("/feeds/builtin"), "Needs signing in"));
+  g_web.erase(NOW); g_web.erase(TOK); server.headers.clear(); t.clear(); n.clear(); loadSettings(); loadFeatures();
   std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
 }
 
@@ -2137,6 +2220,8 @@ int main() {
   v217tests(2);        // the same with the switch for all the built-in feeds OFF
   v218tests(false);    // a brand-new board
   v218tests(true);     // a board upgraded from 2.17.0
+  v219tests(false);    // a brand-new board
+  v219tests(true);     // a board upgraded from 2.18.0
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
