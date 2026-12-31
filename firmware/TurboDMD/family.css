@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 20.
+/* TurboDMD Family web style, version 21.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -236,3 +236,5 @@ body:has(.actbar) .saved{height:52px}
 .crow{display:flex;gap:10px}.crow i{flex:0 0 64px;border:1px solid #555;border-radius:10px}.crow .send{flex:1;margin:0}
 @media(max-height:690px){.cform .cmenu:not([hidden]){display:grid;grid-template-columns:1fr 1fr}}
 @media(max-height:620px){.mform .cmenu:not([hidden]){display:grid;grid-template-columns:1fr 1fr}.mform .two .cmenu{right:auto;width:calc(200% + 10px)}}
+/* --- version 21: the picture of the panel above the colour square --- */
+.sheet .mled{max-height:18vh;max-height:18dvh;margin:8px 0}.sheet .mled+.csq{margin-top:12px}

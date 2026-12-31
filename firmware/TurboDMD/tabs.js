@@ -263,7 +263,11 @@
       return !t || t.value.trim() !== '';
     }).map(function (b) { return b.f; })[0];
   }
+  var undo = null;                                       /* what puts a page back when the colour square closes */
   function shut() {
+    var u = undo;
+    undo = null;
+    if (u) u();
     if (leaving) leaving.forEach(function (e) { e.remove(); });
     leaving = null;
   }
@@ -285,7 +289,9 @@
   /* ---- Custom… ----
      The last choice of a colour drop-down opens one square with every colour the panel can make: all hues across, from white
      to dark; or, on a panel with red and green lights only (data-rg), red to amber to green across, from bright to dim.
-     The colour picked is put on that choice, which then does what any other choice does. */
+     The colour picked is put on that choice, which then does what any other choice does.
+     Where the page has a picture of the panel, the picture moves into the sheet meanwhile and shows the colour each time the
+     finger lifts. Closing without "Use this colour" puts the old colour back. */
   function square(o) {
     var two = o.hasAttribute('data-rg'), was = getComputedStyle(o.closest('.csel').querySelector('.cbtn i')), own = o.children[0];
     var rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(was.backgroundColor), c = rgb ? [+rgb[1], +rgb[2], +rgb[3]] : [255, two ? 102 : 128, 0], x, y;
@@ -309,6 +315,18 @@
     if (own.style.background && getComputedStyle(own).backgroundColor === was.backgroundColor) c = [1, 3, 5].map(function (n) { return parseInt(o.dataset.v.substr(n, 2), 16); });      /* exactly as it was picked */
     find();
     shut();
+    var list = o.parentNode, field = o.closest('.csel').querySelector('input[type=hidden]'), old = field.value, kept = false;
+    var first = { v: o.dataset.v, c: o.dataset.c, own: own.style.background }, led = document.querySelector('main .mled'), gap;
+    function choose(b) {                                             /* as if b had been tapped in the list */
+      if (b.onclick) b.onclick();
+      var i = led && led.querySelector('img');                       /* no message typed yet: a word to show the colour on */
+      if (i && undo) i.src = i.src.replace(/([?&]t)=(?=&)/, '$1=HELLO');
+    }
+    function use() {
+      o.dataset.v = hex(c);
+      o.dataset.c = own.style.background = hex(lit(c));
+      choose(o);
+    }
     o.parentNode.hidden = true;
     var sq = make('div', two ? 'csq rg' : 'csq', ''), ring = make('b', '', ''), box = make('i', '', ''), row = make('div', 'crow', '');
     var sheet = make('div', 'sheet', '');
@@ -321,16 +339,26 @@
       x = within((e.clientX - r.left) / r.width); y = within((e.clientY - r.top) / r.height);
       c = at(); draw();
     }
+    sq.onpointerup = sq.onpointercancel = use;
     sq.onpointerdown = function (e) { try { sq.setPointerCapture(e.pointerId); } catch (n) {} move(e); };
     sq.onpointermove = function (e) { if (e.buttons) move(e); };
     sq.append(ring);
     row.append(box, make('button', 'send', 'Use this colour', function () {
-      o.dataset.v = hex(c);
-      o.dataset.c = o.children[0].style.background = hex(lit(c));
+      kept = true;
       shut();
-      if (o.onclick) o.onclick();
     }));
     sheet.append(make('div', 'title', 'Custom colour'), sq, row);
+    if (led) {
+      gap = led.cloneNode(); gap.id = '';                                         /* keeps its place on the page */
+      led.replaceWith(gap);
+      sq.before(led);
+    }
+    undo = function () {
+      if (led) gap.replaceWith(led);
+      if (kept) { use(); return; }
+      o.dataset.v = first.v; o.dataset.c = first.c; own.style.background = first.own;
+      [].forEach.call(list.children, function (b) { if ((b.dataset.v || b.dataset.c) === old && (b !== o || first.own)) choose(b); });
+    };
     draw();
     leaving = [make('div', 'shade', '', shut), sheet];
     document.body.append(leaving[0], sheet);
@@ -398,6 +426,7 @@
     go(a.href, true);
   });
   addEventListener('popstate', function () {
+    if (undo) { history.pushState(null, '', here); shut(); return; }      /* the phone's own back closes the colour square */
     var f = changed();
     if (!f) { go(location.href, false); return; }
     history.pushState(null, '', here);      /* the phone's own back: stay here until it is answered */
