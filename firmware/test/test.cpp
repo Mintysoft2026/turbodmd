@@ -454,7 +454,7 @@ void familytests() {
       // the Mini clock setup page: the switch and the size
       server.authOk = true;
       server.page("GET", "/settings"); CHECK(has(server.lastBody, "Mini clock setup") && has(server.lastBody, "href=\"/settings/miniclock\""));
-      server.page("GET", "/settings/miniclock"); CHECK(has(server.lastBody, "<body class=one>") && has(server.lastBody, "Show mini clock") && has(server.lastBody, "Mini clock size") && !has(server.lastBody, "olour"));
+      server.page("GET", "/settings/miniclock"); CHECK(has(server.lastBody, "<body class=one>") && has(server.lastBody, "Show mini clock") && has(server.lastBody, "Mini clock size") && has(server.lastBody, "Mini clock colour"));
       server.page("POST", "/settings/miniclock", {{"size","1"}}); CHECK(alwaysClock && clockLarge && server.sent["Location"] == "/settings/miniclock");
       server.page("POST", "/settings/miniclock", {{"size","0"}}); CHECK(alwaysClock && !clockLarge);
       server.page("POST", "/settings/miniclock", {{"k","clock"}}); CHECK(!alwaysClock && !clockLarge && server.sent["Location"] == "/settings/miniclock"); server.page("POST", "/settings/miniclock", {{"k","clock"}}); CHECK(alwaysClock);
@@ -2122,7 +2122,7 @@ void v219tests(bool upgraded) {
   // signed out while a question was under way: its answer is dropped
   pass(4); song(true, 5); signIn(); g_taskHeld = true; showPlaying(0); tick(20); CHECK(spotBusy());
   { std::string b = page(S.c_str()); CHECK(has(b, "Disconnect Spotify?") && has(b, "id=dq hidden") && !has(b, "Sign out of"));
-    CHECK(!has(b, "name=spotId") && !has(b, "Sign in again") && has(b, "<div class=drow id=ob><b>Time bar</b>") && has(b, SPOT_PIC_NAMES)); }        // months to go: nothing to sign in for
+    CHECK(!has(b, "name=spotId") && !has(b, "Sign in again") && has(b, "<div class=drow id=ob><b>Time bar</b>") && has(b, "<img class=ex src=")); }        // months to go: nothing to sign in for
   server.page("POST", S.c_str(), {{"a","out"}}); CHECK(!featSpotify && !spotToken.length() && !spotAt); g_task(); g_taskHeld = false; tick(50); CHECK(!spot[2].have && !spotToken.length() && !playMode && has(page("/feeds/builtin"), "Needs signing in"));
   // as it was before it was set up, also in the memory that lasts, and another account's app can be connected
   { std::string b = page(S.c_str()); CHECK(!spotId.length() && prefPut().count("spotId") && prefPut()["spotId"] == "" && !has(b, CID) && has(b, "How to set up Spotify Now Playing") && !has(b, "Disconnect")); }
@@ -2170,14 +2170,73 @@ void v220tests(bool upgraded) {
   server.page("POST", "/message", {{"text","LATER"},{"as","vesta"},{"flap","0"},{"strategy","column"},{"vmin","10"},{"vcolour","#ff4000"},{"when","in"},{"in_n","5"},{"in_unit","minutes"}});
   CHECK(wmWaiting.size() == (upgraded ? 2 : 1) && wmWaiting[0].as == 1 && wmWaiting[0].vcol == (CUSTOM_COL | 0xff40) && vbSetCol == wmWaiting[0].vcol);
   server.page("POST", "/message", {{"text","PLAIN"},{"as","dmd"},{"font","classic"},{"size","small"},{"colour","#808000"},{"hold_n","5"},{"hold_unit","minutes"},{"when","in"},{"in_n","9"},{"in_unit","minutes"}});
-  { std::string s = page("/message/scheduled"); CHECK(has(s, "&c=%23ff4000") && has(s, "&c=%23808000&crop=1")); }
-  t["wmSched"] = prefPut()["wmSched"]; loadWaiting(); CHECK(wmWaiting[0].vcol == (CUSTOM_COL | 0xff40) && wmWaiting[1].col == (CUSTOM_COL | 0x8080));
+  { std::string s = page("/message/scheduled"); CHECK(has(s, "&c=%23ff4000") && has(s, "&c=%23999900&crop=1")); }
+  t["wmSched"] = prefPut()["wmSched"]; loadWaiting(); CHECK(wmWaiting[0].vcol == (CUSTOM_COL | 0xff40) && wmWaiting[1].col == (CUSTOM_COL | 0x9999));
   server.page("GET", "/message", {{"edit", std::to_string(wmWaiting[0].id)}}); CHECK(has(server.lastBody, "name=vcolour value=#ff4000>"));
   showVestaMessage("HI", false, 0, wmWaiting[0].vcol, 60); tick(3000); CHECK(noteTextPal == P_CUSTOM && lights(0xff, 0x40) > 20);
   showVestaMessage("HI", false, 0, 0, 60); tick(3000); CHECK(noteTextPal == P_GREEN && lights(0xff, 0x40) == 0 && lights(0, 255) > 20);
   server.page("GET", "/message/preview.bmp", {{"as","vesta"},{"t","HI"},{"c","#ff4000"}}); CHECK((uint8_t)server.lastBody[59] == 0x33 && (uint8_t)server.lastBody[60] == 0xff);
   exitNote(); wmWaiting.clear(); clockCol = 0; wmSetCol = 2; vbSetCol = 0; wmSetAs = 0; t.clear(); n.clear();
   if (fails == before) std::cout << "  all right\n";
+}
+
+// 2.22.0: a text colour for the mini clock, News, Countdown and Spotify Now Playing, and no colour too dark to see
+void v222tests(bool upgraded) {
+  std::cout << (upgraded ? "2.22.0 on a board upgraded from 2.21.0\n" : "2.22.0 on a new board\n");
+  int before = fails; auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); feedClear();
+  if (upgraded) { n["setv"] = 29; n["clkCol"] = CUSTOM_COL | 0x0500; n["wmCol"] = CUSTOM_COL | 0x1020; n["vbCol"] = CUSTOM_COL;      // three that 2.21.0 let through
+                  t["wmSched"] = "[{\"id\":77,\"at\":4000000000,\"hold\":600,\"t\":\"OLD\",\"f\":1,\"z\":1,\"c\":65541}]"; }
+  loadSettings(); loadFeatures(); loadWaiting(); featFeed = useHa = false;
+  server.headers.clear(); server.authOk = true; apMode = false; testActive = false; displayPaused = false; installing = false; WiFi.connected = true; exitNote(); stopPlaying(); cornerOff();
+  auto page = [&](const char* a) { server.page("GET", a); return server.lastBody; };
+  auto at = [](const uint8_t* b, int r, int g) { int c = 0; for (int i = 0; i < W * H; i++) c += b[i] == (uint8_t)((r & 0xF0) | g >> 4); return c; };
+  auto lights = [&](int r, int g) { return at(shadow, r, g); };
+  auto pic = [&](int r, int g, std::map<std::string, std::string> a) { server.page("GET", "/feeds/preview.bmp", a); CHECK(server.lastBody.size() == 54 + 1024 + 4096); return at((const uint8_t*)server.lastBody.data() + 1078, r, g); };
+  // colours too dark to see
+  if (upgraded) { CHECK(clockCol == (CUSTOM_COL | 0x9900) && wmSetCol == (CUSTOM_COL | 0x4d99) && vbSetCol == (CUSTOM_COL | 0x9999)); CHECK(wmWaiting.size() == 1 && wmWaiting[0].col == (CUSTOM_COL | 0x0099)); }
+  else CHECK(clockCol == 0 && wmSetCol == 2 && vbSetCol == 0);
+  for (int r = 0; r < 256; r += 5) for (int g = 0; g < 256; g += 5) { int c = colSane(CUSTOM_COL | r << 8 | g, 4); if (max(c >> 8 & 255, c & 255) < 153 || colSane(c, 4) != c || (max(r, g) >= 153 && c != (CUSTOM_COL | r << 8 | g))) { CHECK(false); r = 999; break; } }
+  server.page("POST", "/display/clock", {{"h24","1"},{"colour","#000000"},{"font","run"},{"size","18"}}); CHECK(clockCol == (CUSTOM_COL | 0x9999));
+  server.page("GET", "/display/clock/preview.bmp", {{"h","1"},{"f","run"},{"z","18"},{"c","#010000"}}); CHECK(at((const uint8_t*)server.lastBody.data() + 1078, 0x99, 0) > 100);
+  // today's colours until the owner changes them
+  CHECK(miniCol == 0 && newsCol == 2 && cdCol == 2 && spotCol == 2);
+  headlines.clear(); headlines.push_back("HELLO"); cdName = "HOLIDAY"; cdDate = "2099-01-01"; alwaysClock = true; clockLarge = false;
+  infoStart = millis() - 2000; drawNews(); CHECK(lights(255, 255) > 50 && lights(255, 128) > 20);
+  drawCountdown(); CHECK(lights(255, 255) > 50 && lights(255, 128) > 20);
+  cornerPrepare(); canvas.fillScreen(0); present(false); CHECK(lights(255, 0) > 20); cornerOff();
+  auto song = [&] { Spot& s = spot[0]; s = Spot(); s.have = s.playing = true; s.track = "TRACK"; s.artist = "ARTIST"; s.pos = 50; s.len = 100; s.pat = millis(); featFeed = spotM = true; drawPlaying(); };
+  song(); CHECK(lights(255, 255) > 40 && lights(255, 128) > 40 && lights(0, 255) > 40);
+  // the pages: a picture, the drop-down with Custom..., Save; looking at a colour changes neither the settings nor the panel
+  std::vector<uint8_t> was(shadow, shadow + W * H);
+  struct P { const char* page; const char* field; const char* k; int* c; int now; };
+  for (P p : {P{"/settings/miniclock", "miniCol", "mini", &miniCol, 0}, P{"/feeds/set?f=1", "newsCol", "news", &newsCol, 2}, P{"/feeds/set?f=3", "cdCol", "countdown", &cdCol, 2}, P{"/feeds/set?f=4&from=m", "spotCol", "spotify", &spotCol, 2}}) {
+    std::string b = page(p.page);
+    CHECK(has(b, "class='mled pv'") && has(b, (std::string("/feeds/preview.bmp?k=") + p.k).c_str()) && has(b, (std::string("name=") + p.field + " value=" + WM_COL_KEY[p.now]).c_str()) && has(b, "class=cust data-rg") && has(b, ">Save</button>") && !has(b, "Sign in again"));
+    CHECK(pic(0xc0, 0x40, {{"k", p.k}}) == 0 && pic(0xc0, 0x40, {{"k", p.k}, {"c", "#c04000"}}) > 10 && *p.c == p.now);
+    CHECK(pic(0x99, 0, {{"k", p.k}, {"c", "#050000"}}) > 10);                                                // the picture shows what the panel will
+    server.page("POST", p.page, {{p.field, "#c04000"}, {"a", "colour"}, {"size", "0"}});
+    CHECK(*p.c == (CUSTOM_COL | 0xc040) && prefPutInt()[p.field] == *p.c && server.sent["Location"] == p.page && has(page(p.page), "<span>Custom&hellip;</span>"));
+    for (auto bad : {"#12", "", "purple"}) { server.page("POST", p.page, {{p.field, bad}, {"a", "colour"}, {"size", "0"}}); CHECK(*p.c == (CUSTOM_COL | 0xc040)); }
+  }
+  CHECK(cdName == "HOLIDAY" && cdDate == "2099-01-01" && newsUrl.length());
+  // the choices beside the colour are in the picture too
+  CHECK(pic(0xc0, 0x40, {{"k","mini"},{"size","1"}}) > pic(0xc0, 0x40, {{"k","mini"},{"size","0"}}) && !clockLarge);
+  CHECK(pic(255, 128, {{"k","countdown"},{"cdName",""}}) == 0 && cdName == "HOLIDAY"); pic(0, 0, {{"k","countdown"},{"cdDate","rubbish"}}); CHECK(cdDate == "2099-01-01");
+  CHECK(pic(0, 255, {{"k","spotify"},{"v","b"}}) > 40 && pic(0, 255, {{"k","spotify"},{"v",""}}) == 0);
+  alwaysClock = false; CHECK(pic(0xc0, 0x40, {{"k","mini"}}) > 10); alwaysClock = true;                      // also while the mini clock is off
+  // on the panel; a message keeps its own colour
+  customR = 11; customG = 22; infoStart = millis() - 2000; drawNews(); CHECK(lights(0xc0, 0x40) > 50 && lights(255, 128) > 20 && customR == 11 && customG == 22);
+  drawCountdown(); CHECK(lights(0xc0, 0x40) > 50 && lights(255, 128) > 20);
+  cornerPrepare(); canvas.fillScreen(0); present(false); CHECK(lights(0xc0, 0x40) > 20 && lights(255, 0) == 0); cornerOff();
+  song(); CHECK(lights(0xc0, 0x40) > 40 && lights(0x99, 0x33) > 40 && lights(0, 255) > 40);                  // the artist darker, the time bar as it was
+  was.assign(shadow, shadow + W * H); std::vector<uint8_t> dots(&dma->R[0][0], &dma->R[0][0] + W * H); pic(0, 0, {{"k","news"}}); CHECK(std::equal(was.begin(), was.end(), shadow) && std::equal(dots.begin(), dots.end(), &dma->R[0][0]) && !shot);
+  // kept through a restart, and in Export all settings
+  { std::string s = exportSettings(true).s; for (auto k : {"mini_clock_colour", "news_text_colour", "countdown_text_colour", "spotify_text_colour"}) CHECK(has(s, (std::string(k) + ": Custom #c04000").c_str())); }
+  for (auto k : {"miniCol", "newsCol", "cdCol", "spotCol"}) n[k] = prefPutInt()[k];
+  miniCol = newsCol = cdCol = spotCol = 1; loadFeatures(); CHECK(miniCol == (CUSTOM_COL | 0xc040) && newsCol == miniCol && cdCol == miniCol && spotCol == miniCol);
+  spot[0] = Spot(); headlines.clear(); featFeed = false; t.clear(); n.clear(); prefPutInt().clear(); prefPut().clear(); loadSettings(); loadFeatures(); loadWaiting(); showCurrent();
+  std::cout << (fails == before ? "PASS\n" : "FAIL\n");
 }
 
 int main() {
@@ -2301,6 +2360,8 @@ int main() {
   v219tests(true);     // a board upgraded from 2.18.0
   v220tests(false);    // a brand-new board
   v220tests(true);     // a board upgraded from 2.18.0
+  v222tests(false);    // a brand-new board
+  v222tests(true);     // a board upgraded from 2.21.0
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
@@ -2324,12 +2385,8 @@ int main() {
     for (const char* c : {"green", "red", "amber"}) { server.page("GET", "/message/preview.bmp", {{"as","vesta"},{"t","DINNER IS READY|IN TEN MINUTES"},{"c",c}}); put(std::string("vesta-") + c + ".bmp", server.lastBody); }
     wmSetAs = 1; server.page("GET", "/message"); put("message-vesta.html", server.lastBody); wmSetAs = 0;
     showWebMessage("Hi Paul", 1, 1, 2, 0); server.page("GET", "/preview.bmp"); { FILE* f = fopen((std::string(dir) + "/preview.bmp").c_str(), "wb"); if (f) { fwrite(server.lastBody.data(), 1, server.lastBody.size(), f); fclose(f); } }
-    { // the picture on the Spotify page: the panel as drawPlaying() draws it. SPOT_PIC holds it as a PNG
-      auto all = std::make_tuple(spot[0], spot[1], featSpotify, spotId, spotToken, spotAt, featFeed, useHa); spot[0] = spot[1] = Spot(); featFeed = useHa = false; Spot& e = spot[2]; e = Spot();
-      e.have = e.playing = true; e.track = "MIDNIGHT DRIVE"; e.artist = "NEON HARBOUR"; e.pos = 98; e.len = 222; e.pts = time(nullptr); e.pat = millis();
-      featSpotify = true; spotId = spotToken = "x"; spotAt = (uint32_t)time(nullptr); playMode = 1; drawPlaying(); server.page("GET", "/preview.bmp"); put("spotify-example.bmp", server.lastBody);
-      spotBar = false; drawPlaying(); server.page("GET", "/preview.bmp"); put("spotify-example-names.bmp", server.lastBody); spotBar = true; playMode = 0; e = Spot();
-      std::tie(spot[0], spot[1], featSpotify, spotId, spotToken, spotAt, featFeed, useHa) = all; }
+    for (const char* k : {"mini", "news", "countdown", "spotify"}) for (const char* v : {"", "b"}) { server.page("GET", "/feeds/preview.bmp", {{"k",k},{"v",v}}); put(std::string("pv-") + k + v + ".bmp", server.lastBody); server.page("GET", "/feeds/preview.bmp", {{"k",k},{"v",v},{"c","#c04000"},{"size","1"}}); put(std::string("pv2-") + k + v + ".bmp", server.lastBody); }
+    { bool f = featFeed; featFeed = true; spot[0].have = true; server.page("GET", "/feeds/set", {{"f","4"},{"from","m"}}); put("spotify-sent.html", server.lastBody); spot[0] = Spot(); featFeed = f; }
     for (auto& x : pg) { server.page("GET", x[0]); put(std::string(x[1]) + ".html", server.lastBody); }
     // Home Assistant feeds from switched off to a long list, and football on the panel
     { put("firmware.json", (server.page("GET", "/api/firmware"), server.lastBody)); updAvail = false; put("firmware-latest.json", (server.page("GET", "/api/firmware"), server.lastBody)); updAvail = true;
