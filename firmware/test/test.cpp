@@ -245,7 +245,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.20.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.21.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -1735,7 +1735,7 @@ void v2101tests(bool upgraded) {
     put("spotify.playing", "{\"label\":\"PLAYING\",\"text\":\"PLAYING\",\"value\":1,\"order\":1}"); put("spotify.track", "{\"label\":\"TRACK\",\"text\":\"BLUE MONDAY\",\"order\":2}");
     CHECK(feedPieces.empty() && !infoAvailable(IP_FEED) && spotAvailable() && spot[0].track == "BLUE MONDAY");
     put("lexus.battery", "{\"label\":\"LEXUS BATTERY\",\"text\":\"96%\",\"value\":96,\"order\":1}"); feedItemsOff = "\n"; CHECK(feedShownCount() == 1 && feedDrawCount() == 1);
-    server.page("GET", "/feeds/source", {{"src","m"}}); CHECK(has(server.lastBody, "Lexus") && has(server.lastBody, "<b>Spotify</b><span class=''>Button on Home") && !has(server.lastBody, "g=spotify"));
+    server.page("GET", "/feeds/source", {{"src","m"}}); CHECK(has(server.lastBody, "Lexus") && has(server.lastBody, "<b>Spotify Now Playing</b><span class=''>Button on Home") && !has(server.lastBody, "g=spotify"));
     server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","0"}}); server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","0"}}); CHECK(!spotM && !spotAvailable() && prefPutInt()["spotM"] == 0);
     server.page("GET", "/"); CHECK(!has(server.lastBody, "Spotify &ldquo;Now Playing&rdquo;")); server.page("POST", "/feeds/toggle", {{"k","s:m"},{"back","/feeds"},{"on","1"}}); CHECK(spotM && spotAvailable());
     { auto& n = prefIntOverride(); auto n0 = n; n.erase("spotM"); n.erase("spotH"); n["haLinked"] = 1; loadFeatures(); CHECK(spotM && spotH); n["haLinked"] = 0; loadFeatures(); CHECK(spotM && !spotH); n = n0; loadFeatures(); featFeed = true; mqHost = "broker"; feedItemsOff = "\n"; }
@@ -2020,6 +2020,9 @@ void v218tests(bool upgraded) {
   std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
 }
 
+// TD_PAGES: a page that needs a certain moment (see the end of main)
+void keepPage(const char* name, const std::string& html) { if (const char* dir = getenv("TD_PAGES")) std::ofstream(std::string(dir) + "/" + name, std::ios::binary) << html; }
+
 // ---------------- 2.19.0: Spotify asked directly, each owner with a Spotify app of their own
 void v219tests(bool upgraded) {
   std::cout << (upgraded ? "2.19.0 on a board upgraded from 2.18.0\n" : "2.19.0 on a new board\n");
@@ -2041,9 +2044,13 @@ void v219tests(bool upgraded) {
     sessions[0] = board ? "0123456789abcdef0123456789abcdef" : ""; server.headers["Cookie"] = "td=0123456789abcdef0123456789abcdef"; server.page("GET", "/spotify", {{"code", "C/1"}, {"state", param(to, "state")}}); sessions[0] = ""; server.headers.erase("Cookie"); return to; };
   // it starts off, with nothing to switch on
   CHECK(!featSpotify && !spotToken.length() && !spotAvailable() && (upgraded ? featWeather && wxPlace == "LEEDS" && fbKey == "K" : !featWeather));
-  CHECK(has(page("/feeds/builtin"), "<b>Spotify</b><span class=''>Needs signing in</span>") && !has(page("/"), "Now Playing"));
+  CHECK(has(page("/feeds/builtin"), "<b>Spotify Now Playing</b><span class=''>Needs signing in</span>") && !has(page("/"), "Now Playing"));
   server.page("POST", "/feeds/toggle", {{"k","b:4"},{"on","1"},{"back","/feeds/builtin"}}); CHECK(!featSpotify);
-  { std::string b = page(S.c_str()); CHECK(has(b, "value='" SPOT_RETURN "'") && has(b, "name=spotId") && has(b, ">Sign in to Spotify</button>") && has(b, "data-whole")); }
+  { std::string b = page(S.c_str()); CHECK(has(b, "value='" SPOT_RETURN "'") && has(b, "name=spotId") && has(b, ">Sign in to Spotify</button>") && has(b, "data-whole"));
+    // the steps are at the top until Spotify is set up, with no i
+    for (auto s : {"How to set up Spotify Now Playing</b><br>You need Spotify Premium. You only do this once.", "1. Press <b>Copy</b> below.", ">developer.spotify.com/dashboard</a> and log in.", "3. Press <b>Create app</b>. Any name and description will do.",
+                   "4. Paste into <b>Redirect URI</b>, tick <b>Web API</b> and save.", "5. Copy the app's <b>Client ID</b> and paste it in the box below.", "6. Press <b>Sign in to Spotify</b>."}) CHECK(has(b, s));
+    CHECK(has(b, "<div class=title>Spotify Now Playing</div>") && b.find("class='ex b'") < b.find("How to set up Spotify Now Playing") && b.find("How to set up Spotify Now Playing") < b.find("Redirect URI</span>") && !has(b, "class=inf")); }
   // the sums behind the sign-in: the example in RFC 7636
   CHECK(spotChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
   for (auto ok : {"192.168.1.20", "10.0.0.5:8080", "172.16.3.4", "100.101.5.6", "turbodmd.local", "turbodmd.local:80"}) CHECK(homeAddress(ok) == ok);
@@ -2086,19 +2093,41 @@ void v219tests(bool upgraded) {
   g_web.erase(NOW); tick(30100); CHECK(spotError == "No connection"); song(true, 5); tick(30100); CHECK(spotError == "");
   for (auto odd : {"{}", "{\"item\":null,\"is_playing\":true}", "{\"is_playing\":true,\"item\":{\"name\":null,\"artists\":null,\"duration_ms\":null}}", "[1]"}) { g_web[NOW] = {200, odd}; tick(10100); CHECK(spotError == "" && spot[2].track == ""); }
   g_web[NOW] = {200, "{\"is_playing\":false,\"progress_ms\":1000,\"item\":{\"name\":\"Episode 4\",\"duration_ms\":60000,\"show\":{\"name\":\"A Podcast\"}}}"}; tick(30100); CHECK(spot[2].artist == "A PODCAST" && spot[2].paused);
+  // the time bar: on until the owner switches it off, kept through a restart; without it the names are in the middle
+  { auto rows = [&] { int a = -1, z = -1; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (shadow[y * W + x]) { if (a < 0) a = y; z = y; } return std::make_pair(a, z); };
+    auto press = [&](const char* on) { server.page("POST", "/feeds/toggle", {{"k","o:bar"},{"on",on},{"back","/feeds/set?f=4"}}); CHECK(server.lastCode == 303 && server.sent["Location"] == "/feeds/set?f=4"); };
+    CHECK(spotBar); song(true, 5); tick(30100); drawPlaying(); auto with = rows(); press("0"); CHECK(!spotBar && prefPutInt()["spotBar"] == 0 && has(exportSettings(true).s, "spotify_bar: "));
+    press("0"); CHECK(!spotBar); drawPlaying(); auto wo = rows(); CHECK(with.second > 24 && wo.first >= 6 && wo.second <= 25);
+    { String tok = spotToken, id = spotId; uint32_t at = spotAt; bool f = featSpotify, m = spotM, h = spotH, ff = featFeed; n["spotBar"] = 0; spotBar = true; loadFeatures(); CHECK(!spotBar); n.erase("spotBar");
+      spotToken = tok; spotId = id; spotAt = at; featSpotify = f; spotM = m; spotH = h; featFeed = ff; } press("1"); CHECK(spotBar); drawPlaying(); CHECK(rows() == with); }
+  // Mintyserver sends it and the owner has no sign-in: the switch is behind the cog there too, and the steps are one press away
+  { String tok = spotToken; uint32_t at = spotAt; bool f = featFeed, m = spotM; String mh = mqHost; spotToken = ""; spotAt = 0; featFeed = spotM = true; mqHost = "broker"; spot[0].have = true;
+    CHECK(has(page("/feeds/source?src=m"), "/feeds/set?f=4&") || (server.page("GET", "/feeds/source", {{"src","m"}}), has(server.lastBody, "/feeds/set?f=4&from=m") || has(server.lastBody, "/feeds/set?f=4&amp;from=m")));
+    server.page("GET", "/feeds/set", {{"f","4"},{"from","m"}}); std::string b = server.lastBody; if (!upgraded) keepPage("feeds-spotify-sent.html", b);
+    CHECK(has(b, "Mintyserver sends what is playing") && has(b, "id=ob") && has(b, "/feeds/source?src=m") && has(b, "setup=1") && !has(b, "How to set up") && !has(b, "Disconnect") && !has(b, "name=spotId"));
+    server.page("GET", "/feeds/set", {{"f","4"},{"from","m"},{"setup","1"}}); CHECK(has(server.lastBody, "How to set up Spotify Now Playing") && has(server.lastBody, "name=spotId") && !has(server.lastBody, "id=ob"));
+    server.page("GET", "/feeds/set", {{"f","4"},{"from","'><x"}}); CHECK(!has(server.lastBody, "<x") && has(server.lastBody, "/feeds/builtin"));
+    spot[0] = Spot(); spotToken = tok; spotAt = at; featFeed = f; spotM = m; mqHost = mh; if (!upgraded) keepPage("feeds-spotify-in.html", page(S.c_str())); }
   // Mintyserver comes first
   featFeed = spotM = true; spot[0].have = true; CHECK(spotSrc() == 0); spot[0] = Spot(); featFeed = false; CHECK(spotSrc() == 2);
   // nothing secret on any page
   spotToken = "SECRET-TOKEN"; for (auto a : {S.c_str(), "/diag/export", "/diag/report", "/diag.txt", "/feeds/builtin"}) CHECK(!has(page(a), "SECRET-TOKEN")); CHECK(has(page("/diag/report"), "Spotify: on, signed in until "));
   // six months: a warning first, then the button goes until the owner signs in again
-  stopPlaying(); spotAt = (uint32_t)time(nullptr) - 170 * 86400; CHECK(has(page("/feeds/builtin"), "Sign in again by ") && spotAvailable());
-  spotAt = (uint32_t)time(nullptr) - 181 * 86400; CHECK(has(page("/feeds/builtin"), ">Sign in again<") && !spotAvailable() && has(page(S.c_str()), "every six months") && has(page(S.c_str()), CID));
+  stopPlaying(); spotAt = (uint32_t)time(nullptr) - 170 * 86400; CHECK(has(page("/feeds/builtin"), "Sign in again by ") && spotAvailable() && has(page(S.c_str()), ">Sign in again</button>") && !has(page(S.c_str()), "name=spotId"));
+  spotAt = (uint32_t)time(nullptr) - 181 * 86400; CHECK(has(page("/feeds/builtin"), ">Sign in again<") && !spotAvailable() && has(page(S.c_str()), "every six months") && !has(page(S.c_str()), "name=spotId") && has(page(S.c_str()), ">Sign in again</button>") && has(page(S.c_str()), "id=ob"));
+  CHECK(!has(page(S.c_str()), "How to set up Spotify Now Playing") && has(page(S.c_str()), "Disconnect Spotify?"));       // all done before: only the sign-in again
   pass(3); signIn(false); CHECK(server.lastCode == 200 && has(server.lastBody, "You are signed in. Now switch Spotify on") && !has(server.lastBody, "<nav>") && spotAvailable());        // another browser came back
   // Spotify ends the sign-in, for example because the owner removed the app
   g_web[TOK] = {400, "{\"error\":\"invalid_grant\"}"}; spotAccess = ""; showPlaying(0); tick(50); CHECK(!spotToken.length() && !playMode && has(page("/feeds/builtin"), ">Sign in again<") && prefPut()["spotTok"] == "");
   // signed out while a question was under way: its answer is dropped
   pass(4); song(true, 5); signIn(); g_taskHeld = true; showPlaying(0); tick(20); CHECK(spotBusy());
+  { std::string b = page(S.c_str()); CHECK(has(b, "Disconnect Spotify?") && has(b, "id=dq hidden") && !has(b, "Sign out of"));
+    CHECK(!has(b, "name=spotId") && !has(b, "Sign in again") && has(b, "<div class=drow id=ob><b>Time bar</b>") && has(b, SPOT_PIC_NAMES)); }        // months to go: nothing to sign in for
   server.page("POST", S.c_str(), {{"a","out"}}); CHECK(!featSpotify && !spotToken.length() && !spotAt); g_task(); g_taskHeld = false; tick(50); CHECK(!spot[2].have && !spotToken.length() && !playMode && has(page("/feeds/builtin"), "Needs signing in"));
+  // as it was before it was set up, also in the memory that lasts, and another account's app can be connected
+  { std::string b = page(S.c_str()); CHECK(!spotId.length() && prefPut().count("spotId") && prefPut()["spotId"] == "" && !has(b, CID) && has(b, "How to set up Spotify Now Playing") && !has(b, "Disconnect")); }
+  server.page("POST", S.c_str(), {{"spotId", "ffffffffffffffffffffffffffffffff"}}); CHECK(has(server.sent["Location"], "client_id=ffffffffffffffffffffffffffffffff") && has(server.sent["Location"], "show_dialog=true"));
+  { std::string old = param(server.sent["Location"], "state"); server.page("POST", S.c_str(), {{"a","out"}}); server.page("GET", "/spotify", {{"code", "C"}, {"state", old}}); CHECK(has(server.lastBody, "too old") && !spotToken.length()); }   // a sign-in under way is dropped too
   g_web.erase(NOW); g_web.erase(TOK); server.headers.clear(); t.clear(); n.clear(); loadSettings(); loadFeatures();
   std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
 }
@@ -2280,7 +2309,7 @@ int main() {
   // TD_PAGES=<folder>: write each web page there as HTML, for looking at in a browser (not a test)
   if (const char* dir = getenv("TD_PAGES")) {
     server.headers.clear(); server.authOk = true; apMode = false; adminPass = ADMIN_PASS; updAvail = true; updLatest = "9.9.0"; fwPrev = "2.8.0"; updNotes = "Stock market and live football feeds\nHome Assistant feeds are easier to set up\nFeeds and Settings menus are simpler\nand other changes"; updAsked = true; updAskedAt = millis();
-    const char* pg[][2] = {{"/","home"},{"/display","display"},{"/revert","revert"},{"/display/clock","display-clock"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/display/order","display-order"},{"/settings","settings"},{"/settings/panel","settings-panel"},{"/settings/miniclock","miniclock"},{"/feeds/connection?src=m","m-connection"},{"/feeds/set?f=0","set-weather"},{"/feeds/set?f=1","set-news"},{"/feeds/set?f=2","set-football"},{"/feeds/set?f=3","set-countdown"},{"/mintyserver","mintyserver"},{"/files","files"},{"/files/animations","files-animations"},{"/files/fonts","files-fonts"},{"/wifi","wifi"},{"/wifi/network","wifi-network"},{"/wifi/password","wifi-password"},{"/wifi/name","wifi-name"},{"/wifi/timezone","wifi-timezone"},{"/diag/report","diag-report"},{"/diag/export","diag-export"},{"/updates","updates"},{"/diag","diag"},{"/info","info"},
+    const char* pg[][2] = {{"/","home"},{"/display","display"},{"/revert","revert"},{"/display/clock","display-clock"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/feeds/set?f=4","feeds-spotify"},{"/display/order","display-order"},{"/settings","settings"},{"/settings/panel","settings-panel"},{"/settings/miniclock","miniclock"},{"/feeds/connection?src=m","m-connection"},{"/feeds/set?f=0","set-weather"},{"/feeds/set?f=1","set-news"},{"/feeds/set?f=2","set-football"},{"/feeds/set?f=3","set-countdown"},{"/mintyserver","mintyserver"},{"/files","files"},{"/files/animations","files-animations"},{"/files/fonts","files-fonts"},{"/wifi","wifi"},{"/wifi/network","wifi-network"},{"/wifi/password","wifi-password"},{"/wifi/name","wifi-name"},{"/wifi/timezone","wifi-timezone"},{"/diag/report","diag-report"},{"/diag/export","diag-export"},{"/updates","updates"},{"/diag","diag"},{"/info","info"},
       {"/message","message"},{"/message/scheduled","scheduled"},{"/settings","settings"},{"/settings/splash","settings-splash"},{"/settings/tests","settings-tests"},{"/settings/system","settings-system"}};
     auto put = [&](const std::string& name, const std::string& body) { FILE* f = fopen((std::string(dir) + "/" + name).c_str(), "wb"); if (f) { fwrite(body.data(), 1, body.size(), f); fclose(f); } };
     // some life for the pictures: a message on the panel, two waiting, and readings that fill the 24 squares
@@ -2295,6 +2324,12 @@ int main() {
     for (const char* c : {"green", "red", "amber"}) { server.page("GET", "/message/preview.bmp", {{"as","vesta"},{"t","DINNER IS READY|IN TEN MINUTES"},{"c",c}}); put(std::string("vesta-") + c + ".bmp", server.lastBody); }
     wmSetAs = 1; server.page("GET", "/message"); put("message-vesta.html", server.lastBody); wmSetAs = 0;
     showWebMessage("Hi Paul", 1, 1, 2, 0); server.page("GET", "/preview.bmp"); { FILE* f = fopen((std::string(dir) + "/preview.bmp").c_str(), "wb"); if (f) { fwrite(server.lastBody.data(), 1, server.lastBody.size(), f); fclose(f); } }
+    { // the picture on the Spotify page: the panel as drawPlaying() draws it. SPOT_PIC holds it as a PNG
+      auto all = std::make_tuple(spot[0], spot[1], featSpotify, spotId, spotToken, spotAt, featFeed, useHa); spot[0] = spot[1] = Spot(); featFeed = useHa = false; Spot& e = spot[2]; e = Spot();
+      e.have = e.playing = true; e.track = "MIDNIGHT DRIVE"; e.artist = "NEON HARBOUR"; e.pos = 98; e.len = 222; e.pts = time(nullptr); e.pat = millis();
+      featSpotify = true; spotId = spotToken = "x"; spotAt = (uint32_t)time(nullptr); playMode = 1; drawPlaying(); server.page("GET", "/preview.bmp"); put("spotify-example.bmp", server.lastBody);
+      spotBar = false; drawPlaying(); server.page("GET", "/preview.bmp"); put("spotify-example-names.bmp", server.lastBody); spotBar = true; playMode = 0; e = Spot();
+      std::tie(spot[0], spot[1], featSpotify, spotId, spotToken, spotAt, featFeed, useHa) = all; }
     for (auto& x : pg) { server.page("GET", x[0]); put(std::string(x[1]) + ".html", server.lastBody); }
     // Home Assistant feeds from switched off to a long list, and football on the panel
     { put("firmware.json", (server.page("GET", "/api/firmware"), server.lastBody)); updAvail = false; put("firmware-latest.json", (server.page("GET", "/api/firmware"), server.lastBody)); updAvail = true;

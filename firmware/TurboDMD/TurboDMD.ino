@@ -163,10 +163,11 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.18.0 = Diagnostics, Export all settings: the whole list to copy, and what was changed by email to support; the web address on the About page
 // 2.19.0 = Spotify asked directly, with the owner's own Spotify app, for boards without Mintyserver or Home Assistant
 // 2.20.0 = Custom..., any mix of the red and green lights, at the end of every colour drop-down
-#define FW_VERSION "2.20.0"
+// 2.21.0 = Spotify Now Playing: the steps and a picture on its page, a Time bar switch, Disconnect; a custom colour shows in the picture at once
+#define FW_VERSION "2.21.0"
 // What the Firmware update page lists under the version that is running: the "## Summary" of its release
 // notes, word for word (a test compares them), so the page needs no internet for it.
-const char* const WHATS_NEW[] = {"Spotify can be connected directly to the board", "Custom colours for the clock and messages"};
+const char* const WHATS_NEW[] = {"A simpler Spotify page with a time bar switch", "Custom colours show in the picture as you pick"};
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -1185,6 +1186,7 @@ String mqHost, mqUser, mqPass; int mqPort;
 bool mqttWanted() { return featFeed && mqHost.length() > 0; }
 // Home Assistant, read over the home network (2.10.0)
 String haUrl, haToken; bool haLinked = false;
+bool spotBar = true;                     // Now playing: with the time bar? (the switch on the Spotify page)
 bool spotM = true, spotH = false;        // the Spotify row on the Mintyserver and Home Assistant pages: is its button on Home? (2.10.1)
 // Spotify asked directly (2.19.0): the Client ID of the owner's own Spotify app, the sign-in, and when it was given
 String spotId, spotToken; uint32_t spotAt = 0;
@@ -1214,7 +1216,7 @@ void loadFeatures() {
   alwaysClock = prefs.getBool("aClock", true); clockLarge = prefs.getBool("cLarge", false);
   { int h = prefs.getInt("useHa", -1); useHa = h < 0 ? (prefs.getBool("fMqtt", false) && !featFeed) : h > 0; }   // before 2.2.0: a broker without the Mintyserver feed meant Home Assistant
   haUrl = prefs.getString("haUrl", ""); haToken = prefs.getString("haToken", ""); haLinked = prefs.getBool("haLinked", false);
-  spotM = prefs.getBool("spotM", true); spotH = prefs.getBool("spotH", haLinked);      // 2.10.0 had the button without a switch
+  spotBar = prefs.getBool("spotBar", true); spotM = prefs.getBool("spotM", true); spotH = prefs.getBool("spotH", haLinked);      // 2.10.0 had the button without a switch
   haOn = prefs.getString("haOn", "\n"); haNames = prefs.getString("haNames", "\n"); haGone = prefs.getString("haGone", "\n"); haKindsGone = prefs.getString("haGGone", "\n");
   for (String* l : {&haOn, &haNames, &haGone, &haKindsGone}) if (!l->startsWith("\n")) *l = "\n";
   feedGroupsOff = prefs.getString("fdGOff", "\n"); feedItemsOff = prefs.getString("fdIOff", "\n");
@@ -1284,7 +1286,7 @@ void saveFeatures() {
   prefs.putBool("aClock", alwaysClock); prefs.putBool("cLarge", clockLarge);
   prefs.putInt("useHa", useHa ? 1 : 0); prefs.putString("fdGOff", feedGroupsOff); prefs.putString("fdIOff", feedItemsOff);
   prefs.putString("fdSeen", feedSeen); prefs.putInt("fdLearn", feedLearn);
-  prefs.putString("haUrl", haUrl); prefs.putString("haToken", haToken); prefs.putBool("haLinked", haLinked); prefs.putBool("spotM", spotM); prefs.putBool("spotH", spotH);
+  prefs.putString("haUrl", haUrl); prefs.putString("haToken", haToken); prefs.putBool("haLinked", haLinked); prefs.putBool("spotBar", spotBar); prefs.putBool("spotM", spotM); prefs.putBool("spotH", spotH);
   prefs.putString("haOn", haOn); prefs.putString("haNames", haNames); prefs.putString("haGone", haGone); prefs.putString("haGGone", haKindsGone);
   prefs.putBool("nfollow", noteFollow);
   prefs.putInt("wmFont", wmSetFont); prefs.putInt("wmSize", wmSetSize); prefs.putInt("wmCol", wmSetCol);
@@ -2642,10 +2644,12 @@ void drawPlaying() {
   } else {
     const Spot& s = spot[i];
     bool live = s.playing && !spotStale(s);
-    playLine(s.track, 1, 2);
-    playLine(s.artist, 11, 1);
+    int top = spotBar ? 1 : 7;                                  // without the time bar the names are in the middle
+    playLine(s.track, top, 2);
+    playLine(s.artist, top + 10, 1);
     double pos = spotPos(s);
-    if (pos >= 0) {                                             // the bar along the bottom, the song's length at its right
+    if (!spotBar) {}
+    else if (pos >= 0) {                                             // the bar along the bottom, the song's length at its right
       String len = spotClock(s.len);
       int tw = (int)len.length() * 6 - 1, bw = W - tw - 4;
       int full = (int)(pos * bw / s.len + 0.5);
@@ -2857,7 +2861,7 @@ String spotBegin(const String& typed, const String& host, String& to) {
   String back = homeAddress(host); if (!back.length()) back = homeAddress(WiFi.localIP().toString());
   if (!back.length()) return "Open this page at the board's home address first";
   spotTryId = id; spotTryVerifier = randomHex(8); spotTryState = randomHex(4) + "~" + back; spotTryAt = millis();
-  to = "https://accounts.spotify.com/authorize?response_type=code&scope=user-read-currently-playing&code_challenge_method=S256&client_id=" + id +
+  to = "https://accounts.spotify.com/authorize?response_type=code&scope=user-read-currently-playing&code_challenge_method=S256&show_dialog=true&client_id=" + id +
        "&redirect_uri=" + urlEncode(SPOT_RETURN) + "&state=" + urlEncode(spotTryState) + "&code_challenge=" + spotChallenge(spotTryVerifier);
   return "";
 }
@@ -3818,7 +3822,7 @@ String exportSettings(bool email) {               // email: only what is not as 
   row("news_url", exportAddress(newsUrl), "https://feeds.bbci.co.uk/news/rss.xml"); yes("note_follow", noteFollow, true);
   { String o; for (int i = 0; i < ordN; i++) { if (i) o += ", "; o += ORD_NAMES[ordKindIndex(ordKind[i])]; o += " "; o += String(ordSecs[i]); } row("order", o, "Clock 45, Animations 45"); }
   yes("panel_inverted", invertData, false); num("panel_latch_blanking", latBlank, 4); row("panel_picture", PANEL_PIC[panelPic], PANEL_PIC[0]); yes("panel_swap", swapPanels, false); num("panel_signal_speed_mhz", clkMHz, 8); yes("panel_signal_timing", clkPhase, true);
-  row("playing_for", PLAY_NAMES[playFor], PLAY_NAMES[0]); row("skip_version", skipVer, ""); num("splash_secs", splashSecs, 3); yes("splash_on", splashOn, true); num("spotify_at", (long)spotAt, 0); yes("spotify_h", spotH, false); row("spotify_id", spotId, ""); yes("spotify_m", spotM, true); secret("spotify_token", spotToken);
+  row("playing_for", PLAY_NAMES[playFor], PLAY_NAMES[0]); row("skip_version", skipVer, ""); num("splash_secs", splashSecs, 3); yes("splash_on", splashOn, true); num("spotify_at", (long)spotAt, 0); yes("spotify_bar", spotBar, true); yes("spotify_h", spotH, false); row("spotify_id", spotId, ""); yes("spotify_m", spotM, true); secret("spotify_token", spotToken);
   row("timezone", tzName, "Europe/London"); row("update_url", exportAddress(updateUrl), DEFAULT_UPDATE_URL); yes("update_verify", updateVerify, true); yes("use_ha", useHa, false);
   row("weather_lat", wxLat, "51.51"); row("weather_lon", wxLon, "-0.13"); row("weather_place", wxPlace, "LONDON"); secret("wifi_password", wifiPass);
   if (email && !size) r += "(none)\n";
@@ -4356,7 +4360,7 @@ const int SEARCH_FROM = 12;              // a group with more readings than this
 // The board's own feeds, in the order they are listed
 const int BI_N = 5;
 enum { BI_WEATHER, BI_NEWS, BI_FOOT, BI_COUNT, BI_SPOT };
-const char* const BI_NAME[BI_N]  = {"Weather", "News", "Football", "Countdown", "Spotify"};
+const char* const BI_NAME[BI_N]  = {"Weather", "News", "Football", "Countdown", "Spotify Now Playing"};
 const char* const BI_ICON[BI_N]  = {IC_SUN, IC_NEWS, IC_BALL, IC_CAL, IC_MUSIC};
 bool* featPtr(int i) { bool* f[BI_N] = {&featWeather, &featNews, &featFootball, &featCountdown, &featSpotify}; return f[i]; }
 // "" when the feed is fully set up, otherwise the few words shown beside its grey OFF
@@ -4485,7 +4489,7 @@ bool builtinUsed() { return featWeather || featNews || featCountdown; }      // 
 void handleFeedsBuiltin() {
   if (!adminOk()) return;
   const String here = "/feeds/builtin";
-  String h = feedsHead("Built-in feeds", "/feeds", "Feeds") + "<div class=stack>";
+  String h = feedsHead("Built-in feeds", "/feeds", "Feeds") + "<style>.srow .tx b{white-space:normal}</style><div class=stack>";
   for (int i = 0; i < BI_N; i++) {
     bool bad; String st = biStatus(i, bad);
     if (!bad && i != BI_FOOT && i != BI_SPOT && *featPtr(i) && !orderHas('b')) { st = NOT_LISTED; bad = true; }      // it is on, and the panel still never shows it
@@ -4524,30 +4528,58 @@ void sendFeedSet(int i, const String& msg) {
 }
 // ---- Spotify, asked directly (2.19.0) ----
 void feedsChanged(); bool sessionOk();
+// What the owner gets: the panel with a made-up song, as drawPlaying() draws it, with the time bar and without
+// (test.cpp writes spotify-example.bmp and spotify-example-names.bmp). 128 x 32, PNG
+#define SPOT_PIC "iVBORw0KGgoAAAANSUhEUgAAAIAAAAAgCAIAAABVQOdyAAABpklEQVR42u1a0RGDIAwFj5E6TkdwHMZygG5DP7RcSgKEUCucedfrISQm8JKoqDGKS2HDZuzjOIjtsH2Gvw9hT1ULK2ItKAAVIUjrWAX7LLB1AcJ2eBYbeNq4zZcsa+H/MgG/sj4OFhybfOYaEu1R7x8lJP8LJy9e59PGOU+TAzKtQQmIHDCnvc+ZvDz8jf4Bk2zp9IyjeNK0y/THUQFP12cAdp2TvIkWMz96SgfMA+wzzhLy9kmhUChu/CS8Gus/JXI11puwfkv4Yyg5TLSIwp2RSdo5Q7GHY53UmgPQ9b2dEFCVwfI5LazOObOsZxYsYo8FWjFycZ7dFi4uB8zcJOXp4uWzxaeJJGyLY51znpm2ImRltBrIeE2xPCayenURB8SgJagncFq1rD9+TUQ2cTBfCSqXjn29zk5wGL+JLWy94M+keaBQKBQKhUJxN1hdAjHIXcuCcOejvoJFRljp3czc/qMzg3wt85xkpV+V6M6N5qLeafCeWohIbiAZVjOgPwPgQu+LS75xMtROiTP6cUBH7FevotWdXb0L+k39qTKBtxoVQ+ANW28ta0seELUAAAAASUVORK5CYII="
+#define SPOT_PIC_NAMES "iVBORw0KGgoAAAANSUhEUgAAAIAAAAAgCAIAAABVQOdyAAABUUlEQVR42u2YYQ6DIAyFwexIO5bH4Vjeyf1QCfIQSp0K8X1ZFsQ+WyytbsYQQgghhBByO3aejP2uB348T9vp/WE4U1ShEFWhQSgMSXpHCcas8PUA87RG5ge4bBzLLfMq/M4n4F/e22HAvSnPXEWhfcvzrWzJe/nom9f1aZNcpyoAnarRBPgcCJe9rDn5eLgt/Q0W2XAyMonwomXn0+/PKvL0fAVg6JLijVTC+jjTOsI6wJixSpKvT4QQ8uJfwqOxbmuRo7HOzOPewq2nosNIlWjcBzbR+MiRn5F4T6r6IAx9GUcJKNqg/ZEK5ZIr62Z6YVBHrFD5nYt19lo+/naElRuVfLp5ucPmU5Uk9CXxLrlOT39F6NpocSPjPUV7TGTx6aLeEI22oDMbp1Zl3fqpSmRVDvprQfnWsdyvqws83L+RL/SeiafTOiCEEEIIIYS8iR8x9fsspNQXbAAAAABJRU5ErkJggg=="
+// The page behind the cog. Before the sign-in it has the steps, after it the switch. An owner whose Spotify comes from Mintyserver
+// or Home Assistant needs no sign-in: the switch, and a button to the steps (setup=1).
 void sendSpotify(const String& msg, const String& typed) {
-  const char* here = "/feeds/set?f=4"; bool in = spotSignedIn();
-  String h = feedsHead("Spotify", "/feeds/builtin", "Built-in feeds", msg);
+  char from = server.arg("from") == "m" ? 'm' : server.arg("from") == "h" ? 'h' : 0;
+  bool in = spotSignedIn(), out = spotRanOut(), asked = server.arg("setup") == "1" || server.method() == HTTP_POST;
+  const char* sender = featFeed && spot[0].have ? "Mintyserver" : haReady() && haMusic.length() ? "Home Assistant" : "";
+  bool sent = *sender && !in && !out && !asked, sw = in || out || sent;
+  String here = "/feeds/set?f=4"; if (from) here += String("&from=") + from;
+  String h = from ? feedsHead("Spotify Now Playing", from == 'm' ? "/feeds/source?src=m" : "/feeds/source?src=h", from == 'm' ? "Mintyserver feeds" : "Home Assistant feeds", msg)
+                  : feedsHead("Spotify Now Playing", "/feeds/builtin", "Built-in feeds", msg);
+  // with the switch there is a picture for each way it can stand, and the style shows the one that fits the moment it is pressed
+  h += F("<style>.ex{display:block;width:100%;aspect-ratio:4/1;margin:0 0 12px;background:#000;border:1px solid var(--line);border-radius:6px;image-rendering:pixelated}@media(max-height:620px){.ex{width:180px;margin:0 auto 6px}}"
+         "body:has(#ob .on) .ex:not(.b),body:has(#ob .off) .ex.b{display:none}</style><img class='ex b' src='data:image/png;base64," SPOT_PIC "' alt='The panel showing a song'>");
+  if (sw) h += F("<img class=ex src='data:image/png;base64," SPOT_PIC_NAMES "' alt='The panel showing a song'>");
   if (in) {
     bool err = featSpotify && spotError.length();
     h += String("<p class=pillrow><span class='pill ") + (err || spotSoon() ? "bad" : "ok") + "'>" + (err ? spotError : "Signed in until " + spotDay(spotEnds())) + "</span></p>";
-  } else if (spotRanOut()) h += F("<p class=pillrow><span class='pill bad'>Spotify asks you to sign in again every six months</span></p>");
-  h += String("<form method=post action='") + here + "' class=f data-whole>";
-  if (!in) {
-    h += F("<label><span>Redirect URI</span><div style='display:flex;gap:8px'><input id=ru readonly value='" SPOT_RETURN "' style='flex:1;min-width:0'><button type=button class=alt id=cp style='flex:none'>Copy</button></div></label>");
-    h += fField("Client ID" + infoI("<b>How to get a Client ID</b><br>You need Spotify Premium.<br>1. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
-           "2. Press Create app. Any name and description will do.<br>3. Copy the Redirect URI from this page into it, tick Web API and save.<br>4. Copy the app's Client ID and paste it here."),
-         "spotId", typed.length() ? typed.substring(0, 80) : spotTryId.length() ? spotTryId : spotId, "text", "autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80");
+  } else if (out) h += F("<p class=pillrow><span class='pill bad'>Spotify needs a sign-in every six months</span></p>");
+  else if (sent) h += String("<p class=pillrow><span class='pill ok'>") + sender + " sends what is playing</span></p>";
+  if (sw) h += "<div class=stack><div class=drow id=ob><b>Time bar</b>" + onOff(spotBar ? 1 : 0, "o:bar", here) + "</div></div>";
+  bool fields = !in && !out && !sent;     // an owner whose six months are over has done all this: only the sign-in again
+  if (fields || out || spotSoon()) {        // signed in with months to go: nothing to sign in for
+    h += "<form method=post action='" + esc(here) + "' class=f data-whole>";
+    if (fields) {
+      h += F("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:0 0 14px}#cp{margin:0}@media(max-height:700px){.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px){#how{font-size:12.5px;line-height:1.27;margin:0 0 4px}.f label{margin:4px 0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.25}}</style>"   // a short phone: smaller, and the boxes beside their names, so that no step is behind the button
+             "<div id=how><b>How to set up Spotify Now Playing</b><br>You need Spotify Premium. You only do this once.<br>1. Press <b>Copy</b> below.<br>2. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
+             "3. Press <b>Create app</b>. Any name and description will do.<br>4. Paste into <b>Redirect URI</b>, tick <b>Web API</b> and save.<br>"
+             "5. Copy the app's <b>Client ID</b> and paste it in the box below.<br>6. Press <b>Sign in to Spotify</b>.</div>");
+      h += F("<label><span>Redirect URI</span><div style='display:flex;gap:8px'><input id=ru readonly value='" SPOT_RETURN "' style='flex:1;min-width:0'><button type=button class=alt id=cp style='flex:none'>Copy</button></div></label>");
+      h += fField("Client ID", "spotId", typed.length() ? typed.substring(0, 80) : spotTryId.length() ? spotTryId : spotId, "text", "autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80");
+    }
+    h += sendButton(in || out ? "Sign in again" : "Sign in to Spotify") + "</form>";
   }
-  h += sendButton(in ? "Sign in again" : "Sign in to Spotify") + "</form>";
-  if (in) h += String("<form method=post action='") + here + "'><input type=hidden name=a value=out><button class=lineb>Sign out of Spotify</button></form>";
-  else h += F("<script>document.getElementById('cp').onclick=function(){var r=document.getElementById('ru'),b=this;r.focus();r.select();r.setSelectionRange(0,999);"
+  if (in || out)
+    h += String(F("<button type=button class=lineb id=dx style='margin-top:14px'>Disconnect Spotify</button><div class=shade id=ds hidden></div><div class='sheet ask' id=dq hidden><div class=title>Disconnect Spotify?</div>"
+           "<p>The board forgets your sign-in and your Client ID.</p><p>To connect a different account, first log out of the old one at <a href=https://www.spotify.com target=_blank rel=noopener>spotify.com</a>.</p>"
+           "<form method=post action='")) + esc(here) + F("'><input type=hidden name=a value=out><button class=send>Disconnect</button></form><button type=button class=wide id=dn>Cancel</button></div>"
+           "<script>(function(){function E(i){return document.getElementById(i)}function s(h){E('ds').hidden=E('dq').hidden=h}E('dx').onclick=function(){s(false)};E('dn').onclick=E('ds').onclick=function(){s(true)}})()</script>");
+  else if (sent) h += "<a class=lineb style='margin-top:14px' href='" + esc(here) + "&amp;setup=1'>Set up Spotify sign-in</a>";
+  if (fields) h += F("<script>document.getElementById('cp').onclick=function(){var r=document.getElementById('ru'),b=this;r.focus();r.select();r.setSelectionRange(0,999);"
               "var ok=false;try{ok=document.execCommand('copy')}catch(x){}b.textContent=ok?'Copied':'Copy';setTimeout(function(){b.textContent='Copy'},2000)}</script>");
   server.send(200, "text/html", h + feedsFoot());
 }
 void spotifySave() {
   if (server.arg("a") == "out") {
-    spotEnd(); spotAt = 0; spotTryId = ""; featSpotify = false; logEvent("Spotify: signed out");
-    feedsChanged(); redirectTo("/feeds/set?f=4"); return;
+    // as it was before it was set up: off, and nothing of the account or of the owner's Spotify app is left on the board
+    spotEnd(); spotAt = 0; spotId = ""; spotTryId = ""; spotTryState = ""; featSpotify = false; logEvent("Spotify: disconnected");
+    feedsChanged(); String f = server.arg("from"); redirectTo(f == "m" ? "/feeds/set?f=4&from=m&setup=1" : f == "h" ? "/feeds/set?f=4&from=h&setup=1" : "/feeds/set?f=4&setup=1"); return;
   }
   String to, msg = spotBegin(server.arg("spotId"), server.hostHeader(), to);
   if (msg.length()) sendSpotify(msg, server.arg("spotId")); else redirectTo(to.c_str());
@@ -4559,7 +4591,7 @@ void handleSpotifyBack() {
   if (installing) { server.send(503, "text/plain", "The board is installing an update. Try again in a minute."); return; }
   String msg = spotFinish(server.arg("code").substring(0, 2000), server.arg("state").substring(0, 300), server.arg("error").substring(0, 60));
   if (!msg.length() && sessionOk()) { redirectTo("/feeds/builtin"); return; }                  // where its ON/OFF button is
-  server.send(200, "text/html", pageHead("Spotify", "", false) + "<p>" + (msg.length() ? esc(msg) + "." : String("You are signed in. Now switch Spotify on under Built-in feeds.")) +
+  server.send(200, "text/html", pageHead("Spotify Now Playing", "", false) + "<p>" + (msg.length() ? esc(msg) + "." : String("You are signed in. Now switch Spotify on under Built-in feeds.")) +
               "</p><p><a href='" + (msg.length() ? "/feeds/set?f=4" : "/feeds/builtin") + "'>Back to " PRODUCT_NAME "</a></p>" + pageFoot(false));
 }
 int feedSetIndex() { String f = server.arg("f"); int i = f.length() == 1 ? f[0] - '0' : -1; return i >= 0 && i < BI_N ? i : -1; }
@@ -4688,7 +4720,7 @@ void handleFeedsSource() {
   };
   if (src == 'h' ? haMusic.length() > 0 : spot[0].have) {        // not a reading: it decides whether Home has the Spotify button
     bool on = src == 'h' ? spotH : spotM;
-    rows.push_back(feedRow(IC_MUSIC, "Spotify", on ? "Button on Home" : "No button on Home", "", on ? 1 : 0, String("s:") + src, base + "&p=" + pageArg()));
+    rows.push_back(feedRow(IC_MUSIC, "Spotify Now Playing", on ? "Button on Home" : "No button on Home", String("/feeds/set?f=4&from=") + src, on ? 1 : 0, String("s:") + src, base + "&p=" + pageArg()));
   }
   if (src == 'h') { for (int k = 0; k < HA_KINDS; k++) if (haCount[k]) { String g = String("h:") + HA_KIND[k][0]; add(haIcon(k), HA_KIND[k][1], g, feedPickedIn(g), haCount[k]); } }
   else {
@@ -4795,6 +4827,7 @@ int feedStands(const String& k) {
   if (k == "mintyserver") return featFeed;
   if (k == "s:m") return spotM;
   if (k == "s:h") return spotH;
+  if (k == "o:bar") return spotBar;
   if (k.startsWith("b:") && k.length() == 3 && k[2] >= '0' && k[2] < '0' + BI_N) return biState(k[2] - '0') == 1;
   if (k.startsWith("g:h:")) return !feedListHas(feedGroupsOff, k.substring(2)) && feedPickedIn(k.substring(2)) > 0;
   if (k.startsWith("i:h:")) return feedListHas(haOn, k.substring(4));
@@ -4811,6 +4844,7 @@ void handleFeedsToggle() {
   if (already(feedStands(k))) { redirectTo(back.c_str()); return; }
   bool used = builtinUsed(), sent = featFeed;
   if (k == "s:m") spotM = !spotM;
+  else if (k == "o:bar") spotBar = !spotBar;
   else if (k == "s:h") { spotH = !spotH; spotForget('h'); haMusicAt = millis() - 10000; }        // read at once
   else if (k.startsWith("b:") && k.length() == 3 && k[2] >= '0' && k[2] < '0' + BI_N) {
     int i = k[2] - '0';
