@@ -2012,9 +2012,9 @@ void v218tests(bool upgraded) {
     auto count = [&](const char* from) { size_t a = src.find(from), z = src.find("\n}\n", a); std::string c = src.substr(a, z - a); int k = 0; for (size_t p = 0; (p = c.find("prefs.put", p)) != std::string::npos; p++) k++; return k; };
     size_t a = src.find("String exportSettings(bool email)"); std::string c = src.substr(a, src.find("\n}\n", a) - a); int rows = 0;
     for (auto w : {" row(\"", " yes(\"", " num(\"", " secret(\""}) for (size_t p = 0; (p = c.find(w, p)) != std::string::npos; p++) rows++;
-    // not in the list: setv, bltOn and fdLearn (twice), which the board keeps for itself, and the Wi-Fi name (at the top). In the list but stored elsewhere: skip_version.
+    // not in the list: setv, bltOn and fdLearn (twice), which the board keeps for itself, cAdapt (told by corner_clock_size), and the Wi-Fi name (at the top). In the list but stored elsewhere: skip_version.
     int stored = count("\nvoid saveSettings() {") + count("\nvoid saveFeatures() {") + count("\nvoid saveCredentials() {");
-    CHECK(rows - 1 == stored - 5); if (rows - 1 != stored - 5) std::cout << "  settings stored " << stored << ", rows " << rows << "\n"; }
+    CHECK(rows - 1 == stored - 6); if (rows - 1 != stored - 6) std::cout << "  settings stored " << stored << ", rows " << rows << "\n"; }
   server.page("GET", "/info"); CHECK(has(server.lastBody, "<p class=m><a href=https://www.mintysoft.co.uk/turbodmd>www.mintysoft.co.uk/turbodmd</a></p>") && !has(server.lastBody, "by <a"));
   t.clear(); n.clear(); loadSettings(); loadFeatures();
   std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
@@ -2239,6 +2239,68 @@ void v222tests(bool upgraded) {
   std::cout << (fails == before ? "PASS\n" : "FAIL\n");
 }
 
+// 2.22.0: the mini clock's Adaptive size, and one empty character between the top line and the large clock
+void adaptiveTests(bool upgraded) {
+  std::cout << (upgraded ? "Adaptive mini clock on a board upgraded from 2.21.0\n" : "Adaptive mini clock on a new board\n");
+  int before = fails; auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); feedClear();
+  if (upgraded) { n["setv"] = 29; n["cLarge"] = 1; n["aClock"] = 1; }
+  loadSettings(); loadFeatures(); CHECK(!clockAdapt && clockLarge == upgraded);                 // nobody's size changes by itself
+  server.headers.clear(); server.authOk = true; apMode = false; testActive = false; displayPaused = false; installing = false; WiFi.connected = true; exitNote(); stopPlaying(); cornerOff();
+  std::string tz0 = getenv("TZ") ? getenv("TZ") : "";
+  bool was24 = clock24; alwaysClock = true; miniCol = CUSTOM_COL | 0xc040; const uint8_t MINE = 0xc4;
+  // the time as text of 5 (15:54), 6 (9:05AM) or 7 (10:54PM) characters
+  auto hours = [&](int len) { clock24 = len == 5; for (int k = 0; k < 24; k++) { setenv("TZ", ("XXX" + std::to_string(k - 12)).c_str(), 1); tzset(); if ((int)cornerText().length() == len) return; } CHECK(false); };
+  // 'L' or 'S': the clock on the panel now; anything else = the top line is too near it
+  auto seen = [&]() -> char {
+    bool large = false; for (int x = 0; x < W; x++) if (shadow[6 * W + x] == MINE) large = true;
+    int ink = 0; for (size_t i = 0; i < cornerText().length(); i++) ink += cornerText()[i] == ':' ? 2 : large ? 6 : 4;
+    ink--; int from = W - ink - (large ? 7 : 1), lights = 0;
+    for (int y = 0; y < (large ? 8 : 5); y++) for (int x = from; x < W; x++) { uint8_t v = shadow[y * W + x]; if (v == MINE) lights++; else if (v) return '!'; if (v && x < W - ink) return '!'; }
+    return lights < 20 ? '?' : large ? 'L' : 'S';
+  };
+  auto each = [&](char want, std::function<void()> draw, int line) {      // Adaptive picks want, and the picture is the one that size chosen by hand gives
+    clockLarge = clockAdapt = true; draw(); char got = seen(); std::vector<uint8_t> a(shadow, shadow + W * H);
+    clockAdapt = false; clockLarge = want == 'L'; draw(); bool same = std::equal(a.begin(), a.end(), shadow);
+    clockLarge = true; draw(); char big = seen(); clockLarge = false; draw(); char small = seen();
+    bool ok = got == want && same && big == 'L' && small == 'S'; CHECK(ok); if (!ok) std::cout << "  line " << line << ": " << got << big << small << same << " for " << want << "\n";
+  };
+  #define EACH(want, draw) each(want, [&] { draw; }, __LINE__)
+  // readings: 96 lights are left with 24 hours, so a name of 12 letters beside 67%
+  auto feed = [&](const char* label, const char* text) { feedPieces.clear(); feedOnly = 0; featFeed = true; feedItemsOff = feedGroupsOff = "\n";
+    for (int i = 0; i < 6; i++) { FeedPiece p; p.id = String("a.r") + String(i); p.src = 'm'; p.label = i ? "X" : label; p.shortName = i ? "X" : "SHRT"; p.text = i ? "1" : text; p.order = i; p.bar = -1; feedPieces.push_back(p); }
+    infoPage = IP_FEED; infoPageMs = 10000; infoStart = infoBegan = millis(); };
+  hours(5); CHECK(largeRoom() == 96);
+  feed("LEXUS", "67%"); EACH('L', drawInfo()); feed("ABCDEFGHIJKL", "67%"); EACH('L', drawInfo()); feed("ABCDEFGHIJKLM", "67%"); EACH('S', drawInfo());
+  infoStart = millis() - 10001; EACH('L', drawInfo());                                             // only that screen: the next one has short names
+  feed("ABCDEFGHIJKL", "67%"); hours(7); CHECK(largeRoom() == 84); EACH('S', drawInfo()); feed("ABCDEFGHIJ", "67%"); EACH('L', drawInfo());
+  // countdown, weather
+  featCountdown = true; cdDate = "2099-01-01"; infoPage = IP_COUNTDOWN; hours(5);
+  cdName = "HOLIDAY"; EACH('L', drawInfo()); cdName = "GRANDMAS PARTY X"; EACH('L', drawInfo()); cdName = "GRANDMAS PARTY XY"; EACH('S', drawInfo()); cdName = "GRANDMAS BIRTHDAY DAY"; EACH('S', drawInfo());
+  cdName = "GRANDMAS PARTY!"; hours(7); EACH('S', drawInfo());
+  infoPage = IP_WEATHER; wx.ok = true; hours(5); wxPlace = "LEEDS"; EACH('L', drawInfo()); wxPlace = "LONDON"; EACH('L', drawInfo()); wxPlace = "LIVERPOOL"; EACH('S', drawInfo()); wxPlace = "WOLVERHAMPTO"; EACH('S', drawInfo());
+  infoPage = IP_NEWS; headlines.assign(1, "A HEADLINE THAT IS LONG"); infoStart = millis() - 2000; EACH('L', drawInfo()); headlines.clear(); endInfo();
+  // football: with HT the top line is 83 lights; a goal and a red card
+  auto was = matches; auto fbA = fbAt; String key = fbKey; fbKey = "K"; featFootball = fbOn = true; matches.clear(); fbAt = time(nullptr);
+  for (int i = 0; i < 3; i++) { Match m; strcpy(m.h, "ARS"); strcpy(m.a, "CHE"); m.state = 'h'; m.ko = time(nullptr) - 3000; m.hs = 2; m.as = 1; matches.push_back(m); }
+  footStart = millis(); hours(5); EACH('L', drawFootball()); hours(7); EACH('L', drawFootball()); for (auto& m : matches) m.hs = 10; EACH('S', drawFootball()); for (auto& m : matches) m.state = 'l'; EACH('L', drawFootball());
+  goals.assign(1, Goal{false, matches[0], true}); goalStart = millis() - 5000; EACH('L', drawGoal()); goals[0].red = true; EACH('S', drawGoal()); hours(5); EACH('L', drawGoal());
+  goals.clear(); goalOn = footShow = false; matches = was; fbAt = fbA; fbKey = key; featFootball = fbOn = false;
+  // an animation has no top line: large, and only the clock itself covers it
+  clockLarge = clockAdapt = true; memset(canvas.getBuffer(), 15, W * H); cornerPrepare(); present(false); cornerOff(); CHECK(shadow[W - 28] != 0 && shadow[W - 27] == 0);
+  // the page: the third choice, kept through a restart, in the menu, the picture and Export all settings
+  prefPutInt().clear(); server.page("POST", "/settings/miniclock", {{"size","2"}}); CHECK(clockAdapt && clockLarge);
+  server.page("GET", "/settings/miniclock"); CHECK(has(server.lastBody, "<option value=2 selected>Adaptive</option>") && !has(server.lastBody, "<option value=1 selected>") && has(server.lastBody, "Adaptive shows it large"));
+  server.page("GET", "/settings"); CHECK(has(server.lastBody, "Adaptive")); CHECK(has(exportSettings(true).s, "corner_clock_size: adaptive"));
+  auto pic = [&](const char* s) { server.page("GET", "/feeds/preview.bmp", {{"k","mini"},{"size",s}}); return server.lastBody; };
+  cdName = "HOLIDAY"; CHECK(pic("2") == pic("1") && pic("2") != pic("0")); cdName = "GRANDMAS BIRTHDAY DAY"; CHECK(pic("2") == pic("0") && clockAdapt && clockLarge && !cornerW);
+  n["cAdapt"] = n["cLarge"] = 1; clockAdapt = clockLarge = false; loadFeatures(); CHECK(clockAdapt && clockLarge);
+  server.page("POST", "/settings/miniclock", {{"size","1"}}); CHECK(!clockAdapt && clockLarge); server.page("POST", "/settings/miniclock", {{"size","0"}}); CHECK(!clockAdapt && !clockLarge);
+  if (tz0.size()) setenv("TZ", tz0.c_str(), 1); else unsetenv("TZ"); tzset(); clock24 = was24;
+  feedClear(); featFeed = featCountdown = false; t.clear(); n.clear(); prefPutInt().clear(); prefPut().clear(); loadSettings(); loadFeatures(); showCurrent();
+  std::cout << (fails == before ? "PASS\n" : "FAIL\n");
+}
+
 int main() {
   std::cout << std::unitbuf;
   setup();
@@ -2362,6 +2424,7 @@ int main() {
   v220tests(true);     // a board upgraded from 2.18.0
   v222tests(false);    // a brand-new board
   v222tests(true);     // a board upgraded from 2.21.0
+  adaptiveTests(false); adaptiveTests(true);
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
