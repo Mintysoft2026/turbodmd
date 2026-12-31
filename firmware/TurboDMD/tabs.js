@@ -267,13 +267,13 @@
     if (leaving) leaving.forEach(function (e) { e.remove(); });
     leaving = null;
   }
+  function make(tag, cls, text, click) {
+    var e = document.createElement(tag);
+    e.className = cls; e.textContent = text;
+    if (click) e.onclick = click;
+    return e;
+  }
   function ask(f, leave) {
-    function make(tag, cls, text, click) {
-      var e = document.createElement(tag);
-      e.className = cls; e.textContent = text;
-      if (click) e.onclick = click;
-      return e;
-    }
     shut();
     var b = saver(f), sheet = make('div', 'sheet ask', '');
     sheet.append(make('div', 'title', f.dataset.ask || 'Save your changes?'),
@@ -282,6 +282,65 @@
     leaving = [make('div', 'shade', '', shut), sheet];
     document.body.append(leaving[0], sheet);
   }
+  /* ---- Custom… ----
+     The last choice of a colour drop-down opens one square with every colour the panel can make: all hues across, from white
+     to dark; or, on a panel with red and green lights only (data-rg), red to amber to green across, from bright to dim.
+     The colour picked is put on that choice, which then does what any other choice does. */
+  function square(o) {
+    var two = o.hasAttribute('data-rg'), was = getComputedStyle(o.closest('.csel').querySelector('.cbtn i')), own = o.children[0];
+    var rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(was.backgroundColor), c = rgb ? [+rgb[1], +rgb[2], +rgb[3]] : [255, two ? 102 : 128, 0], x, y;
+    function lit(k) { return two ? [k[0], k[1] * 0.8, 0] : k; }      /* full green is drawn at 80%, as in the pictures of the panel */
+    function hex(k) { return '#' + k.map(function (v) { return (256 + Math.round(v)).toString(16).slice(1); }).join(''); }
+    function within(v) { return Math.max(0, Math.min(1, v)); }
+    function at() {                                                  /* the colour at x, y */
+      if (two) return [Math.min(1, 2 - 2 * x), Math.min(1, 2 * x), 0].map(function (v) { return v * 255 * (1 - 0.8 * y); });
+      return [0, 4, 2].map(function (n) {
+        var v = within(Math.abs((x * 6 + n) % 6 - 3) - 1);
+        return 255 * (y < 0.5 ? v + (1 - v) * (1 - 2 * y) : v * (1 - 0.8 * (2 * y - 1)));
+      });
+    }
+    function find() {                                                /* the place of a colour: where the ring starts */
+      var r = c[0], g = c[1], b = c[2], m = Math.max(r, g, b) || 1, n = Math.min(r, g, b), d = m - n;
+      if (two) { x = r >= g ? g / m / 2 : 1 - r / m / 2; y = within((1 - m / 255) / 0.8); return; }
+      x = !d ? 0 : ((m === r ? (g - b) / d + 6 : m === g ? (b - r) / d + 2 : (r - g) / d + 4) % 6) / 6;
+      y = m < 255 ? 0.5 + within((1 - m / 255) / 0.8) / 2 : (1 - n / 255) / 2;
+    }
+    if (two) c = [c[0], Math.min(255, c[1] / 0.8), 0];
+    if (own.style.background && getComputedStyle(own).backgroundColor === was.backgroundColor) c = [1, 3, 5].map(function (n) { return parseInt(o.dataset.v.substr(n, 2), 16); });      /* exactly as it was picked */
+    find();
+    shut();
+    o.parentNode.hidden = true;
+    var sq = make('div', two ? 'csq rg' : 'csq', ''), ring = make('b', '', ''), box = make('i', '', ''), row = make('div', 'crow', '');
+    var sheet = make('div', 'sheet', '');
+    function draw() {
+      ring.style.left = x * 100 + '%'; ring.style.top = y * 100 + '%';
+      ring.style.background = box.style.background = hex(lit(c));
+    }
+    function move(e) {
+      var r = sq.getBoundingClientRect();
+      x = within((e.clientX - r.left) / r.width); y = within((e.clientY - r.top) / r.height);
+      c = at(); draw();
+    }
+    sq.onpointerdown = function (e) { try { sq.setPointerCapture(e.pointerId); } catch (n) {} move(e); };
+    sq.onpointermove = function (e) { if (e.buttons) move(e); };
+    sq.append(ring);
+    row.append(box, make('button', 'send', 'Use this colour', function () {
+      o.dataset.v = hex(c);
+      o.dataset.c = o.children[0].style.background = hex(lit(c));
+      shut();
+      if (o.onclick) o.onclick();
+    }));
+    sheet.append(make('div', 'title', 'Custom colour'), sq, row);
+    draw();
+    leaving = [make('div', 'shade', '', shut), sheet];
+    document.body.append(leaving[0], sheet);
+  }
+  document.addEventListener('click', function (e) {
+    var o = e.target.closest && e.target.closest('.cust');
+    if (!o) return;
+    e.preventDefault(); e.stopPropagation();
+    square(o);
+  }, true);
   /* ---- "Saved" ----
      The board answers Save by sending the browser on to another page; a page that says what was wrong
      comes back as it is. So only a page the browser was sent on to says "Saved", for two seconds. */

@@ -245,7 +245,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.19.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.20.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -698,7 +698,7 @@ void v23tests(bool upgraded) {
   { int lit = 0, other = 0, top = 99, bottom = -1; for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { if (dma->G[y][x] == 255 && dma->R[y][x] == 0) { lit++; top = std::min(top, y); bottom = std::max(bottom, y); } else if (dma->R[y][x] || dma->G[y][x]) other++; }
     CHECK(lit > 100 && other == 0 && top >= 4 && bottom <= 27 && bottom - top >= 18); }                  // green only, 24 high letters, in the middle
   CHECK(wmSetFont == 1 && wmSetSize == 2 && wmSetCol == 1 && wmHoldN == 5 && wmHoldUnit == 0);
-  server.page("GET", "/message"); CHECK(has(server.lastBody, "value=large selected") && has(server.lastBody, "name=colour id=mc value=green") && has(server.lastBody, "<option selected>5</option>") && has(server.lastBody, ">Send now</button>") && has(server.lastBody, "id=sl>Schedule</button>"));
+  server.page("GET", "/message"); CHECK(has(server.lastBody, "value=large selected") && has(server.lastBody, "name=colour value=green") && has(server.lastBody, "<option selected>5</option>") && has(server.lastBody, ">Send now</button>") && has(server.lastBody, "id=sl>Schedule</button>"));
   server.page("GET", "/"); CHECK(has(server.lastBody, "Remove message now"));
   tick(299000); CHECK(noteMode); tick(1500); CHECK(!noteMode && showingText() == "clock");              // five minutes, then the clock
   // "Until I change it" stays; Remove message now ends it
@@ -1766,7 +1766,7 @@ void v212tests(bool upgraded) {
   CHECK(has(page("/updates"), "'uup','Firmware version '") && has(server.lastBody, "'uok','Your board is running the latest firmware version'") && has(sourceFile("family.css"), ".banner.uup{background:#ffb300"));
   // ---- Display a message: its name, and an i after Vestaboard that explains the two choices ----
   CHECK(has(page("/"), "Display a message</b>") && has(page("/message"), "<div class=title>Display a message</div>") && server.lastBody.find("> DMD</label>") < server.lastBody.find("> Vestaboard</label><button type=button class=ibtn id=hi"));
-  CHECK(has(server.lastBody, "of up to 255 characters in the colour you choose") && has(server.lastBody, "green, red or amber message on a virtual flip-flap board, up to 3 rows of 15 characters") && ROWS == 3 && COLS == 15 && WM_MAX_TEXT == 255);
+  CHECK(has(server.lastBody, "of up to 255 characters in the colour you choose") && has(server.lastBody, "shows a message on a virtual flip-flap board, up to 3 rows of 15 characters") && ROWS == 3 && COLS == 15 && WM_MAX_TEXT == 255);
   // ---- one kind of Save, and empty boxes for a new password ----
   for (const char* p : {"/display/clock", "/display/order", "/feeds/set?f=1"}) { std::string b = page(p); CHECK(!has(b, "savebar") && has(b, "<button class='send sv'>Save</button>")); }
   CHECK(!has(page("/settings/password"), "*****"));
@@ -2103,6 +2103,54 @@ void v219tests(bool upgraded) {
   std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
 }
 
+// ---------------- 2.20.0: Custom..., the last choice of each colour drop-down
+void v220tests(bool upgraded) {
+  std::cout << (upgraded ? "2.20.0 on a board upgraded from 2.18.0\n" : "2.20.0 on a new board\n");
+  int before = fails; auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); feedClear();
+  if (upgraded) { n["setv"] = 29; n["clkCol"] = 3; n["wmCol"] = 1; n["vbCol"] = 2; t["order"] = "c45,a60,b30";
+                  t["wmSched"] = "[{\"id\":77,\"at\":4000000000,\"hold\":600,\"t\":\"OLD\",\"f\":1,\"z\":1,\"c\":3}]"; }
+  skipVer = ""; loadSettings(); loadFeatures(); loadWaiting(); featFeed = useHa = false;
+  server.headers.clear(); server.authOk = true; apMode = false; testActive = false; displayPaused = false; installing = false; WiFi.connected = true; exitNote(); stopPlaying();
+  auto page = [&](const char* a) { server.page("GET", a); return server.lastBody; };
+  auto count = [](const std::string& s, const std::string& w) { int c = 0; for (size_t i = 0; (i = s.find(w, i)) != std::string::npos; i += w.size()) c++; return c; };
+  auto lights = [&](int r, int g) { int c = 0; for (int i = 0; i < W * H; i++) c += shadow[i] == (uint8_t)((r & 0xF0) | g >> 4); return c; };
+  // an upgrade changes nothing, and nothing is custom to begin with
+  CHECK(clockCol == (upgraded ? 3 : 0) && wmSetCol == (upgraded ? 1 : 2) && vbSetCol == (upgraded ? 2 : 0));
+  if (upgraded) CHECK(wmWaiting.size() == 1 && wmWaiting[0].col == 3);
+  { std::string c = page("/display/clock"), m = page("/message");
+    CHECK(count(c, "class=cust") == 1 && count(m, "class=cust") == 2 && has(c, "<i></i>Custom&hellip;</button></div>") && has(c, upgraded ? "<span>Fire</span>" : "<span>Red</span>"));
+    CHECK(c.find("class=cust") > c.find("Meadow") && count(c, "data-rg") == 1 && count(m, "data-rg") == 2); }
+  // the clock: saved, shown on the page and in Settings, in the picture, on the panel, and kept through a restart
+  server.page("POST", "/display/clock", {{"h24","1"},{"colour","#c06400"},{"font","run"},{"size","18"},{"tz","Europe/London"}});
+  CHECK(clockCol == (CUSTOM_COL | 0xc064) && prefPutInt()["clkCol"] == clockCol);
+  { std::string c = page("/display/clock"); CHECK(has(c, "name=colour value=#c06400>") && has(c, "<i style='background:#c05000'></i><span>Custom&hellip;</span>") && has(c, "data-v='#c06400' data-c='#c05000'><i style='background:#c05000'></i>Custom&hellip;")); }
+  CHECK(has(page("/settings"), "&middot; Custom &middot;") && has(exportSettings(true).s, "clock_colour: Custom #c06400\n"));
+  clockPaint(nullptr, "12:34", 0, 18, clockCol, false); CHECK(lights(0xc0, 0x64) > 100 && lights(255, 0) == 0);
+  server.page("GET", "/display/clock/preview.bmp", {{"h","1"},{"f","run"},{"z","18"},{"c","#00ff00"}}); CHECK(server.lastBody.size() == 54 + 1024 + 4096 && (uint8_t)server.lastBody.find((char)0x0F, 1078) != std::string::npos);
+  n["setv"] = 29; n["clkCol"] = clockCol; clockCol = 0; loadSettings(); CHECK(clockCol == (CUSTOM_COL | 0xc064));
+  // nonsense is refused, whatever was chosen stays; numbers that make no sense in the chip's memory are made safe
+  for (auto bad : {"#12", "#gggggg", "c06400", "#c064000", "", "purple", "#c0'40x"}) { server.page("POST", "/display/clock", {{"h24","1"},{"colour",bad}}); CHECK(clockCol == (CUSTOM_COL | 0xc064)); }
+  CHECK(colSane(-4, 6) == 0 && colSane(99, 6) == 5 && colSane(0x7FFFFFFF, 6) == 0x1FFFF && colRead("#FF8011", WM_COL_KEY, WM_COLS, 0) == (CUSTOM_COL | 0xff80));
+  // a DMD message
+  server.page("POST", "/message", {{"text","HI"},{"as","dmd"},{"font","arcade"},{"size","medium"},{"colour","#30f000"},{"hold_n","5"},{"hold_unit","minutes"},{"when","now"}});
+  CHECK(noteMode && wmOn && wmCol == (CUSTOM_COL | 0x30f0) && wmSetCol == wmCol && lights(0x30, 0xf0) > 20);
+  CHECK(has(page("/message"), "id=cb aria-haspopup=listbox><i style='background:#30c000'></i><span>Custom&hellip;"));
+  server.page("GET", "/message/preview.bmp", {{"t","HI"},{"f","arcade"},{"z","medium"},{"c","#30f000"}}); CHECK((uint8_t)server.lastBody[59] == 0xc0 && (uint8_t)server.lastBody[60] == 0x30);
+  // as a Vestaboard, waiting its turn, edited, and through a restart
+  server.page("POST", "/message", {{"text","LATER"},{"as","vesta"},{"flap","0"},{"strategy","column"},{"vmin","10"},{"vcolour","#ff4000"},{"when","in"},{"in_n","5"},{"in_unit","minutes"}});
+  CHECK(wmWaiting.size() == (upgraded ? 2 : 1) && wmWaiting[0].as == 1 && wmWaiting[0].vcol == (CUSTOM_COL | 0xff40) && vbSetCol == wmWaiting[0].vcol);
+  server.page("POST", "/message", {{"text","PLAIN"},{"as","dmd"},{"font","classic"},{"size","small"},{"colour","#808000"},{"hold_n","5"},{"hold_unit","minutes"},{"when","in"},{"in_n","9"},{"in_unit","minutes"}});
+  { std::string s = page("/message/scheduled"); CHECK(has(s, "&c=%23ff4000") && has(s, "&c=%23808000&crop=1")); }
+  t["wmSched"] = prefPut()["wmSched"]; loadWaiting(); CHECK(wmWaiting[0].vcol == (CUSTOM_COL | 0xff40) && wmWaiting[1].col == (CUSTOM_COL | 0x8080));
+  server.page("GET", "/message", {{"edit", std::to_string(wmWaiting[0].id)}}); CHECK(has(server.lastBody, "name=vcolour value=#ff4000>"));
+  showVestaMessage("HI", false, 0, wmWaiting[0].vcol, 60); tick(3000); CHECK(noteTextPal == P_CUSTOM && lights(0xff, 0x40) > 20);
+  showVestaMessage("HI", false, 0, 0, 60); tick(3000); CHECK(noteTextPal == P_GREEN && lights(0xff, 0x40) == 0 && lights(0, 255) > 20);
+  server.page("GET", "/message/preview.bmp", {{"as","vesta"},{"t","HI"},{"c","#ff4000"}}); CHECK((uint8_t)server.lastBody[59] == 0x33 && (uint8_t)server.lastBody[60] == 0xff);
+  exitNote(); wmWaiting.clear(); clockCol = 0; wmSetCol = 2; vbSetCol = 0; wmSetAs = 0; t.clear(); n.clear();
+  if (fails == before) std::cout << "  all right\n";
+}
+
 int main() {
   std::cout << std::unitbuf;
   setup();
@@ -2222,6 +2270,8 @@ int main() {
   v218tests(true);     // a board upgraded from 2.17.0
   v219tests(false);    // a brand-new board
   v219tests(true);     // a board upgraded from 2.18.0
+  v220tests(false);    // a brand-new board
+  v220tests(true);     // a board upgraded from 2.18.0
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
