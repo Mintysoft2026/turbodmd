@@ -65,6 +65,8 @@
 #include <Update.h>
 #include <PubSubClient.h>
 #include <algorithm>
+#include <atomic>
+#include "mbedtls/sha256.h"
 #include "esp_ota_ops.h"
 #include "roots.h"
 #include "family_css.h"
@@ -159,10 +161,12 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.17.0 = four Display tests an owner can judge, with how to fix what they show and the panel timing beside them; panels fitted upside down;
 //          What's new always on the Firmware update page; no switch for all the built-in feeds together
 // 2.18.0 = Diagnostics, Export all settings: the whole list to copy, and what was changed by email to support; the web address on the About page
-#define FW_VERSION "2.18.0"
+// 2.19.0 = Spotify asked directly, with the owner's own Spotify app, for boards without Mintyserver or Home Assistant
+// 2.20.0 = Custom..., any mix of the red and green lights, at the end of every colour drop-down
+#define FW_VERSION "2.20.0"
 // What the Firmware update page lists under the version that is running: the "## Summary" of its release
 // notes, word for word (a test compares them), so the page needs no internet for it.
-const char* const WHATS_NEW[] = {"Export all settings, to copy or send to support", "A web address link on the About page"};
+const char* const WHATS_NEW[] = {"Spotify can be connected directly to the board", "Custom colours for the clock and messages"};
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -174,8 +178,8 @@ struct RdEntry { uint16_t index; bool enabled; uint8_t frames, steps; uint32_t s
 String hostName = DEFAULT_HOSTNAME;      // name on the network, changed on the Wi-Fi page
 // A message font at one size (f = nullptr is Classic, the 5 x 7 letters), and a message waiting to be shown.
 struct WFace { const MFont* f; uint8_t scale, gap; };
-struct WSched { uint32_t id, at, holdS; String text; uint8_t font, size, col;
-                uint8_t as = 0, flap = 0, strat = 0, vcol = 0; };   // 2.6.0: as 1 = sent as a Vestaboard, with its flap flips, transition and colour
+struct WSched { uint32_t id, at, holdS; String text; uint8_t font, size; int col;      // a colour: its place in the list, or CUSTOM_COL and more
+                uint8_t as = 0, flap = 0, strat = 0; int vcol = 0; };   // 2.6.0: as 1 = sent as a Vestaboard, with its flap flips, transition and colour
 struct Place { String name, about, lat, lon; };                      // one answer to "Find" on the weather's page (2.13.0)
 struct WLayout { bool scroll = false; std::vector<String> lines; String line; int stripW = 0; };
 // Time zones offered on the Clock setup page (same names as TurboDMD Colour) and their clock-change rules
@@ -225,6 +229,15 @@ struct Spot {
   String track, artist;
   double pos = -1, len = 0;   // seconds into the track when told, and its length; -1 = not known
   double ts = 0, stale = 0, pts = 0; unsigned long pat = 0;
+};
+// One question to Spotify itself (2.19.0). It is asked in a task of its own, so that the panel keeps moving meanwhile: the
+// task touches nothing but this, and says done last of all
+struct SpotJob {
+  String id, token, access;               // what it is asked with
+  int result = 0, rest = 0;               // SJ_...; how many seconds Spotify told the board to wait
+  bool renewed = false; String newToken; long lasts = 0;      // a new pass came, for so many seconds
+  String problem; Spot now;
+  std::atomic<bool> done{false};
 };
 struct TzZone { const char* name; const char* label; const char* posix; };
 const TzZone TZ_ZONES[] = {
@@ -320,7 +333,8 @@ bool clock24;
 // 2.5.0: the Clock page and the dark period
 int  clockFont = 0;       // 0 Run, 1 Bold, 2 Arcade, 3 Silkscreen, 4 Terminal
 int  clockSize = 18;      // lights high: Run and Bold 15 or 18; Arcade and Silkscreen 8, 16 or 24; Terminal 16 or 32
-int  clockCol = 0;        // 0 Red, 1 Green, 2 Amber, 3 Fire, 4 Traffic lights, 5 Meadow
+int colSane(int c, int n);
+int  clockCol = 0;        // 0 Red, 1 Green, 2 Amber, 3 Fire, 4 Traffic lights, 5 Meadow, or CUSTOM_COL and more
 bool darkOn = false;      // the screen is off from darkFrom to darkTo (minutes after midnight)
 int  darkFrom = 0, darkTo = 480;
 int  feedLearn = 0;       // -1 = a board upgraded to 2.5.0: the readings it already shows are learnt, not switched off
@@ -368,7 +382,7 @@ void loadSettings() {
   latBlank     = prefs.getInt("latblank", 4);
   clockFont    = constrain(prefs.getInt("clkFont", 0), 0, 4);
   clockSize    = prefs.getInt("clkSize", 18);
-  clockCol     = constrain(prefs.getInt("clkCol", 0), 0, 5);
+  clockCol     = colSane(prefs.getInt("clkCol", 0), 6);
   darkOn       = prefs.getBool("darkOn", false);
   darkFrom     = constrain(prefs.getInt("darkFrom", 0), 0, 1439);
   darkTo       = constrain(prefs.getInt("darkTo", 480), 0, 1439);
@@ -428,7 +442,7 @@ void saveSettings() {
 const uint8_t LEVEL[16] = {0, 2, 4, 7, 11, 16, 23, 32, 43, 56, 72, 91, 113, 145, 190, 255};
 
 // Note colours on red/green panels (spec table, "Red/green-only panels" column). {red, green}
-enum { P_OFF, P_TEXT, P_RED, P_ORANGE, P_YELLOW, P_GREEN, P_DIMGREEN, P_DIMRED, P_WHITE, P_COUNT };
+enum { P_OFF, P_TEXT, P_RED, P_ORANGE, P_YELLOW, P_GREEN, P_DIMGREEN, P_DIMRED, P_WHITE, P_COUNT, P_CUSTOM = P_COUNT };
 const uint8_t NOTE_PAL[P_COUNT][2] = {
   {0, 0},       // off (also empty tiles and code 70 black)
   {255, 255},   // letters: amber = red + green
@@ -440,6 +454,37 @@ const uint8_t NOTE_PAL[P_COUNT][2] = {
   {90, 0},      // 68 violet = dim red, checkerboard
   {255, 255},   // 69 white, 71 filled = full red + green
 };
+
+// ---- Custom... (2.20.0) ----
+// The last choice of each colour drop-down: any mix of the red and the green lights. A colour setting is its place in
+// that list, or CUSTOM_COL + red level * 256 + green level. In a form and an address it is written "#rrgg00".
+const int CUSTOM_COL = 0x10000;
+uint8_t customR = 255, customG = 128;             // the levels of P_CUSTOM, for the message on the panel
+bool colCustom(int c) { return c >= CUSTOM_COL; }
+int colSane(int c, int n) { return colCustom(c) ? (c & 0x1FFFF) | CUSTOM_COL : constrain(c, 0, n - 1); }
+int colRead(const String& v, const char* const* keys, int n, int fallback) {
+  for (int i = 0; i < n; i++) if (v == keys[i]) return i;
+  if (v.length() != 7 || v[0] != '#') return fallback;
+  for (int i = 1; i < 7; i++) if (!isxdigit((unsigned char)v[i])) return fallback;
+  return CUSTOM_COL | (int)(strtoul(v.substring(1).c_str(), nullptr, 16) >> 8);
+}
+String colHex(int r, int g) { char b[8]; snprintf(b, sizeof(b), "#%02x%02x00", r & 255, g & 255); return b; }
+String colKey(int c, const char* const* keys) { return colCustom(c) ? colHex(c >> 8, c) : String(keys[c]); }
+String colCss(int c, const char* const* css) { return colCustom(c) ? colHex(c >> 8, (c & 255) * 4 / 5) : String(css[c]); }   // as the pictures show it
+String colName(int c, const char* const* names) { return colCustom(c) ? String("Custom") : String(names[c]); }
+String colExport(int c, const char* const* keys, const char* const* names) { return colCustom(c) ? "Custom " + colKey(c, keys) : String(names[c]); }
+void colLevels(int c, const uint8_t* pal, uint8_t& r, uint8_t& g) {
+  if (colCustom(c)) { r = c >> 8 & 255; g = c & 255; } else { r = NOTE_PAL[pal[c]][0]; g = NOTE_PAL[pal[c]][1]; }
+}
+uint8_t colPal(int c, const uint8_t* pal) { if (!colCustom(c)) return pal[c]; customR = c >> 8 & 255; customG = c & 255; return P_CUSTOM; }
+// A drop-down of colours: the choice now, the list, and Custom... at its end (tabs.js opens the colour square)
+String colSelect(const char* field, const char* button, const char* menu, int c, int n, const char* const* keys, const char* const* names, const char* const* css) {
+  String own = colCustom(c) ? colKey(c, keys) : String("#ff8000"), ownCss = colCustom(c) ? colCss(c, css) : String("#ff6600");
+  String h = "<div class=csel><input type=hidden name=" + String(field) + " value=" + colKey(c, keys) + "><button type=button class=cbtn id=" + button +
+             " aria-haspopup=listbox><i style='background:" + colCss(c, css) + "'></i><span>" + colName(c, names) + (colCustom(c) ? "&hellip;" : "") + "</span><b></b></button><div class=cmenu id=" + menu + " hidden>";
+  for (int i = 0; i < n; i++) h += String("<button type=button data-v=") + keys[i] + " data-c='" + css[i] + "'><i style='background:" + css[i] + "'></i>" + names[i] + "</button>";
+  return h + "<button type=button class=cust data-rg data-v='" + own + "' data-c='" + ownCss + "'><i" + (colCustom(c) ? " style='background:" + ownCss + "'" : String("")) + "></i>Custom&hellip;</button></div></div>";
+}
 
 // One shade (0..15) of the clock or an animation -> red and green levels, per the colour setting
 void shadeColour(uint8_t s, uint8_t& r, uint8_t& g) {
@@ -524,7 +569,8 @@ void present(bool note, bool info = false) {      // info = a feed or the timer:
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < W; x++) {
       uint8_t v = buf[y * W + x], r, g;
-      if (note) { v = v < P_COUNT ? v : 0; r = NOTE_PAL[v][0]; g = NOTE_PAL[v][1]; if (!info && noteFollow && v == P_TEXT) clockColour(true, r, g); }
+      if (note && v == P_CUSTOM) { r = customR; g = customG; }
+      else if (note) { v = v < P_COUNT ? v : 0; r = NOTE_PAL[v][0]; g = NOTE_PAL[v][1]; if (!info && noteFollow && v == P_TEXT) clockColour(true, r, g); }
       else shadeColour(v & 15, r, g);
       cornerAt(x, y, r, g);
       putPixel(x, y, r, g);
@@ -791,6 +837,7 @@ int clockNearestSize(int font, int size) {
 }
 // One light of the clock, counted from the left and the top of the digits (w wide, h high) -> its colour
 void clockRG(int col, int i, int j, int w, int h, uint8_t& r, uint8_t& g) {
+  if (colCustom(col)) { r = col >> 8 & 255; g = col & 255; return; }
   int up = h > 1 ? (h - 1 - j) * 255 / (h - 1) : 255, across = w > 1 ? i * 510 / (w - 1) : 0;    // 0..255 bottom to top, 0..510 left to right
   switch (col) {
     case 1:  r = 0; g = 255; break;                                                            // green
@@ -1112,7 +1159,7 @@ void infoText(const String& s, int x, int y, uint8_t colour, int align = 0, int 
 }
 
 // ---------------- feature switches ----------------
-bool featTimer, featWeather, featNews, featFootball, featCountdown;
+bool featTimer, featWeather, featNews, featFootball, featCountdown, featSpotify;
 bool featFeed;            // data feed pieces over MQTT (shared-contract.md section 3)
 bool useHa = false;       // the Home Assistant feeds are switched on (their own page has the switch)
 String feedSeen = "\n";         // 2.5.0: every reading the board has met ("\nm:lexus.battery\n"); one it has not met arrives switched off
@@ -1139,6 +1186,8 @@ bool mqttWanted() { return featFeed && mqHost.length() > 0; }
 // Home Assistant, read over the home network (2.10.0)
 String haUrl, haToken; bool haLinked = false;
 bool spotM = true, spotH = false;        // the Spotify row on the Mintyserver and Home Assistant pages: is its button on Home? (2.10.1)
+// Spotify asked directly (2.19.0): the Client ID of the owner's own Spotify app, the sign-in, and when it was given
+String spotId, spotToken; uint32_t spotAt = 0;
 String haOn = "\n";                    // the readings switched on: "\nsensor.hall_temperature\n"
 String haNames = "\n";                 // names typed for the panel: "\nsensor.hall_temperature=HALL\n"
 String haGone = "\n", haKindsGone = "\n";   // taken off the list with the bin: short codes of the readings, and groups by name
@@ -1172,9 +1221,9 @@ void loadFeatures() {
   feedSeen = prefs.getString("fdSeen", "\n"); if (!feedSeen.startsWith("\n")) feedSeen = "\n";
   if (!feedGroupsOff.startsWith("\n")) feedGroupsOff = "\n"; if (!feedItemsOff.startsWith("\n")) feedItemsOff = "\n";
   wmSetFont = constrain(prefs.getInt("wmFont", 1), 0, 3); wmSetSize = constrain(prefs.getInt("wmSize", 1), 0, 2);
-  wmSetCol = constrain(prefs.getInt("wmCol", 2), 0, 3);
+  wmSetCol = colSane(prefs.getInt("wmCol", 2), 4);
   wmHoldN = constrain(prefs.getInt("wmHoldN", 30), 1, 999); wmHoldUnit = constrain(prefs.getInt("wmHoldU", 0), 0, 2);
-  wmSetAs = constrain(prefs.getInt("wmAs", 0), 0, 1); vbSetStrat = constrain(prefs.getInt("vbStrat", 0), 0, 5); vbSetCol = constrain(prefs.getInt("vbCol", 0), 0, 2);
+  wmSetAs = constrain(prefs.getInt("wmAs", 0), 0, 1); vbSetStrat = constrain(prefs.getInt("vbStrat", 0), 0, 5); vbSetCol = colSane(prefs.getInt("vbCol", 0), 3);
   splashOn = prefs.getBool("splOn", true); splashSecs = constrain(prefs.getInt("splSecs", 3), 1, 10);
   noteFollow   = prefs.getBool("nfollow", true);
   wxLat        = prefs.getString("wxLat", "51.51");
@@ -1182,6 +1231,7 @@ void loadFeatures() {
   wxPlace      = prefs.getString("wxPlace", "LONDON");
   newsUrl      = prefs.getString("newsUrl", "https://feeds.bbci.co.uk/news/rss.xml");
   fbKey        = prefs.getString("fbKey", "");
+  featSpotify = prefs.getBool("fSpot", false); spotId = prefs.getString("spotId", ""); spotToken = prefs.getString("spotTok", ""); spotAt = (uint32_t)prefs.getInt("spotAt", 0);
   fbOn         = prefs.getBool("fbOn", false);
   cdName       = prefs.getString("cdName", "CHRISTMAS");
   cdDate       = prefs.getString("cdDate", "2027-12-25");
@@ -1244,6 +1294,7 @@ void saveFeatures() {
   prefs.putString("wxLat", wxLat); prefs.putString("wxLon", wxLon); prefs.putString("wxPlace", wxPlace);
   prefs.putString("newsUrl", newsUrl);
   prefs.putString("fbKey", fbKey); prefs.putBool("fbOn", fbOn);
+  prefs.putBool("fSpot", featSpotify); prefs.putString("spotId", spotId); prefs.putString("spotTok", spotToken); prefs.putInt("spotAt", (int)spotAt);
   prefs.putString("cdName", cdName); prefs.putString("cdDate", cdDate);
   prefs.putString("mqHost", mqHost); prefs.putInt("mqPort", mqPort); prefs.putString("mqUser", mqUser); prefs.putString("mqPass", mqPass);
   prefs.putString("updUrl", updateUrl); prefs.putBool("updVerify", updateVerify);
@@ -1691,7 +1742,7 @@ String wmText; int wmFont = 1, wmSize = 1, wmCol = 2;
 WLayout wmLay; unsigned long wmStart = 0, wmLastDraw = 0;
 void drawWebMsg() {
   canvas.fillScreen(P_OFF);
-  wmPlot = wmPlotCanvas; wmPal = WM_COL_PAL[constrain(wmCol, 0, WM_COLS - 1)];
+  wmPlot = wmPlotCanvas; wmPal = colPal(wmCol, WM_COL_PAL);
   int x = 0;
   if (wmLay.scroll) {
     unsigned long pass = (unsigned long)(W + wmLay.stripW) * 1000UL / WM_SCROLL_PX_S;
@@ -1703,7 +1754,7 @@ void drawWebMsg() {
 void serviceWebMsg() { if (wmLay.scroll && millis() - wmLastDraw >= 33) { wmLastDraw = millis(); drawNote(); } }
 // Show a message now. holdS = how long it stays, 0 = until it is changed.
 void showWebMessage(const String& text, int font, int size, int col, uint32_t holdS) {
-  wmFont = constrain(font, 0, WM_FONTS - 1); wmSize = constrain(size, 0, WM_SIZES - 1); wmCol = constrain(col, 0, WM_COLS - 1);
+  wmFont = constrain(font, 0, WM_FONTS - 1); wmSize = constrain(size, 0, WM_SIZES - 1); wmCol = colSane(col, WM_COLS);
   wmText = wmPrepare(text, false);
   wmLay = wmLayout(text, wmFont, wmSize);
   stopAnimation(); testActive = false;
@@ -1729,7 +1780,7 @@ int textToBoard(const String& text, uint8_t out[ROWS][COLS]);
 bool vbFits(const String& text) { uint8_t b[ROWS][COLS]; return textToBoard(text, b) <= ROWS; }
 void showVestaMessage(const String& text, bool flap, int strat, int col, uint32_t holdS) {
   uint8_t msg[ROWS][COLS]; textToBoard(text, msg);
-  strat = constrain(strat, 0, VB_STRATS - 1); col = constrain(col, 0, VB_COLS - 1);
+  strat = constrain(strat, 0, VB_STRATS - 1); col = colSane(col, VB_COLS);
   if (flap) {
     bool was = flipEffect; flipEffect = true;
     showMessage(msg, "", 0, 1);                         // every tile flaps through the drum to its letter...
@@ -1737,7 +1788,7 @@ void showVestaMessage(const String& text, bool flap, int strat, int col, uint32_
     if (setupStrategy(VB_STRAT_KEY[strat]))             // ...starting in the order of the transition
       for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) flipDelay[r][c] = (int8_t)(groupOf[r][c] * 14 / max(1, nGroups - 1));
   } else showMessage(msg, VB_STRAT_KEY[strat], 60, 1);  // no flaps: the letters appear group by group
-  noteTextPal = VB_COL_PAL[col];
+  noteTextPal = colPal(col, VB_COL_PAL);
   holdArmed = holdS > 0; holdStart = millis(); holdMs = (unsigned long)holdS * 1000UL;
   drawNote();
 }
@@ -1759,8 +1810,8 @@ void loadMessages(const char* key, std::vector<WSched>& list) {
   for (JsonObjectConst o : d.as<JsonArrayConst>()) {
     if ((int)list.size() >= WM_MAX_WAITING || !o["t"].is<const char*>()) continue;
     WSched m; m.id = o["id"] | 0u; m.at = o["at"] | 0u; m.holdS = o["hold"] | 0u; m.text = o["t"].as<const char*>();
-    m.font = constrain((int)(o["f"] | 1), 0, WM_FONTS - 1); m.size = constrain((int)(o["z"] | 1), 0, WM_SIZES - 1); m.col = constrain((int)(o["c"] | 2), 0, WM_COLS - 1);
-    m.as = (o["as"] | 0) ? 1 : 0; m.flap = (o["fl"] | 0) ? 1 : 0; m.strat = constrain((int)(o["st"] | 0), 0, VB_STRATS - 1); m.vcol = constrain((int)(o["vc"] | 0), 0, VB_COLS - 1);
+    m.font = constrain((int)(o["f"] | 1), 0, WM_FONTS - 1); m.size = constrain((int)(o["z"] | 1), 0, WM_SIZES - 1); m.col = colSane(o["c"] | 2, WM_COLS);
+    m.as = (o["as"] | 0) ? 1 : 0; m.flap = (o["fl"] | 0) ? 1 : 0; m.strat = constrain((int)(o["st"] | 0), 0, VB_STRATS - 1); m.vcol = colSane(o["vc"] | 0, VB_COLS);
     list.push_back(m);
   }
 }
@@ -2013,7 +2064,7 @@ long countdownDays() {
 }
 
 bool wifiUp() { return WiFi.isConnected(); }
-bool liveBusyScreen();
+bool liveBusyScreen(); bool spotBusy();
 // Request limits no setting can get round, so a source never restricts or locks out the board's
 // owner: the shortest time between two requests to a source, and the most requests in one day.
 // When a limit is reached nothing is asked and the board keeps showing the data it already has.
@@ -2031,7 +2082,7 @@ bool mayAsk(int i) {
 }
 void countAsk(int i) { askLast[i] = millis(); askedYet[i] = true; askCount[i]++; }
 void serviceLiveFetch() {
-  if (!wifiUp() || !timeValid() || liveBusyScreen()) return;
+  if (!wifiUp() || !timeValid() || liveBusyScreen() || spotBusy()) return;
   unsigned long now = millis();
   // one fetch per pass so the web pages stay responsive
   auto note = [](const char* n, const String& e) { if (!e.startsWith("ok")) logEvent(String(n) + ": " + e); };
@@ -2080,7 +2131,7 @@ const unsigned FEED_MAX_BYTES = 300;
 const char* FEED_STATUS_TOPIC = "mintyserver/status";
 // (struct FeedPiece is near the top of the file, with the other types the Arduino builder must see first)
 std::vector<FeedPiece> feedPieces;       // kept in display order
-Spot spot[2];                            // what's playing: [0] from Mintyserver, [1] from Home Assistant
+Spot spot[3];                            // what's playing: [0] from Mintyserver, [1] from Home Assistant, [2] from Spotify itself
 void spotTake(const String& id, JsonDocument& d); void spotForget(char src);
 int feedServer = -1;                     // -1 never said, 1 online, 0 offline
 unsigned feedIgnored = 0;
@@ -2543,7 +2594,8 @@ const char* const PLAY_NAMES[5] = {"Until the music stops", "30 minutes", "1 hou
 const unsigned long PLAY_QUIET_MS = 120000UL;   // "Until the music stops": this long with nothing playing
 int playMode = 0;             // 0 off, 1 until the music stops, 2 for a set time, 3 until the owner stops it
 unsigned long playUntil = 0, playQuietAt = 0, lastPlayDraw = 0, playT0 = 0; bool playQuiet = false, playScroll = false;
-int spotSrc() { if (featFeed && spotM && spot[0].have) return 0; if (haReady() && spotH && spot[1].have) return 1; return -1; }   // Mintyserver first, then Home Assistant
+bool spotDirect(); void spotAskNow();
+int spotSrc() { if (featFeed && spotM && spot[0].have) return 0; if (haReady() && spotH && spot[1].have) return 1; return spotDirect() ? 2 : -1; }   // Mintyserver first, then Home Assistant, then Spotify itself
 bool spotAvailable() { return spotSrc() >= 0; }
 bool spotStale(const Spot& s) { return s.stale > 0 && s.ts > 0 && timeValid() && (double)time(nullptr) - s.ts > s.stale; }
 bool spotPlaying() { int i = spotSrc(); return i >= 0 && spot[i].playing && !spotStale(spot[i]); }
@@ -2569,7 +2621,7 @@ void spotTake(const String& id, JsonDocument& d) {
     s.pos = feedNumber(d["value"], v) ? v : -1; s.len = feedNumber(d["max"], v) ? v : 0; s.pts = feedNumber(d["ts"], v) ? v : 0; s.pat = millis();
   }
 }
-void spotForget(char src) { spot[src == 'h' ? 1 : 0] = Spot(); }
+void spotForget(char src) { spot[src == 'h' ? 1 : src == 'd' ? 2 : 0] = Spot(); }
 void playLine(const String& t, int y, uint8_t col) {         // one line of text; a long one moves along after two seconds
   int w = (int)t.length() * 6;
   canvas.setTextColor(col);
@@ -2585,7 +2637,8 @@ void drawPlaying() {
   canvas.fillScreen(0); canvas.setTextSize(1); canvas.setTextWrap(false);
   int i = spotSrc();
   if (i < 0 || (!spot[i].track.length() && !spot[i].artist.length())) {
-    canvas.setTextColor(1); canvas.setCursor((W - 15 * 6) / 2, 12); canvas.print("NOTHING PLAYING");
+    const char* w = i == 2 && !spot[2].have ? "SPOTIFY" : "NOTHING PLAYING";      // Spotify has not answered yet
+    canvas.setTextColor(1); canvas.setCursor((W - (int)strlen(w) * 6) / 2, 12); canvas.print(w);
   } else {
     const Spot& s = spot[i];
     bool live = s.playing && !spotStale(s);
@@ -2612,6 +2665,7 @@ void drawPlaying() {
 bool showPlaying(int how) {
   if (!spotAvailable()) return false;
   how = constrain(how, 0, 4);
+  if (!playMode) spotAskNow();
   playMode = how == 0 ? 1 : how == 4 ? 3 : 2;
   playUntil = millis() + (how == 1 ? 30UL : how == 2 ? 60UL : 120UL) * 60000UL;
   playQuiet = false; playT0 = millis(); goals.clear(); goalOn = false;
@@ -2637,6 +2691,190 @@ bool servicePlaying() {       // true while what's playing owns the panel
   if (over) { playMode = 0; lastClockDraw = 0; return false; }
   if (millis() - lastPlayDraw >= (playScroll ? 50UL : 500UL)) drawPlaying();
   return true;
+}
+
+// ---------------- Spotify asked directly (2.19.0) ----------------
+// For owners with neither Mintyserver nor Home Assistant. Each owner has Spotify Premium, makes an app of their own at Spotify and
+// types that app's Client ID here. Signing in is Spotify's "Authorization Code with PKCE": the board makes a secret for each attempt
+// and keeps it, so no client secret is needed and the code that comes back is worth nothing to anyone else. Spotify returns people
+// only to an https address, so they come back by way of a small page on the update website of TurboDMD Colour (docs/spotify there),
+// which passes the code on to this board. The board's address travels in "state", after a random part that is good for one go.
+// Spotify is asked only while the panel shows what is playing. A sign-in lasts six months, whatever the board does.
+#define SPOT_RETURN "https://mintysoft2026.github.io/turbodmd-colour/spotify/"
+#define SPOT_TOKEN_URL "https://accounts.spotify.com/api/token"
+#define SPOT_NOW_URL "https://api.spotify.com/v1/me/player/currently-playing?additional_types=track,episode"
+const uint32_t SPOT_LASTS = 180UL * 86400UL, SPOT_SOON = 14UL * 86400UL;
+enum { SJ_OK, SJ_REFUSED, SJ_PROBLEM, SJ_WAIT };
+String spotError, spotAccess;                                      // what is wrong, in plain words; the pass for an hour
+unsigned long spotAccessUntil = 0, spotNext = 0, spotRestUntil = 0, spotQuietAt = 0; bool spotResting = false, spotQuiet = false;
+SpotJob* spotJob = nullptr; extern bool installing;
+String spotTryState, spotTryVerifier, spotTryId; unsigned long spotTryAt = 0;      // the attempt to sign in
+uint32_t spotEnds() { return spotAt + SPOT_LASTS; }
+bool spotSignedIn() { return spotToken.length() && spotId.length() && (!timeValid() || (uint32_t)time(nullptr) < spotEnds()); }
+bool spotRanOut() { return spotAt && !spotSignedIn(); }            // signed in once, and not any more
+bool spotSoon() { return spotSignedIn() && timeValid() && spotEnds() - (uint32_t)time(nullptr) < SPOT_SOON; }
+bool spotDirect() { return featSpotify && spotSignedIn(); }
+String spotDay(uint32_t at) { time_t n = at; struct tm t; localtime_r(&n, &t); char b[32]; strftime(b, sizeof(b), "%B %Y", &t); return String((int)t.tm_mday) + " " + b; }
+String spotStatus() {
+  if (!spotSignedIn()) return spotRanOut() ? "the sign-in has run out" : "not signed in";
+  return String(featSpotify ? "on" : "off") + ", signed in until " + spotDay(spotEnds()) + (spotError.length() ? " (" + spotError + ")" : String(""));
+}
+// One request to Spotify. The certificate is always checked. rest: the seconds Spotify says to wait (429)
+int spotHttp(const char* url, const String& bearer, const String& form, String& body, int& rest) {
+  HTTPClient http; WiFiClientSecure tls;
+  tls.setCACert(UPDATE_ROOT_CAS);
+  http.setTimeout(8000); http.setConnectTimeout(6000); http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  if (!http.begin(tls, url)) return -100;
+  http.setUserAgent(PRODUCT_NAME "/" FW_VERSION);
+  const char* keep[] = {"Retry-After"}; http.collectHeaders(keep, 1);
+  int code;
+  if (form.length()) { http.addHeader("Content-Type", "application/x-www-form-urlencoded"); code = http.POST(form); }
+  else { http.addHeader("Authorization", "Bearer " + bearer); code = http.GET(); }
+  if (code == 429) { rest = http.header("Retry-After").toInt(); if (rest <= 0) rest = 60; rest = min(rest, 86400); }
+  else if (code != 204 && code > 0 && http.getSize() < 60000) body = http.getString();
+  http.end();
+  return code;
+}
+// A pass for an hour, from a code or from the sign-in. Fills in j.access, j.lasts and j.newToken
+int spotPass(SpotJob& j, const String& form) {
+  String body; int code = spotHttp(SPOT_TOKEN_URL, "", form, body, j.rest);
+  if (code == 429) return SJ_WAIT;
+  JsonDocument d; bool ok = !deserializeJson(d, body.c_str());
+  if (code == 200 && ok && d["access_token"].is<const char*>()) {
+    j.access = d["access_token"].as<const char*>(); j.newToken = d["refresh_token"] | ""; j.lasts = d["expires_in"] | 3600L; j.renewed = true;
+    return SJ_OK;
+  }
+  String e; if (ok) e = d["error"] | "";
+  if ((code == 400 || code == 401) && (e == "invalid_grant" || e == "invalid_client" || e == "unauthorized_client")) return SJ_REFUSED;
+  j.problem = code < 0 ? "No connection" : "Spotify is not working at the moment";
+  return SJ_PROBLEM;
+}
+int spotAsk(SpotJob& j) {                  // what is playing, into j.now
+  String body; int code = 0; double t0 = 0;
+  for (int go = 0; go < 2; go++) {
+    if (!j.access.length()) {
+      int r = spotPass(j, "grant_type=refresh_token&refresh_token=" + urlEncode(j.newToken.length() ? j.newToken : j.token) + "&client_id=" + urlEncode(j.id));
+      if (r != SJ_OK) return r;
+    }
+    t0 = (double)time(nullptr); body = "";
+    code = spotHttp(SPOT_NOW_URL, j.access, "", body, j.rest);
+    if (code != 401) break;
+    j.access = "";
+  }
+  if (code == 429) return SJ_WAIT;
+  if (code == 403) { j.problem = "Spotify refused. Check that the account has Premium"; return SJ_PROBLEM; }
+  JsonDocument d, f;
+  f["is_playing"] = true; f["progress_ms"] = true;
+  f["item"]["name"] = true; f["item"]["duration_ms"] = true; f["item"]["artists"][0]["name"] = true; f["item"]["show"]["name"] = true;
+  if (code != 204 && (code != 200 || (body.length() && deserializeJson(d, body.c_str(), DeserializationOption::Filter(f))))) {
+    j.problem = code < 0 ? "No connection" : "Spotify is not working at the moment"; return SJ_PROBLEM; }
+  JsonVariantConst it = d["item"]; Spot& s = j.now;
+  s.have = true; s.playing = d["is_playing"] | false; s.paused = !s.playing && !it.isNull();
+  s.track = feedClean(it["name"] | "", 60);
+  String who; for (JsonVariantConst a : it["artists"].as<JsonArrayConst>()) { if (who.length()) who += ", "; who += a["name"] | ""; }
+  if (!who.length()) who = it["show"]["name"] | "";
+  s.artist = feedClean(who.c_str(), 60);
+  s.len = (it["duration_ms"] | 0.0) / 1000; s.pos = s.len > 0 ? (d["progress_ms"] | -1000.0) / 1000 : -1;
+  s.ts = s.pts = t0; s.stale = 60; s.pat = millis();
+  return SJ_OK;
+}
+void spotTask(void* p) { SpotJob* j = (SpotJob*)p; j->result = spotAsk(*j); j->done = true; vTaskDelete(nullptr); }
+void spotKeepPass(const SpotJob& j) {
+  if (!j.renewed || !j.access.length()) return;
+  spotAccess = j.access; spotAccessUntil = millis() + (unsigned long)max(60L, j.lasts - 60) * 1000UL;
+}
+void spotEnd() { spotAccess = ""; spotToken = ""; spotError = ""; spotForget('d'); }
+void spotAskNow() {                        // the button on Home was pressed: an old song must not flash past
+  if (spot[2].have && spotStale(spot[2])) spotForget('d');
+  spotNext = millis(); spotQuiet = false;
+}
+void spotAnswer(SpotJob& j) {
+  if (j.token != spotToken || j.id != spotId) return;             // signed out, or in again, meanwhile
+  unsigned long now = millis();
+  spotKeepPass(j);
+  if (!j.access.length()) spotAccess = "";
+  if (j.newToken.length() && j.newToken != spotToken) {           // the old one stops working
+    spotToken = j.newToken; prefs.begin("runboard", false); prefs.putString("spotTok", spotToken); prefs.end();
+  }
+  if (j.result == SJ_REFUSED) {
+    spotEnd(); saveFeatures();
+    logEvent("Spotify: the sign-in has ended. Sign in again under Feeds, Built-in feeds, Spotify");
+    return;
+  }
+  if (j.result == SJ_WAIT) { spotResting = true; spotRestUntil = now + (unsigned long)max(5, j.rest) * 1000UL; j.problem = "Spotify asked the board to wait"; }
+  if (j.result != SJ_OK) {
+    if (spotError != j.problem) logEvent("Spotify: " + j.problem);
+    spotError = j.problem; spotNext = now + 30000UL; return;
+  }
+  spotError = ""; spot[2] = j.now; spotNext = now + 10000UL;
+  if (j.now.playing) {
+    spotQuiet = false;
+    if (j.now.len > 0 && j.now.pos >= 0) { double left = max(2.0, j.now.len - j.now.pos + 1); if (left < 10) spotNext = now + (unsigned long)(left * 1000); }      // the next song, as soon as it starts
+  } else if (!spotQuiet) { spotQuiet = true; spotQuietAt = now; }
+  else if (now - spotQuietAt > 180000UL) spotNext = now + 30000UL;
+}
+void serviceSpotify() {
+  if (spotJob) {
+    if (!spotJob->done) return;
+    spotAnswer(*spotJob); delete spotJob; spotJob = nullptr;
+  }
+  if (!playMode || spotSrc() != 2 || !wifiUp() || !timeValid() || installing) return;
+  unsigned long now = millis();
+  if (spotResting && (long)(now - spotRestUntil) >= 0) spotResting = false;
+  if (spotResting || (long)(now - spotNext) < 0) return;
+  spotNext = now + 10000UL;
+  spotJob = new SpotJob; spotJob->id = spotId; spotJob->token = spotToken;
+  if (spotAccess.length() && (long)(now - spotAccessUntil) < 0) spotJob->access = spotAccess;
+  if (xTaskCreatePinnedToCore(spotTask, "spotify", 10240, spotJob, 1, nullptr, 0) != pdPASS) { delete spotJob; spotJob = nullptr; spotNext = now + 30000UL; }
+}
+bool spotBusy() { return spotJob != nullptr; }      // the board's other questions to the internet wait: two secure connections at once take a lot of memory
+// ---- signing in ----
+// A Host header, if it is an address on a home network: "192.168.1.20", "turbodmd.local"
+String homeAddress(String h) {
+  h.toLowerCase(); int colon = h.indexOf(':'); String name = colon >= 0 ? h.substring(0, colon) : h;
+  if (colon >= 0) { String port = h.substring(colon + 1); if (!port.length() || port.length() > 5) return ""; for (size_t i = 0; i < port.length(); i++) if (!isDigit(port[i])) return ""; }
+  int a, b, c, d; char more;
+  if (sscanf(name.c_str(), "%3d.%3d.%3d.%3d%c", &a, &b, &c, &d, &more) == 4 && a >= 0 && b >= 0 && b < 256 && c >= 0 && c < 256 && d >= 0 && d < 256)
+    return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b > 15 && b < 32) || (a == 169 && b == 254) || (a == 100 && b > 63 && b < 128) ? h : String("");
+  if (!name.endsWith(".local") || name.length() < 7 || name.length() > 70) return "";
+  for (size_t i = 0; i + 6 < name.length(); i++) if (!isalnum((unsigned char)name[i]) && name[i] != '-') return "";
+  return h;
+}
+String randomHex(int words) { String s; char b[12]; for (int i = 0; i < words; i++) { snprintf(b, sizeof(b), "%08x", (unsigned)esp_random()); s += b; } return s; }
+String spotChallenge(const String& verifier) {      // SHA-256 in base64url, without padding
+  static const char* A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  uint8_t h[33] = {0}; mbedtls_sha256((const unsigned char*)verifier.c_str(), verifier.length(), h, 0);
+  String o; for (int i = 0; i < 33; i += 3) { uint32_t v = (uint32_t)h[i] << 16 | h[i + 1] << 8 | h[i + 2]; for (int k = 18; k >= 0; k -= 6) o += A[v >> k & 63]; }
+  return o.substring(0, 43);
+}
+// "" and the address at Spotify to send the owner to, or what is wrong
+String spotBegin(const String& typed, const String& host, String& to) {
+  String id; for (size_t i = 0; i < typed.length(); i++) if ((unsigned char)typed[i] > ' ') id += typed[i];
+  if (!id.length()) id = spotId;
+  if (!id.length()) return "Type the Client ID";
+  bool ok = id.length() >= 16 && id.length() <= 64; for (size_t i = 0; i < id.length(); i++) if (!isalnum((unsigned char)id[i])) ok = false;
+  if (!ok) return "That is not a Client ID. It is 32 letters and numbers";
+  String back = homeAddress(host); if (!back.length()) back = homeAddress(WiFi.localIP().toString());
+  if (!back.length()) return "Open this page at the board's home address first";
+  spotTryId = id; spotTryVerifier = randomHex(8); spotTryState = randomHex(4) + "~" + back; spotTryAt = millis();
+  to = "https://accounts.spotify.com/authorize?response_type=code&scope=user-read-currently-playing&code_challenge_method=S256&client_id=" + id +
+       "&redirect_uri=" + urlEncode(SPOT_RETURN) + "&state=" + urlEncode(spotTryState) + "&code_challenge=" + spotChallenge(spotTryVerifier);
+  return "";
+}
+// Back from Spotify: "" when signed in, or what went wrong
+String spotFinish(const String& code, const String& state, const String& error) {
+  if (!spotTryState.length() || millis() - spotTryAt > 900000UL || state != spotTryState) return "That sign-in is too old. Please try again";
+  spotTryState = "";                                              // good for one go only
+  if (error.length() || !code.length()) return error == "access_denied" ? "You did not agree on Spotify's page" : "Spotify did not accept the sign-in";
+  if (!timeValid()) return "The board does not know the time yet. Please try again";
+  SpotJob j; int r = spotPass(j, "grant_type=authorization_code&code=" + urlEncode(code) + "&redirect_uri=" + urlEncode(SPOT_RETURN) + "&client_id=" + spotTryId + "&code_verifier=" + spotTryVerifier);
+  if (r == SJ_WAIT) return "Spotify asked the board to wait";
+  if (r == SJ_PROBLEM) return j.problem;
+  if (r != SJ_OK || !j.newToken.length()) return "Spotify did not accept the sign-in";
+  spotEnd(); spotId = spotTryId; spotTryId = ""; spotToken = j.newToken; spotAt = (uint32_t)time(nullptr); spotResting = false; spotNext = millis();
+  spotKeepPass(j); saveFeatures();                                // featSpotify stays as it is: off until the owner says ON
+  logEvent("Spotify: signed in until " + spotDay(spotEnds()));
+  return "";
 }
 
 // ---------------- Home Assistant feeds (2.10.0) ----------------
@@ -2885,7 +3123,7 @@ String haLink(const String& typed, const String& typedToken) {
 void haForget() { feedClearSrc('h'); haListed = haConnected = haWant = false; haError = ""; haRowsKind = -1; haRows.clear(); haRows.shrink_to_fit(); haMusic = ""; memset(haCount, 0, sizeof(haCount)); }
 void serviceHa() {                         // one question at a time, so the panel keeps moving
   if (!haReady()) { if (haListed || haConnected || haError.length()) haForget(); return; }
-  if (!wifiUp() || !timeValid() || installing || liveBusyScreen()) return;
+  if (!wifiUp() || !timeValid() || installing || liveBusyScreen() || spotBusy()) return;
   unsigned long now = millis();
   if (haRows.size() && now - haRowsAt > 300000UL) { haRowsKind = -1; haRows.clear(); haRows.shrink_to_fit(); }     // a page left open long ago
   if ((haError.length() || !haListed) && (long)(now - haRetryAt) < 0) return;
@@ -3352,7 +3590,7 @@ bool checkIn() {
 }
 unsigned long nextCheckin = 90000;
 void serviceUpdateCheck() {   // every hour: note a waiting update, install it once it is old enough, or at once if it is urgent
-  if (!updateUrl.length() || !wifiUp() || liveBusyScreen()) return;
+  if (!updateUrl.length() || !wifiUp() || liveBusyScreen() || spotBusy()) return;
   if ((long)(millis() - nextUpdCheck) >= 0) { nextUpdCheck = millis() + 3600UL * 1000UL; checkForUpdate(); }
   if (updLatest.length() && (long)(millis() - nextCheckin) >= 0) { nextCheckin = millis() + 24UL * 3600UL * 1000UL; checkIn(); }
   if (urgentDue()) {
@@ -3520,6 +3758,7 @@ String diagReport() {
   auto feat = [&](const char* n, bool on, const String& e) { r += String(n) + ": " + (on ? (e.length() ? e : String("waiting for first fetch")) : String("off")) + "\n"; };
   feat("Weather", featWeather, errWx); feat("News", featNews, errNews); feat("Football", featFootball, errFoot);
   r += "Countdown: " + String(featCountdown ? cdName + " " + cdDate : String("off")) + "\n";
+  r += "Spotify: " + spotStatus() + "\n";
   r += "Updates: " + updateUrl + (autoUpdate ? " (automatic on)" : " (automatic off)") + "\n";
   r += "Last update check: " + (updErr.length() ? updErr : updLatest.length() ? "ok, latest is v" + updLatest + (updAvail ? " (available)" : " (up to date)") : String("not checked yet")) + "\n";
   r += "\nRecent events (newest last):\n";
@@ -3561,25 +3800,25 @@ String exportSettings(bool email) {               // email: only what is not as 
   if (!email || adminPass != ADMIN_PASS) secret("admin_password", adminPass);
   yes("always_clock", alwaysClock, true); num("anim_every_min", animEveryMin, 5); num("anim_speed_pct", animSpeedPct, 100);
   yes("auto_update", autoUpdate, true); num("brightness", brightnessPct(), 80);
-  yes("clock_24h", clock24, true); row("clock_colour", CLOCK_COL_NAME[clockCol], CLOCK_COL_NAME[0]); row("clock_font", CLOCK_FONT_NAME[clockFont], CLOCK_FONT_NAME[0]); num("clock_size", clockSize, 18);
+  yes("clock_24h", clock24, true); row("clock_colour", colExport(clockCol, CLOCK_COL_KEY, CLOCK_COL_NAME), CLOCK_COL_NAME[0]); row("clock_font", CLOCK_FONT_NAME[clockFont], CLOCK_FONT_NAME[0]); num("clock_size", clockSize, 18);
   row("colour_mode", COLOUR_NAMES[constrain(colourMode, 0, 2)], COLOUR_NAMES[0]); num("colour_red_pct", redGain, 100); num("colour_green_pct", greenGain, 0);
   row("corner_clock_size", clockLarge ? "large" : "regular", "regular"); row("countdown_date", cdDate, "2027-12-25"); row("countdown_name", cdName, "CHRISTMAS");
   row("dark_from", hm(darkFrom), "00:00"); yes("dark_on", darkOn, false); row("dark_to", hm(darkTo), "08:00");
-  yes("feat_countdown", featCountdown, false); yes("feat_feed", featFeed, false); yes("feat_football", featFootball, false); yes("feat_news", featNews, false); yes("feat_weather", featWeather, false);
+  yes("feat_countdown", featCountdown, false); yes("feat_feed", featFeed, false); yes("feat_football", featFootball, false); yes("feat_news", featNews, false); yes("feat_spotify", featSpotify, false); yes("feat_weather", featWeather, false);
   row("feed_groups_off", feedGroupsOff, "\n"); row("feed_items_off", feedItemsOff, "\n"); if (!email) row("feed_items_seen", feedSeen, "\n"); row("feed_prefix", feedPrefix, FEED_DEFAULT_PREFIX);
   yes("flip_effect", flipEffect, false); num("flip_ms", flipMs, 60); num("flip_steps", flipSteps, 12);
   secret("football_key", fbKey); yes("football_on", fbOn, false);
   row("ha_groups_removed", haKindsGone, "\n"); yes("ha_linked", haLinked, false); row("ha_names", haNames, "\n"); row("ha_on", haOn, "\n"); row("ha_removed", haGone, "\n"); secret("ha_token", haToken); row("ha_url", exportAddress(haUrl), "");
   num("hold_min", holdMin, 10); row("hostname", hostName, DEFAULT_HOSTNAME);
   static const char* const UNIT[3] = {"minutes", "hours", "forever"};
-  row("msg_as", wmSetAs ? "vestaboard" : "dmd", "dmd"); row("msg_colour", WM_COL_NAME[wmSetCol], WM_COL_NAME[2]); row("msg_font", WM_FONT_NAME[wmSetFont], WM_FONT_NAME[1]);
+  row("msg_as", wmSetAs ? "vestaboard" : "dmd", "dmd"); row("msg_colour", colExport(wmSetCol, WM_COL_KEY, WM_COL_NAME), WM_COL_NAME[2]); row("msg_font", WM_FONT_NAME[wmSetFont], WM_FONT_NAME[1]);
   num("msg_hold_n", wmHoldN, 30); row("msg_hold_unit", UNIT[wmHoldUnit], UNIT[0]); row("msg_size", WM_SIZE_NAME[wmSetSize], WM_SIZE_NAME[1]);
-  row("msg_vestaboard_colour", VB_COL_NAME[vbSetCol], VB_COL_NAME[0]); row("msg_vestaboard_strategy", VB_STRAT_NAME[vbSetStrat], VB_STRAT_NAME[0]);
+  row("msg_vestaboard_colour", colExport(vbSetCol, VB_COL_KEY, VB_COL_NAME), VB_COL_NAME[0]); row("msg_vestaboard_strategy", VB_STRAT_NAME[vbSetStrat], VB_STRAT_NAME[0]);
   row("mqtt_host", mqHost, ""); secret("mqtt_password", mqPass); num("mqtt_port", mqPort, 1883); row("mqtt_user", mqUser, "");
   row("news_url", exportAddress(newsUrl), "https://feeds.bbci.co.uk/news/rss.xml"); yes("note_follow", noteFollow, true);
   { String o; for (int i = 0; i < ordN; i++) { if (i) o += ", "; o += ORD_NAMES[ordKindIndex(ordKind[i])]; o += " "; o += String(ordSecs[i]); } row("order", o, "Clock 45, Animations 45"); }
   yes("panel_inverted", invertData, false); num("panel_latch_blanking", latBlank, 4); row("panel_picture", PANEL_PIC[panelPic], PANEL_PIC[0]); yes("panel_swap", swapPanels, false); num("panel_signal_speed_mhz", clkMHz, 8); yes("panel_signal_timing", clkPhase, true);
-  row("playing_for", PLAY_NAMES[playFor], PLAY_NAMES[0]); row("skip_version", skipVer, ""); num("splash_secs", splashSecs, 3); yes("splash_on", splashOn, true); yes("spotify_h", spotH, false); yes("spotify_m", spotM, true);
+  row("playing_for", PLAY_NAMES[playFor], PLAY_NAMES[0]); row("skip_version", skipVer, ""); num("splash_secs", splashSecs, 3); yes("splash_on", splashOn, true); num("spotify_at", (long)spotAt, 0); yes("spotify_h", spotH, false); row("spotify_id", spotId, ""); yes("spotify_m", spotM, true); secret("spotify_token", spotToken);
   row("timezone", tzName, "Europe/London"); row("update_url", exportAddress(updateUrl), DEFAULT_UPDATE_URL); yes("update_verify", updateVerify, true); yes("use_ha", useHa, false);
   row("weather_lat", wxLat, "51.51"); row("weather_lon", wxLon, "-0.13"); row("weather_place", wxPlace, "LONDON"); secret("wifi_password", wifiPass);
   if (email && !size) r += "(none)\n";
@@ -4029,7 +4268,7 @@ extern const char* const IC_LIST; extern const char* const IC_BIN; extern const 
 String oneHead(const String& title, const char* active, const char* backHref = nullptr, const String& backName = "", const String& msg = "", bool heading = true);
 String clockSummary() {
   String zone = tzName.substring(tzName.lastIndexOf('/') + 1); zone.replace("_", " ");
-  return String(CLOCK_FONT_NAME[clockFont]) + " " + String(clockNearestSize(clockFont, clockSize)) + " &middot; " + CLOCK_COL_NAME[clockCol] + " &middot; " + (clock24 ? "24h" : "12h") + " &middot; " + zone;
+  return String(CLOCK_FONT_NAME[clockFont]) + " " + String(clockNearestSize(clockFont, clockSize)) + " &middot; " + colName(clockCol, CLOCK_COL_NAME) + " &middot; " + (clock24 ? "24h" : "12h") + " &middot; " + zone;
 }
 void handleDisplayPage() {       // Settings > Board setup: brightness and the dark period
   if (!adminOk()) return;
@@ -4115,11 +4354,11 @@ const int BUTTON_PER_PAGE = 4;           // and with a button or a search box as
 const int GROUPS_PER_PAGE = 6;           // Mintyserver's groups, in lower rows: seven fit when there is no Previous and Next
 const int SEARCH_FROM = 12;              // a group with more readings than this gets a search box
 // The board's own feeds, in the order they are listed
-const int BI_N = 4;
-enum { BI_WEATHER, BI_NEWS, BI_FOOT, BI_COUNT };
-const char* const BI_NAME[BI_N]  = {"Weather", "News", "Football", "Countdown"};
-const char* const BI_ICON[BI_N]  = {IC_SUN, IC_NEWS, IC_BALL, IC_CAL};
-bool* featPtr(int i) { bool* f[BI_N] = {&featWeather, &featNews, &featFootball, &featCountdown}; return f[i]; }
+const int BI_N = 5;
+enum { BI_WEATHER, BI_NEWS, BI_FOOT, BI_COUNT, BI_SPOT };
+const char* const BI_NAME[BI_N]  = {"Weather", "News", "Football", "Countdown", "Spotify"};
+const char* const BI_ICON[BI_N]  = {IC_SUN, IC_NEWS, IC_BALL, IC_CAL, IC_MUSIC};
+bool* featPtr(int i) { bool* f[BI_N] = {&featWeather, &featNews, &featFootball, &featCountdown, &featSpotify}; return f[i]; }
 // "" when the feed is fully set up, otherwise the few words shown beside its grey OFF
 String biNeeds(int i) {
   switch (i) {
@@ -4127,6 +4366,7 @@ String biNeeds(int i) {
     case BI_NEWS: if (!newsUrl.startsWith("http://") && !newsUrl.startsWith("https://")) return "Needs a feed address"; break;
     case BI_FOOT: if (!fbKey.length()) return "Needs a football-data.org key"; break;
     case BI_COUNT: if (countdownDays() < 0) return "Needs a date"; break;
+    case BI_SPOT: if (!spotSignedIn()) return spotRanOut() ? "Sign in again" : "Needs signing in"; break;
   }
   return "";
 }
@@ -4136,7 +4376,12 @@ int biState(int i) { return biNeeds(i).length() ? 2 : *featPtr(i) ? 1 : 0; }
 String biStatus(int i, bool& bad) {
   bad = false;
   String need = biNeeds(i);
-  if (need.length()) return need;
+  if (need.length()) { bad = i == BI_SPOT && spotRanOut(); return need; }
+  if (i == BI_SPOT) {
+    if (spotSoon()) { bad = true; return "Sign in again by " + spotDay(spotEnds()); }
+    if (featSpotify && spotError.length()) { bad = true; return spotError; }
+    return featSpotify ? "Button on Home" : "No button on Home";
+  }
   const String* err[3] = {&errWx, &errNews, &errFoot};
   if (i < 3 && *featPtr(i)) {
     bool failing = err[i]->length() && !err[i]->startsWith("ok");
@@ -4243,7 +4488,7 @@ void handleFeedsBuiltin() {
   String h = feedsHead("Built-in feeds", "/feeds", "Feeds") + "<div class=stack>";
   for (int i = 0; i < BI_N; i++) {
     bool bad; String st = biStatus(i, bad);
-    if (!bad && i != BI_FOOT && *featPtr(i) && !orderHas('b')) { st = NOT_LISTED; bad = true; }      // it is on, and the panel still never shows it
+    if (!bad && i != BI_FOOT && i != BI_SPOT && *featPtr(i) && !orderHas('b')) { st = NOT_LISTED; bad = true; }      // it is on, and the panel still never shows it
     h += feedRow(BI_ICON[i], BI_NAME[i], esc(st), "/feeds/set?f=" + String(i), biState(i), "b:" + String(i), here, bad ? "st-bad" : "");
   }
   server.send(200, "text/html", h + "</div>" + feedsFoot());
@@ -4277,6 +4522,46 @@ void sendFeedSet(int i, const String& msg) {
   }
   server.send(200, "text/html", h + sendButton() + "</form>" + feedsFoot());
 }
+// ---- Spotify, asked directly (2.19.0) ----
+void feedsChanged(); bool sessionOk();
+void sendSpotify(const String& msg, const String& typed) {
+  const char* here = "/feeds/set?f=4"; bool in = spotSignedIn();
+  String h = feedsHead("Spotify", "/feeds/builtin", "Built-in feeds", msg);
+  if (in) {
+    bool err = featSpotify && spotError.length();
+    h += String("<p class=pillrow><span class='pill ") + (err || spotSoon() ? "bad" : "ok") + "'>" + (err ? spotError : "Signed in until " + spotDay(spotEnds())) + "</span></p>";
+  } else if (spotRanOut()) h += F("<p class=pillrow><span class='pill bad'>Spotify asks you to sign in again every six months</span></p>");
+  h += String("<form method=post action='") + here + "' class=f data-whole>";
+  if (!in) {
+    h += F("<label><span>Redirect URI</span><div style='display:flex;gap:8px'><input id=ru readonly value='" SPOT_RETURN "' style='flex:1;min-width:0'><button type=button class=alt id=cp style='flex:none'>Copy</button></div></label>");
+    h += fField("Client ID" + infoI("<b>How to get a Client ID</b><br>You need Spotify Premium.<br>1. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
+           "2. Press Create app. Any name and description will do.<br>3. Copy the Redirect URI from this page into it, tick Web API and save.<br>4. Copy the app's Client ID and paste it here."),
+         "spotId", typed.length() ? typed.substring(0, 80) : spotTryId.length() ? spotTryId : spotId, "text", "autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80");
+  }
+  h += sendButton(in ? "Sign in again" : "Sign in to Spotify") + "</form>";
+  if (in) h += String("<form method=post action='") + here + "'><input type=hidden name=a value=out><button class=lineb>Sign out of Spotify</button></form>";
+  else h += F("<script>document.getElementById('cp').onclick=function(){var r=document.getElementById('ru'),b=this;r.focus();r.select();r.setSelectionRange(0,999);"
+              "var ok=false;try{ok=document.execCommand('copy')}catch(x){}b.textContent=ok?'Copied':'Copy';setTimeout(function(){b.textContent='Copy'},2000)}</script>");
+  server.send(200, "text/html", h + feedsFoot());
+}
+void spotifySave() {
+  if (server.arg("a") == "out") {
+    spotEnd(); spotAt = 0; spotTryId = ""; featSpotify = false; logEvent("Spotify: signed out");
+    feedsChanged(); redirectTo("/feeds/set?f=4"); return;
+  }
+  String to, msg = spotBegin(server.arg("spotId"), server.hostHeader(), to);
+  if (msg.length()) sendSpotify(msg, server.arg("spotId")); else redirectTo(to.c_str());
+}
+// Back from Spotify, by way of the page on the update website. Anyone may open this address: it does nothing without the random
+// "state" of a sign-in started on this board. The browser that comes back may not be the one that is signed in here (a board on an
+// iPhone's Home Screen opens Spotify in Safari), so it gets a page that needs no board password.
+void handleSpotifyBack() {
+  if (installing) { server.send(503, "text/plain", "The board is installing an update. Try again in a minute."); return; }
+  String msg = spotFinish(server.arg("code").substring(0, 2000), server.arg("state").substring(0, 300), server.arg("error").substring(0, 60));
+  if (!msg.length() && sessionOk()) { redirectTo("/feeds/builtin"); return; }                  // where its ON/OFF button is
+  server.send(200, "text/html", pageHead("Spotify", "", false) + "<p>" + (msg.length() ? esc(msg) + "." : String("You are signed in. Now switch Spotify on under Built-in feeds.")) +
+              "</p><p><a href='" + (msg.length() ? "/feeds/set?f=4" : "/feeds/builtin") + "'>Back to " PRODUCT_NAME "</a></p>" + pageFoot(false));
+}
 int feedSetIndex() { String f = server.arg("f"); int i = f.length() == 1 ? f[0] - '0' : -1; return i >= 0 && i < BI_N ? i : -1; }
 void handleFeedSetPage() {
   if (!adminOk()) return;
@@ -4284,6 +4569,7 @@ void handleFeedSetPage() {
   if (i < 0) { redirectTo("/feeds/builtin"); return; }
   String town = server.arg("town").substring(0, 60); town.trim();
   if (i == BI_WEATHER && town.length()) { sendPlaces(town); return; }
+  if (i == BI_SPOT) { sendSpotify("", ""); return; }
   sendFeedSet(i, "");
 }
 void feedsChanged() {
@@ -4299,6 +4585,7 @@ void handleFeedSetSave() {
   if (!adminOk()) return;
   int i = feedSetIndex();
   if (i < 0) { redirectTo("/feeds/builtin"); return; }
+  if (i == BI_SPOT) { spotifySave(); return; }
   auto s = [&](const char* n, String& dst) { if (server.hasArg(n)) { dst = server.arg(n); dst.trim(); } };
   switch (i) {
     case BI_WEATHER: s("wxLat", wxLat); s("wxLon", wxLon); s("wxPlace", wxPlace); wxPlace.toUpperCase(); break;
@@ -4760,10 +5047,7 @@ void handleClockPage() {
        "<div class=mled style='aspect-ratio:128/32'><img id=cp alt='The clock as it is set up'></div>"
        "<div class=cap>Time format</div><div class=rad><label><input type=radio name=h24 value=0" + String(clock24 ? "" : " checked") + "> 12h clock</label>"
        "<label><input type=radio name=h24 value=1" + String(clock24 ? " checked" : "") + "> 24h clock</label></div>"
-       "<label><span>Clock digits colour</span><div class=csel><input type=hidden name=colour value=" + CLOCK_COL_KEY[clockCol] + ">"
-       "<button type=button class=cbtn id=cb aria-haspopup=listbox><i style='background:" + CLOCK_COL_CSS[clockCol] + "'></i><span>" + CLOCK_COL_NAME[clockCol] + "</span><b></b></button><div class=cmenu id=cm hidden>";
-  for (int i = 0; i < CLOCK_COL_N; i++) h += String("<button type=button data-v=") + CLOCK_COL_KEY[i] + " data-c='" + CLOCK_COL_CSS[i] + "'><i style='background:" + CLOCK_COL_CSS[i] + "'></i>" + CLOCK_COL_NAME[i] + "</button>";
-  h += "</div></div></label><div class=two><label><span>Font</span>" + selOpts("font", CLOCK_FONT_KEY, CLOCK_FONT_NAME, CLOCK_FONT_N, clockFont) + "</label><label><span>Size</span><select name=size>";
+       "<label><span>Clock digits colour</span>" + colSelect("colour", "cb", "cm", clockCol, CLOCK_COL_N, CLOCK_COL_KEY, CLOCK_COL_NAME, CLOCK_COL_CSS) + "</label><div class=two><label><span>Font</span>" + selOpts("font", CLOCK_FONT_KEY, CLOCK_FONT_NAME, CLOCK_FONT_N, clockFont) + "</label><label><span>Size</span><select name=size>";
   for (int i = 0; i < 3; i++) { int v = CLOCK_SIZES[clockFont][i]; if (v) h += "<option" + String(v == size ? " selected>" : ">") + String(v) + "</option>"; }
   h += "</select></label></div><label><span>Time zone</span><select name=tz>";
   for (int i = 0; i < TZ_N; i++) h += String("<option value=\"") + TZ_ZONES[i].name + "\"" + (tzName == TZ_ZONES[i].name ? " selected" : "") + ">" + TZ_ZONES[i].label + "</option>";
@@ -4792,7 +5076,7 @@ void handleClockSave() {
   if (!adminOk()) return;
   if (server.hasArg("h24")) {
     clock24 = server.arg("h24") == "1";
-    clockCol = wmIndex(server.arg("colour"), CLOCK_COL_KEY, CLOCK_COL_N, clockCol);
+    clockCol = colRead(server.arg("colour"), CLOCK_COL_KEY, CLOCK_COL_N, clockCol);
     int font = wmIndex(server.arg("font"), CLOCK_FONT_KEY, CLOCK_FONT_N, -1);
     if (font >= 0) { clockFont = font; clockSize = clockNearestSize(font, server.hasArg("size") ? (int)server.arg("size").toInt() : clockSize); }
   }
@@ -4804,7 +5088,7 @@ void handleClockSave() {
 }
 void handleClockPreview() {       // the clock with the choices on the page, before they are saved
   if (!adminOk()) return;
-  int font = wmIndex(server.arg("f"), CLOCK_FONT_KEY, CLOCK_FONT_N, 0), col = wmIndex(server.arg("c"), CLOCK_COL_KEY, CLOCK_COL_N, 0);
+  int font = wmIndex(server.arg("f"), CLOCK_FONT_KEY, CLOCK_FONT_N, 0), col = colRead(server.arg("c"), CLOCK_COL_KEY, CLOCK_COL_N, 0);
   int size = clockNearestSize(font, server.hasArg("z") && server.arg("z").toInt() > 0 ? (int)server.arg("z").toInt() : 18);
   std::vector<uint8_t> levels(W * H, 0);
   clockPaint(levels.data(), clockText(server.arg("h") != "0").c_str(), font, size, col, false);
@@ -5053,19 +5337,12 @@ void handleMessagePage() {
        "<div class=rad><span>Send as</span><label><input type=radio name=as value=dmd" + (vesta ? "" : " checked") + "> DMD</label>"
        "<label><input type=radio name=as value=vesta" + (vesta ? " checked" : "") + "> Vestaboard</label><button type=button class=ibtn id=hi aria-label='About DMD and Vestaboard'>" + svgIcon(IC_INFO) + "</button></div>"
        "<div id=dmd><div class=two><label><span>Font</span>" + selOpts("font", WM_FONT_KEY, WM_FONT_NAME, WM_FONTS, font) + "</label><label><span>Text size</span>" +
-       selOpts("size", WM_SIZE_KEY, WM_SIZE_NAME, WM_SIZES, size) + "</label></div><div class=two><label><span>Colour</span><div class=csel>"
-       "<input type=hidden name=colour id=mc value=" + WM_COL_KEY[col] + "><button type=button class=cbtn id=cb aria-haspopup=listbox><i style='background:" + WM_COL_HEX[col] +
-       "'></i><span>" + WM_COL_NAME[col] + "</span><b></b></button><div class=cmenu id=cm hidden>";
-  for (int i = 0; i < WM_COLS; i++) h += String("<button type=button data-v=") + WM_COL_KEY[i] + " data-c='" + WM_COL_HEX[i] + "'><i style='background:" + WM_COL_HEX[i] + "'></i>" + WM_COL_NAME[i] + "</button>";
-  h += "</div></div></label><label><span>Display message for</span><span class=pair>" + selNumber("hold_n", holdN) + selOpts("hold_unit", HU_KEY, HU_NAME, 3, holdU) + "</span></label></div></div>"
+       selOpts("size", WM_SIZE_KEY, WM_SIZE_NAME, WM_SIZES, size) + "</label></div><div class=two><label><span>Colour</span>" + colSelect("colour", "cb", "cm", col, WM_COLS, WM_COL_KEY, WM_COL_NAME, WM_COL_HEX) +
+       "</label><label><span>Display message for</span><span class=pair>" + selNumber("hold_n", holdN) + selOpts("hold_unit", HU_KEY, HU_NAME, 3, holdU) + "</span></label></div></div>"
        "<div id=vb hidden><div class=drow><b>Virtual flip flaps</b><input type=hidden name=flap value=" + (flap ? "1><button type=button class='oo on'>ON" : "0><button type=button class='oo off'>OFF") + "</button></div>"
        "<div class=two><label><span>Transition</span>" + selOpts("strategy", VB_STRAT_KEY, VB_STRAT_NAME, VB_STRATS, strat) + "</label>"
        "<label><span>Show a message for</span>" + selMinutes("vmin", vmin) + "</label></div>"
-       "<label><span>Text colour</span><div class=csel><input type=hidden name=vcolour value=" + VB_COL_KEY[vcol] + ">"
-       "<button type=button class=cbtn id=vcb aria-haspopup=listbox><i style='background:" + VB_COL_HEX[vcol] + "'></i><span>" + VB_COL_NAME[vcol] + "</span><b></b></button>"
-       "<div class=cmenu id=vcm hidden>";
-  for (int i = 0; i < VB_COLS; i++) h += String("<button type=button data-v=") + VB_COL_KEY[i] + " data-c='" + VB_COL_HEX[i] + "'><i style='background:" + VB_COL_HEX[i] + "'></i>" + VB_COL_NAME[i] + "</button>";
-  h += "</div></div></label></div>"
+       "<label><span>Text colour</span>" + colSelect("vcolour", "vcb", "vcm", vcol, VB_COLS, VB_COL_KEY, VB_COL_NAME, VB_COL_HEX) + "</label></div>"
        "<div class=mled id=ml style='aspect-ratio:128/32'><img id=mp alt=Preview></div>"
        "<div class=actbar><a class=slim href=/message/scheduled>Scheduled messages &middot; " + String((int)wmWaiting.size()) + " of " + String(WM_MAX_WAITING) + " waiting &rsaquo;</a>"
        "<div class=two2><button type=button class='send sec' id=sl>Schedule</button><button type=button class=send id=sb>Send now</button></div></div>"
@@ -5075,7 +5352,7 @@ void handleMessagePage() {
        "</label><label class=w-at><span>&nbsp;</span><input type=time name=at_t value='" + fmtHHMM(atMin) + "'></label><label class=w-at><span>&nbsp;</span>" + selOpts("at_day", DAY_KEY, DAY_NAME, 2, atDay) + "</label></div><button class=send>Schedule</button></div>"
        "<div class=sheet id=hs hidden><div class=title>DMD or Vestaboard</div>"
        "<p><b>DMD</b> shows a message of up to " + String(WM_MAX_TEXT) + " characters in the colour you choose. A long one scrolls.</p>"
-       "<p><b>Vestaboard</b> shows a green, red or amber message on a virtual flip-flap board, up to 3 rows of 15 characters.</p>"
+       "<p><b>Vestaboard</b> shows a message on a virtual flip-flap board, up to 3 rows of 15 characters.</p>"
        "<button type=button class=wide id=hc>Close</button></div></form>";
   // The page's own script: the picture follows the choices, the colour list opens and closes, and
   // holding the button for half a second turns Send now into Schedule, as before 2.11.0 had a button for it.
@@ -5133,7 +5410,7 @@ void handleMessageSend() {
   uint32_t at = sendTime();
   if (server.arg("as") == "vesta") {             // as a Vestaboard (2.6.0)
     if (!vbFits(text)) { redirectTo("/message"); return; }
-    WSched v; v.flap = server.arg("flap") == "1"; v.strat = wmIndex(server.arg("strategy"), VB_STRAT_KEY, VB_STRATS, 0); v.vcol = wmIndex(server.arg("vcolour"), VB_COL_KEY, VB_COLS, 0);
+    WSched v; v.flap = server.arg("flap") == "1"; v.strat = wmIndex(server.arg("strategy"), VB_STRAT_KEY, VB_STRATS, 0); v.vcol = colRead(server.arg("vcolour"), VB_COL_KEY, VB_COLS, 0);
     int vmin = constrain((int)server.arg("vmin").toInt(), 1, 999);
     wmSetAs = 1; flipEffect = v.flap; vbSetStrat = v.strat; vbSetCol = v.vcol; holdMin = vmin; saveSettings(); saveFeatures();
     v.id = v.at = 0; v.holdS = (uint32_t)vmin * 60UL; v.text = text; v.font = wmSetFont; v.size = wmSetSize; v.col = wmSetCol; v.as = 1;
@@ -5146,7 +5423,7 @@ void handleMessageSend() {
     showVestaMessage(text, v.flap, v.strat, v.vcol, (uint32_t)vmin * 60UL);
     redirectHome(); return;
   }
-  int font = wmIndex(server.arg("font"), WM_FONT_KEY, WM_FONTS, 1), size = wmIndex(server.arg("size"), WM_SIZE_KEY, WM_SIZES, 1), col = wmIndex(server.arg("colour"), WM_COL_KEY, WM_COLS, 2);
+  int font = wmIndex(server.arg("font"), WM_FONT_KEY, WM_FONTS, 1), size = wmIndex(server.arg("size"), WM_SIZE_KEY, WM_SIZES, 1), col = colRead(server.arg("colour"), WM_COL_KEY, WM_COLS, 2);
   String unit = server.arg("hold_unit");
   int holdU = unit == "hours" ? 1 : unit == "forever" ? 2 : 0, n = constrain((int)server.arg("hold_n").toInt(), 1, 999);
   uint32_t holdS = holdU == 2 ? 0 : (uint32_t)n * (holdU == 1 ? 3600UL : 60UL);
@@ -5164,7 +5441,7 @@ void handleMessagePreview() {        // still: the panel itself. Scrolling: the 
   if (!adminOk()) return;
   if (server.arg("as") == "vesta") {           // the 3 x 15 tiles as the panel will show them
     uint8_t b[ROWS][COLS]; textToBoard(server.arg("t").substring(0, WM_MAX_TEXT), b);
-    int vcol = wmIndex(server.arg("c"), VB_COL_KEY, VB_COLS, 0), stride = (W + 7) / 8;
+    int vcol = colRead(server.arg("c"), VB_COL_KEY, VB_COLS, 0), stride = (W + 7) / 8;
     std::vector<uint8_t> bits(stride * H, 0);
     for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
       uint8_t code = b[r][c]; const uint8_t* g = GLYPH[code < 63 ? code : 0];
@@ -5172,17 +5449,19 @@ void handleMessagePreview() {        // still: the panel itself. Scrolling: the 
       for (int col = 0; col < 5; col++) for (int row = 0; row < 7; row++)
         if (g[col] >> row & 1) bits[(gy + row) * stride + (gx + col) / 8] |= 0x80 >> ((gx + col) & 7);
     }
-    sendBmp1(bits.data(), W, stride, NOTE_PAL[VB_COL_PAL[vcol]][0], NOTE_PAL[VB_COL_PAL[vcol]][1]);
+    uint8_t red, green; colLevels(vcol, VB_COL_PAL, red, green);
+    sendBmp1(bits.data(), W, stride, red, green);
     return;
   }
-  int font = wmIndex(server.arg("f"), WM_FONT_KEY, WM_FONTS, 1), size = wmIndex(server.arg("z"), WM_SIZE_KEY, WM_SIZES, 1), col = wmIndex(server.arg("c"), WM_COL_KEY, WM_COLS, 2);
+  int font = wmIndex(server.arg("f"), WM_FONT_KEY, WM_FONTS, 1), size = wmIndex(server.arg("z"), WM_SIZE_KEY, WM_SIZES, 1), col = colRead(server.arg("c"), WM_COL_KEY, WM_COLS, 2);
   WLayout l = wmLayout(server.arg("t").substring(0, WM_MAX_TEXT), font, size);
   int w = l.scroll && !server.hasArg("crop") ? constrain(l.stripW, W, WM_STRIP_MAX) : W, stride = (w + 7) / 8;
   std::vector<uint8_t> bits(stride * H, 0);
   wmBits = bits.data(); wmBitsW = w; wmBitsStride = stride; wmPlot = wmPlotBits;
   wmDraw(l, font, size, 0, w);
   wmBits = nullptr;
-  sendBmp1(bits.data(), w, stride, NOTE_PAL[WM_COL_PAL[col]][0], NOTE_PAL[WM_COL_PAL[col]][1]);
+  uint8_t red, green; colLevels(col, WM_COL_PAL, red, green);
+  sendBmp1(bits.data(), w, stride, red, green);
 }
 String whenText(uint32_t at) {
   time_t a = at, n = time(nullptr), tm_ = n + 86400; struct tm ta, tn, tt; localtime_r(&a, &ta); localtime_r(&n, &tn); localtime_r(&tm_, &tt);
@@ -5199,8 +5478,8 @@ void handleScheduledPage() {
   if (!adminOk()) return;
   String h = oneHead("Scheduled messages", "/", "/message", "Display a message");
   for (auto& m : wmWaiting) {
-    String q = m.as ? "as=vesta&t=" + urlEncode(m.text) + "&c=" + VB_COL_KEY[m.vcol]
-                    : "t=" + urlEncode(m.text) + "&f=" + WM_FONT_KEY[m.font] + "&z=" + WM_SIZE_KEY[m.size] + "&c=" + WM_COL_KEY[m.col] + "&crop=1";
+    String q = m.as ? "as=vesta&t=" + urlEncode(m.text) + "&c=" + urlEncode(colKey(m.vcol, VB_COL_KEY))
+                    : "t=" + urlEncode(m.text) + "&f=" + WM_FONT_KEY[m.font] + "&z=" + WM_SIZE_KEY[m.size] + "&c=" + urlEncode(colKey(m.col, WM_COL_KEY)) + "&crop=1";
     h += "<div class=sched><div class=l><img style='aspect-ratio:128/32' src='/message/preview.bmp?" + q + "' alt=\"" + esc(m.text) + "\"><small>" + whenText(m.at) +
          " &middot; " + holdText(m.holdS) + "</small></div><a class='btn alt' href='/message?edit=" + String(m.id) + "'>Edit</a>"
          "<form method=post action=/message/cancel><input type=hidden name=id value=" + String(m.id) + "><button class=bad>Remove</button></form></div>";
@@ -5767,6 +6046,7 @@ void setup() {
   server.on("/feeds/group", HTTP_GET, []() { redirectTo("/feeds/builtin"); });      // Sport and Travel, before 2.10.0
   server.on("/feeds/set", HTTP_GET, handleFeedSetPage);
   server.on("/feeds/set", HTTP_POST, handleFeedSetSave);
+  server.on("/spotify", HTTP_GET, handleSpotifyBack);
   server.on("/feeds/source", HTTP_GET, handleFeedsSource);
   server.on("/feeds/source", HTTP_POST, handleHaLink);
   server.on("/feeds/readings", HTTP_GET, handleFeedsReadings);
@@ -5831,6 +6111,7 @@ void loop() {
   serviceImprov();
   serviceWifi();
   serviceMqtt();
+  serviceSpotify();
   serviceHa();
   serviceLiveFetch();
   serviceUpdateCheck();

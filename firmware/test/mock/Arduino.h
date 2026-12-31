@@ -113,6 +113,7 @@ struct WebServer {
   String arg(const char* n) { auto it = args.find(n); return it == args.end() ? String("") : String(it->second); }
   bool hasArg(const char* n) { return args.count(n); }
   String header(const char* n) { return String(headers[n]); }
+  String hostHeader() { return String(headers["Host"]); }
   void onNotFound_dummy() {}
   bool authOk = true;   // test hook: false = no HTTP Basic sign-in sent
   bool authenticate(const char*, const char*) { return authOk; }
@@ -164,13 +165,20 @@ inline std::map<std::string, std::string> g_lastHeaders;
 #define HTTPC_DISABLE_FOLLOW_REDIRECTS 0
 inline std::vector<std::string> g_asked;   // test hook: every address asked for
 inline std::string g_lastPostUrl, g_lastPostBody;   // test hook: the last POST (the daily check-in)
+inline int g_posts = 0; inline std::string g_retryAfter;
+// a task runs at once on the PC, or (g_taskHeld) when the test says so
+inline bool g_taskHeld = false; inline std::function<void()> g_task;
+#define pdPASS 1
+inline int xTaskCreatePinnedToCore(void (*f)(void*), const char*, int, void* p, int, void*, int) { if (g_taskHeld) g_task = [=] { f(p); }; else f(p); return pdPASS; }
+inline void vTaskDelete(void*) {}
 inline bool g_httpNoSize = false;   // test hook: the server did not say how big the file is
 struct HTTPClient {
   std::string url; Stream st;
   void setTimeout(int) {} void setConnectTimeout(int) {} void useHTTP10(bool) {} void setFollowRedirects(int) {} void setUserAgent(const char*) {}
   bool begin(WiFiClient&, const String& u) { url = u.s; return true; } bool begin(WiFiClientSecure&, const String& u) { url = u.s; return true; }
   void addHeader(const char* n, const String& v) { g_lastHeaders[n] = v.s; }
-  int POST(const String& body) { g_lastPostUrl = url; g_lastPostBody = body.s; auto it = g_web.find(url); return it == g_web.end() ? -1 : it->second.first; }
+  int POST(const String& body) { g_lastPostUrl = url; g_lastPostBody = body.s; g_posts++; auto it = g_web.find(url); if (it == g_web.end()) return -1; st.data = it->second.second; st.pos = 0; return it->second.first; }
+  void collectHeaders(const char**, size_t) {} String header(const char*) { return String(g_retryAfter); } String getString() { return String(st.data); }
   int GET() { g_asked.push_back(url); auto it = g_web.find(url); if (it == g_web.end()) return -1; st.data = it->second.second; st.pos = 0; return it->second.first; }
   Stream& getStream() { return st; } int getSize() { return g_httpNoSize ? -1 : (int)st.data.size(); } void end() {}
   bool connected() { return st.pos < st.data.size(); }
