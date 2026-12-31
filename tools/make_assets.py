@@ -200,9 +200,9 @@ def fonts_h():
 # family.css and tabs.js are shared with TurboDMD Colour and must be the same files, byte for byte, in both
 # repositories. When one changes, change it in both and put the new SHA-256 here and in
 # turbodmd-colour/tests/test_family.py.
-FAMILY_CSS_SHA256 = "8a3225676813ac90d9d2108b0c8fd8cc42d5649cc04656d50d4f77efe8fa12a6"
+FAMILY_CSS_SHA256 = "b250499371a98084d8f50094bfa00ea5251c17000ae810b593f6ee5446521e9d"
 
-TABS_JS_SHA256 = "a193fafea113d234224e76acce40d1c5d63d2c2dd444c2fa871f3032a306c792"
+TABS_JS_SHA256 = "dba949e0db98b08a8800a03e70b176c275e2cc2d4007e924b25ccbc55f691377"
 
 
 def main():

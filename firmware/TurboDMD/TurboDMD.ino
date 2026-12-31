@@ -164,10 +164,11 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.19.0 = Spotify asked directly, with the owner's own Spotify app, for boards without Mintyserver or Home Assistant
 // 2.20.0 = Custom..., any mix of the red and green lights, at the end of every colour drop-down
 // 2.21.0 = Spotify Now Playing: the steps and a picture on its page, a Time bar switch, Disconnect; a custom colour shows in the picture at once
-#define FW_VERSION "2.21.0"
+// 2.22.0 = Mini clock size Adaptive; text colours for the mini clock, News, Countdown and Spotify, with a picture on their pages; no colour too dark to see
+#define FW_VERSION "2.22.0"
 // What the Firmware update page lists under the version that is running: the "## Summary" of its release
 // notes, word for word (a test compares them), so the page needs no internet for it.
-const char* const WHATS_NEW[] = {"A simpler Spotify page with a time bar switch", "Custom colours show in the picture as you pick"};
+const char* const WHATS_NEW[] = {"An Adaptive size for the mini clock", "Text colours for the mini clock and more feeds", "Pictures of the panel on more pages", "Pages fit better on small phones"};
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -462,12 +463,21 @@ const uint8_t NOTE_PAL[P_COUNT][2] = {
 const int CUSTOM_COL = 0x10000;
 uint8_t customR = 255, customG = 128;             // the levels of P_CUSTOM, for the message on the panel
 bool colCustom(int c) { return c >= CUSTOM_COL; }
-int colSane(int c, int n) { return colCustom(c) ? (c & 0x1FFFF) | CUSTOM_COL : constrain(c, 0, n - 1); }
+// 2.22.0 (Paul): a colour too dark to see looks like a broken board, so the stronger of the two lights is never below 60 %, whatever
+// was picked or saved before. The colour square in tabs.js stops at the same limit.
+const int COL_LEAST = 153;
+int colSane(int c, int n) {
+  if (!colCustom(c)) return constrain(c, 0, n - 1);
+  int r = c >> 8 & 255, g = c & 255, m = max(r, g);
+  if (!m) r = g = COL_LEAST;
+  else if (m < COL_LEAST) { r = (r * COL_LEAST + m / 2) / m; g = (g * COL_LEAST + m / 2) / m; }
+  return CUSTOM_COL | r << 8 | g;
+}
 int colRead(const String& v, const char* const* keys, int n, int fallback) {
   for (int i = 0; i < n; i++) if (v == keys[i]) return i;
   if (v.length() != 7 || v[0] != '#') return fallback;
   for (int i = 1; i < 7; i++) if (!isxdigit((unsigned char)v[i])) return fallback;
-  return CUSTOM_COL | (int)(strtoul(v.substring(1).c_str(), nullptr, 16) >> 8);
+  return colSane(CUSTOM_COL | (int)(strtoul(v.substring(1).c_str(), nullptr, 16) >> 8), n);
 }
 String colHex(int r, int g) { char b[8]; snprintf(b, sizeof(b), "#%02x%02x00", r & 255, g & 255); return b; }
 String colKey(int c, const char* const* keys) { return colCustom(c) ? colHex(c >> 8, c) : String(keys[c]); }
@@ -479,10 +489,10 @@ void colLevels(int c, const uint8_t* pal, uint8_t& r, uint8_t& g) {
 }
 uint8_t colPal(int c, const uint8_t* pal) { if (!colCustom(c)) return pal[c]; customR = c >> 8 & 255; customG = c & 255; return P_CUSTOM; }
 // A drop-down of colours: the choice now, the list, and Custom... at its end (tabs.js opens the colour square)
-String colSelect(const char* field, const char* button, const char* menu, int c, int n, const char* const* keys, const char* const* names, const char* const* css) {
+String colSelect(const char* field, const char* button, const char* menu, int c, int n, const char* const* keys, const char* const* names, const char* const* css, const char* cls = "cmenu") {
   String own = colCustom(c) ? colKey(c, keys) : String("#ff8000"), ownCss = colCustom(c) ? colCss(c, css) : String("#ff6600");
   String h = "<div class=csel><input type=hidden name=" + String(field) + " value=" + colKey(c, keys) + "><button type=button class=cbtn id=" + button +
-             " aria-haspopup=listbox><i style='background:" + colCss(c, css) + "'></i><span>" + colName(c, names) + (colCustom(c) ? "&hellip;" : "") + "</span><b></b></button><div class=cmenu id=" + menu + " hidden>";
+             " aria-haspopup=listbox><i style='background:" + colCss(c, css) + "'></i><span>" + colName(c, names) + (colCustom(c) ? "&hellip;" : "") + "</span><b></b></button><div class='" + cls + "' id=" + menu + " hidden>";
   for (int i = 0; i < n; i++) h += String("<button type=button data-v=") + keys[i] + " data-c='" + css[i] + "'><i style='background:" + css[i] + "'></i>" + names[i] + "</button>";
   return h + "<button type=button class=cust data-rg data-v='" + own + "' data-c='" + ownCss + "'><i" + (colCustom(c) ? " style='background:" + ownCss + "'" : String("")) + "></i>Custom&hellip;</button></div></div>";
 }
@@ -503,8 +513,12 @@ void shadeColour(uint8_t s, uint8_t& r, uint8_t& g) {
 // stays at the top right, like the time at the top of a phone. Feeds keep that corner clear for
 // it; an animation has it laid on top. It is never shown over a message.
 bool alwaysClock = true, clockLarge = false;
+bool clockAdapt = false;                      // 2.22.0, Adaptive: clockLarge, but the small one on a screen whose top line would have to be cut short beside it
+int miniCol = 0; uint8_t cornerR = 255, cornerG = 0;      // its colour (WM_COL_KEY) and the levels of that
+extern const uint8_t WM_COL_PAL[4];
 bool timeValid();
-int cornerW = 0, cornerH = 0;                 // the corner kept for the clock while this frame is drawn (0 = none)
+int cornerW = 0, cornerH = 0;                 // the corner a feed keeps clear while this frame is drawn: the clock and the gap to its left (0 = none)
+int cornerBox = 0;                            // the part of it that is the clock itself, on black: all that covers an animation
 uint8_t cornerBits[8][44];
 const uint8_t SMALL_DIGITS[13][5] = {         // 3 x 5: 0-9, A, P, M
   {7,5,5,5,7},{2,6,2,2,7},{7,1,7,4,7},{7,1,7,1,7},{5,5,7,1,1},{7,4,7,1,7},{7,4,7,5,7},{7,1,1,1,1},{7,5,7,5,7},{7,5,7,1,7},
@@ -522,11 +536,16 @@ String cornerText() {
   return String(b);
 }
 // Call before drawing a feed or an animation frame: works out the clock and the corner it needs
-void cornerPrepare() {
-  cornerW = cornerH = 0;
-  if (!alwaysClock || !timeValid()) return;
+// The lights left for the top line beside the large clock. Between the two stay 7 dark ones: a whole empty character, as a typed space leaves
+const int LARGE_GAP = 7;
+int largeRoom() { return W - LARGE_GAP - ((int)cornerText().length() * 6 - 5); }
+void cornerPrepare(bool sure = false, bool fits = true) {        // sure = for the picture on its page: also while it is off. fits = the top line fits in largeRoom()
+  cornerW = cornerH = cornerBox = 0;
+  if (!sure && (!alwaysClock || !timeValid())) return;
+  colLevels(miniCol, WM_COL_PAL, cornerR, cornerG);
   String txt = cornerText();
-  int cw = clockLarge ? 5 : 3, rows = clockLarge ? 7 : 5, w = 0;
+  bool large = clockLarge && (fits || !clockAdapt);
+  int cw = large ? 5 : 3, rows = large ? 7 : 5, w = 0;
   for (size_t i = 0; i < txt.length(); i++) w += txt[i] == ':' ? 2 : cw + 1;
   w += 1;                                      // (one clear line on the left; the last letter's gap is dropped)
   if (w > 44) return;
@@ -534,26 +553,29 @@ void cornerPrepare() {
   int x = 2;
   for (size_t i = 0; i < txt.length(); i++) {
     char ch = txt[i];
-    if (ch == ':') { cornerBits[clockLarge ? 2 : 1][x] = 1; cornerBits[clockLarge ? 4 : 3][x] = 1; x += 2; continue; }
+    if (ch == ':') { cornerBits[large ? 2 : 1][x] = 1; cornerBits[large ? 4 : 3][x] = 1; x += 2; continue; }
     int gi = ch >= '0' && ch <= '9' ? ch - '0' : ch == 'A' ? 10 : ch == 'P' ? 11 : 12;
     for (int r = 0; r < rows; r++) {
-      uint8_t bits = clockLarge ? LARGE_DIGITS[gi][r] : SMALL_DIGITS[gi][r];
+      uint8_t bits = large ? LARGE_DIGITS[gi][r] : SMALL_DIGITS[gi][r];
       for (int q = 0; q < cw; q++) if (bits >> (cw - 1 - q) & 1) cornerBits[r][x + q] = 1;
     }
     x += cw + 1;
   }
-  cornerW = w; cornerH = rows + 1;
+  cornerBox = w; cornerW = large ? w - 2 + LARGE_GAP : w; cornerH = rows + 1;
 }
-void cornerOff() { cornerW = cornerH = 0; }
-// true = this light belongs to the clock's corner: red for the clock, dark around it
+void cornerOff() { cornerW = cornerH = cornerBox = 0; }
+// true = this light belongs to the clock's corner: its colour for the clock, dark around it
 inline bool cornerAt(int x, int y, uint8_t& r, uint8_t& g) {
-  if (!cornerW || y >= cornerH || x < W - cornerW) return false;
-  r = cornerBits[y][x - (W - cornerW)] ? 255 : 0; g = 0;
+  if (!cornerBox || y >= cornerH || x < W - cornerBox) return false;
+  bool on = cornerBits[y][x - (W - cornerBox)]; r = on ? cornerR : 0; g = on ? cornerG : 0;
   return true;
 }
 
 uint8_t shadow[128 * 32];   // what the panel shows, for the picture on the Home page: red level << 4 | green level
+uint8_t* shot = nullptr;    // set while a picture for a web page is drawn: the lights go there, and the panel keeps what it shows
+void flipPanel() { if (!shot) dma->flipDMABuffer(); }
 void putPixel(int x, int y, uint8_t r, uint8_t g) {
+  if (shot) { shot[y * W + x] = (r & 0xF0) | (g >> 4); return; }
   shadow[y * W + x] = (r & 0xF0) | (g >> 4);
   if (invertData) { r = 255 - r; g = 255 - g; }
   // only what goes to the panels is turned: the picture on the web pages stays the right way up
@@ -577,7 +599,7 @@ void present(bool note, bool info = false) {      // info = a feed or the timer:
       putPixel(x, y, r, g);
     }
   }
-  dma->flipDMABuffer();
+  flipPanel();
 }
 
 // ---------------- Vestaboard characters ----------------
@@ -1179,6 +1201,7 @@ bool setupDone = false;                           // 2.8.0: a home Wi-Fi network
 // Live info settings
 String wxLat, wxLon, wxPlace;
 String newsUrl;
+int newsCol = 2, cdCol = 2, spotCol = 2;      // 2.22.0: the colours of the feeds' text (WM_COL_KEY), chosen on their pages
 String fbKey; bool fbOn = false;                  // football-data.org key; fbOn: the football button on Home was pressed (2.10.1)
 String cdName, cdDate;    // countdown to a date (YYYY-MM-DD)
 // The broker Mintyserver sends its readings to (MQTT)
@@ -1213,7 +1236,8 @@ void loadFeatures() {
   featCountdown= prefs.getBool("fCount", false);
   featFeed     = prefs.getBool("fFeed", false);
   feedPrefix   = prefs.getString("feedPfx", FEED_DEFAULT_PREFIX);
-  alwaysClock = prefs.getBool("aClock", true); clockLarge = prefs.getBool("cLarge", false);
+  alwaysClock = prefs.getBool("aClock", true); clockLarge = prefs.getBool("cLarge", false); clockAdapt = prefs.getBool("cAdapt", false);
+  miniCol = colSane(prefs.getInt("miniCol", 0), 4); newsCol = colSane(prefs.getInt("newsCol", 2), 4); cdCol = colSane(prefs.getInt("cdCol", 2), 4); spotCol = colSane(prefs.getInt("spotCol", 2), 4);
   { int h = prefs.getInt("useHa", -1); useHa = h < 0 ? (prefs.getBool("fMqtt", false) && !featFeed) : h > 0; }   // before 2.2.0: a broker without the Mintyserver feed meant Home Assistant
   haUrl = prefs.getString("haUrl", ""); haToken = prefs.getString("haToken", ""); haLinked = prefs.getBool("haLinked", false);
   spotBar = prefs.getBool("spotBar", true); spotM = prefs.getBool("spotM", true); spotH = prefs.getBool("spotH", haLinked);      // 2.10.0 had the button without a switch
@@ -1283,7 +1307,8 @@ void saveFeatures() {
   prefs.putBool("fWx", featWeather);    prefs.putBool("fNews", featNews);
   prefs.putBool("fFoot", featFootball); prefs.putBool("fCount", featCountdown);
   prefs.putBool("fFeed", featFeed); prefs.putString("feedPfx", feedPrefix);
-  prefs.putBool("aClock", alwaysClock); prefs.putBool("cLarge", clockLarge);
+  prefs.putBool("aClock", alwaysClock); prefs.putBool("cLarge", clockLarge); prefs.putBool("cAdapt", clockAdapt);
+  prefs.putInt("miniCol", miniCol); prefs.putInt("newsCol", newsCol); prefs.putInt("cdCol", cdCol); prefs.putInt("spotCol", spotCol);
   prefs.putInt("useHa", useHa ? 1 : 0); prefs.putString("fdGOff", feedGroupsOff); prefs.putString("fdIOff", feedItemsOff);
   prefs.putString("fdSeen", feedSeen); prefs.putInt("fdLearn", feedLearn);
   prefs.putString("haUrl", haUrl); prefs.putString("haToken", haToken); prefs.putBool("haLinked", haLinked); prefs.putBool("spotBar", spotBar); prefs.putBool("spotM", spotM); prefs.putBool("spotH", spotH);
@@ -1640,7 +1665,7 @@ const char* const WM_SIZE_NAME[WM_SIZES] = {"Small", "Medium", "Large"};
 const char* const WM_COL_KEY[WM_COLS]    = {"red", "green", "amber", "orange"};
 const char* const WM_COL_NAME[WM_COLS]   = {"Red", "Green", "Amber", "Orange"};
 const char* const WM_COL_HEX[WM_COLS]    = {"#ff0000", "#00cc00", "#ffcc00", "#ff6600"};   // as the picture on the web page shows them
-const uint8_t WM_COL_PAL[WM_COLS]        = {P_RED, P_GREEN, P_YELLOW, P_ORANGE};
+extern const uint8_t WM_COL_PAL[WM_COLS] = {P_RED, P_GREEN, P_YELLOW, P_ORANGE};
 int wmIndex(const String& v, const char* const* keys, int n, int fallback) { for (int i = 0; i < n; i++) if (v == keys[i]) return i; return fallback; }
 
 WFace wmFace(int font, int size) {
@@ -2133,7 +2158,7 @@ const unsigned FEED_MAX_BYTES = 300;
 const char* FEED_STATUS_TOPIC = "mintyserver/status";
 // (struct FeedPiece is near the top of the file, with the other types the Arduino builder must see first)
 std::vector<FeedPiece> feedPieces;       // kept in display order
-Spot spot[3];                            // what's playing: [0] from Mintyserver, [1] from Home Assistant, [2] from Spotify itself
+Spot spot[4];                            // what's playing: [0] from Mintyserver, [1] from Home Assistant, [2] from Spotify itself, [3] made up, for the picture on its page
 void spotTake(const String& id, JsonDocument& d); void spotForget(char src);
 int feedServer = -1;                     // -1 never said, 1 online, 0 offline
 unsigned feedIgnored = 0;
@@ -2310,6 +2335,14 @@ const int FEED_ROWS = 3, FEED_PITCH = 11, FEED_COLS = 21;
 int feedPages() { return max(1, (feedDrawCount() + FEED_ROWS - 1) / FEED_ROWS); }
 // Canvas values on this page: 1 name, 2 reading with no level, 3 ok, 4 warn, 5 alert;
 // +8 = stale (dimmer), +16 = the unfilled part of a bar.
+// 6 and 7: a song's track and artist, in the colour chosen for them
+uint8_t songR = 255, songG = 255, artistR = 255, artistG = 128;
+void songColours(int c) {
+  colLevels(c, WM_COL_PAL, songR, songG);
+  if (c == 2) { artistR = 255; artistG = 128; return; }          // amber, as it always was: the artist in orange
+  int a = colSane(CUSTOM_COL | (songR * 6 / 10) << 8 | (songG * 6 / 10), 4);      // else a darker shade of the track's colour
+  artistR = a >> 8 & 255; artistG = a & 255;
+}
 void feedColour(uint8_t v, uint8_t& r, uint8_t& g) {
   r = g = 0;
   switch (v & 7) {
@@ -2318,6 +2351,8 @@ void feedColour(uint8_t v, uint8_t& r, uint8_t& g) {
     case 3: g = 255; break;                 // ok: green
     case 4: r = 255; g = 150; break;        // warn: amber
     case 5: r = 255; break;                 // alert: red
+    case 6: r = songR; g = songG; break;
+    case 7: r = artistR; g = artistG; break;
     default: return;
   }
   if (v & 8)  { r = (uint16_t)r * 35 / 100; g = (uint16_t)g * 35 / 100; }
@@ -2337,15 +2372,22 @@ String fitName(const String& label, const String& brief, int room) {
   if (gap > 0 && room - gap - 1 < 3 && label[room] != ' ') s = s.substring(0, gap);      // one or two letters of a word say nothing
   s.trim(); return s;
 }
+// The readings on the panel now, and the height the first one starts at. Returns how many
+int feedRows(const FeedPiece** row, int& top) {
+  int page = min(feedPages() - 1, (int)((millis() - infoStart) / max(1UL, infoPageMs))), n = 0;
+  while (n < FEED_ROWS && (row[n] = feedDrawAt(page * FEED_ROWS + n))) n++;
+  top = n ? max(0, (H - (FEED_PITCH * (n - 1) + (row[n - 1]->bar >= 0 ? 10 : 7))) / 2) : 0;
+  return n;
+}
+int feedRoom(const FeedPiece& p, int lost) { return max(0, (W - lost - ((int)p.text.length() * 6 - 1) - 2) / 6); }      // for its name: a letter and its gap are six lights
+bool feedTopFits() {
+  const FeedPiece* row[FEED_ROWS]; int top;
+  return !feedRows(row, top) || top >= 8 || (int)row[0]->label.length() <= feedRoom(*row[0], W - largeRoom());
+}
 void drawFeed() {
   canvas.fillScreen(0);
-  int pages = feedPages();
-  int page = min(pages - 1, (int)((millis() - infoStart) / max(1UL, infoPageMs)));
-  const FeedPiece* row[FEED_ROWS]; int n = 0;
-  while (n < FEED_ROWS && (row[n] = feedDrawAt(page * FEED_ROWS + n))) n++;
+  const FeedPiece* row[FEED_ROWS]; int top, n = feedRows(row, top);
   if (n > 0) {
-    int lastH = row[n - 1]->bar >= 0 ? 10 : 7;
-    int top = max(0, (H - (FEED_PITCH * (n - 1) + lastH)) / 2);
     canvas.setTextSize(1);
     for (int i = 0; i < n; i++) {
       const FeedPiece& p = *row[i];
@@ -2353,8 +2395,7 @@ void drawFeed() {
       uint8_t dimmer = feedStale(p) ? 8 : 0;
       uint8_t col = (p.level ? 2 + p.level : 2) | dimmer;
       int lost = y < cornerH ? cornerW : 0;                 // the always-on clock takes the end of this row
-      int room = max(0, (W - lost - ((int)p.text.length() * 6 - 1) - 2) / 6);      // a letter and its gap are six lights
-      String name = fitName(p.label, p.shortName, room);
+      String name = fitName(p.label, p.shortName, feedRoom(p, lost));
       if (name.length()) { canvas.setTextColor(1 | dimmer); canvas.setCursor(0, y); canvas.print(name); }
       canvas.setTextColor(col); canvas.setCursor(W - lost - ((int)p.text.length() * 6 - 1), y); canvas.print(p.text);
       if (p.bar >= 0 && y + 9 < H) {
@@ -2390,10 +2431,12 @@ bool infoAvailable(int p) {
 }
 bool liveBusyScreen() { return infoPage == IP_NEWS || timerOnScreen() || timerAlarmOn(); }
 
+int weatherTop(const String& town) { return 8 * 6 + (int)town.length() * 6 - 1; }      // how wide WEATHER and the town are
 void drawWeather() {
   canvas.fillScreen(0);
-  infoText("WEATHER", 0, 0, P_ORANGE);
-  infoText(upperAscii(wxPlace, 12), 0, 0, P_DIMRED, 2);
+  String town = upperAscii(wxPlace, 12);
+  if (weatherTop(town) <= W - cornerW) infoText("WEATHER", 0, 0, P_ORANGE);      // no room for both: the town alone
+  infoText(town, 0, 0, P_DIMRED, 2);
   String t = String((int)lroundf(wx.temp)) + (char)248 + "C";
   infoText(t, 0, 9, P_TEXT, 0, 2);
   String cond = wmoText(wx.code);
@@ -2402,15 +2445,24 @@ void drawWeather() {
   infoText("RAIN " + String(wx.rain) + "%  WIND " + String((int)lroundf(wx.wind)) + "MPH", 0, 25, P_ORANGE, 1);
   present(true, true);
 }
-void drawNews() {
+// A feed whose text has a colour of its own: big is drawn in it, and the picture goes to the panel
+void presentText(const String& big, int x, int y, int align, int size, int c) {
+  uint8_t r = customR, g = customG;                              // these belong to a message
+  infoText(big, x, y, colPal(c, WM_COL_PAL), align, size);
+  present(true, true);
+  customR = r; customG = g;
+}
+void paintNews(const String& h, int x, int c) {
   canvas.fillScreen(0);
-  if (!headlines.size()) { present(true, true); return; }
-  String& h = headlines[newsIdx % headlines.size()];
   infoText("NEWS", 0, 0, P_ORANGE);
+  presentText(h, x, 12, 0, 2, c);
+}
+void drawNews() {
+  if (!headlines.size()) { canvas.fillScreen(0); present(true, true); return; }
+  String& h = headlines[newsIdx % headlines.size()];
   long px = (long)(millis() - infoStart) * 60 / 1000;           // 60 pixels a second
   int x = W - (int)px;
-  canvas.setTextSize(2); canvas.setTextColor(P_TEXT); canvas.setCursor(x, 12); canvas.print(h);
-  present(true, true);
+  paintNews(h, x, newsCol);
   if (x + (int)h.length() * 12 < 0) {                            // this headline has gone past
     newsIdx++; newsShown++; infoStart = millis();
   }
@@ -2423,18 +2475,20 @@ int drawScore(const Match& m, int x, int y, bool playing, uint8_t dim = 0) {
   put(m.h, 5); put(score, playing ? 3 : 2); put(m.a, 5);
   return x;
 }
+int scoreWidth(const Match& m) { return ((int)strlen(m.h) + (int)strlen(m.a) + (int)(String((int)m.hs) + String((int)m.as)).length() + 3) * 6 - 1; }
+int footWidth(const Match& m) { return scoreWidth(m) + (m.state == 'l' ? 0 : 18); }      // with its HT or FT
 // Every match being played, three at a time and round again; after the last one, the results
 bool footShow = false; unsigned long footStart = 0, footDraw = 0;
 void drawFootball() {
   footDraw = millis();
   bool old; auto rows = footPanel(time(nullptr), old);
-  cornerPrepare(); canvas.fillScreen(0);
   int n = rows.size(), page = n ? (int)((millis() - footStart) / FB_PAGE_MS % (unsigned long)((n + FB_ROWS - 1) / FB_ROWS)) : 0;
   int top = max(0, (H - (FEED_PITCH * (min(FB_ROWS, n) - 1) + 7)) / 2);          // the last page starts at the same height
+  cornerPrepare(false, !n || top >= 8 || footWidth(*rows[page * FB_ROWS]) <= largeRoom()); canvas.fillScreen(0);
   for (int i = page * FB_ROWS; i < n && i < (page + 1) * FB_ROWS; i++) {
     const Match& m = *rows[i]; int y = top + (i - page * FB_ROWS) * FEED_PITCH; uint8_t dim = old ? 8 : 0;
     int x = drawScore(m, 0, y, footPlaying(m), dim);
-    if (m.state != 'l') infoText(m.state == 'h' ? "HT" : "FT", x, y, 1 | dim);
+    if (m.state != 'l' && (y >= cornerH || footWidth(m) <= W - cornerW)) infoText(m.state == 'h' ? "HT" : "FT", x, y, 1 | dim);
   }
   presentFeed(); cornerOff();
 }
@@ -2458,12 +2512,12 @@ const unsigned long GOAL_MS = 30000;
 bool goalOn = false; unsigned long goalStart = 0, goalDraw = 0;
 void drawGoal() {
   goalDraw = millis();
-  cornerPrepare(); canvas.fillScreen(0);
   const Goal& g = goals[0]; unsigned long ms = millis() - goalStart; uint8_t col = g.red ? 5 : 3;
   const char* big = g.red ? "RED CARD" : "GOAL!"; int bw = (int)strlen(big) * 12 - 2;
+  cornerPrepare(false, bw <= largeRoom()); canvas.fillScreen(0);
   bool under = bw > W - cornerW;                       // too wide to stand beside a large mini clock: just below it
   if (g.red || ms > 4000 || (ms / 400) % 2 == 0) infoText(big, max(0, min((W - bw) / 2, W - cornerW - bw)), under ? cornerH : 2, col, 0, 2);    // GOAL! flashes for the first four seconds
-  int w = ((int)strlen(g.m.h) + (int)strlen(g.m.a) + (int)(String((int)g.m.hs) + String((int)g.m.as)).length() + 3) * 6 - 1, x = (W - w) / 2, y = under ? 24 : 22;
+  int w = scoreWidth(g.m), x = (W - w) / 2, y = under ? 24 : 22;
   drawScore(g.m, x, y, false);
   canvas.fillRect(g.home ? x - 11 : x + w + 4, y, 7, 7, col);
   presentFeed(); cornerOff();
@@ -2478,14 +2532,21 @@ bool serviceGoal() {         // true while a goal owns the panel
 void drawCountdown() {
   canvas.fillScreen(0);
   long d = countdownDays();
-  infoText(upperAscii(cdName, 21), 0, 2, P_ORANGE, 1);
-  String big = d == 0 ? String("TODAY!") : d == 1 ? String("TOMORROW") : String(d) + " DAYS";
-  infoText(big, 0, 14, P_TEXT, 1, big.length() <= 10 ? 2 : 1);
-  present(true, true);
+  String name = upperAscii(cdName, min(21, (W - cornerW + 1) / 6)); name.trim();
+  int nw = (int)name.length() * 6 - 1;
+  infoText(name, min((W - nw) / 2, W - cornerW - nw), 2, P_ORANGE);      // in the middle, or as near as the mini clock lets it
+  String big = d == 0 ? String("TODAY!") : d == 1 ? String("TOMORROW") : d < 0 ? String("-- DAYS") : String(d) + " DAYS";      // -- only in the picture on its page
+  presentText(big, 0, 14, 1, big.length() <= 10 ? 2 : 1, cdCol);
+}
+// Does the feed's top line, uncut, fit beside the large mini clock?
+bool infoTopFits(int p) {
+  if (p == IP_WEATHER) return weatherTop(upperAscii(wxPlace, 12)) <= largeRoom();
+  if (p == IP_COUNTDOWN) return (int)upperAscii(cdName, 21).length() * 6 - 1 <= largeRoom();
+  return p != IP_FEED || feedTopFits();
 }
 void drawInfo() {
   lastInfoDraw = millis();
-  cornerPrepare();
+  cornerPrepare(false, !clockAdapt || infoTopFits(infoPage));
   switch (infoPage) {
     case IP_WEATHER: drawWeather(); break;
     case IP_NEWS: drawNews(); break;
@@ -2634,21 +2695,20 @@ void playLine(const String& t, int y, uint8_t col) {         // one line of text
   canvas.setCursor(-off, y); canvas.print(t);
   if (span - off < W) { canvas.setCursor(span - off, y); canvas.print(t); }
 }
-void drawPlaying() {
-  lastPlayDraw = millis(); playScroll = false;
+void paintPlaying(int i, bool bar, int c) {                  // i: whose song, as spotSrc() says it; 3 is the made-up one
   canvas.fillScreen(0); canvas.setTextSize(1); canvas.setTextWrap(false);
-  int i = spotSrc();
+  songColours(c);
   if (i < 0 || (!spot[i].track.length() && !spot[i].artist.length())) {
     const char* w = i == 2 && !spot[2].have ? "SPOTIFY" : "NOTHING PLAYING";      // Spotify has not answered yet
     canvas.setTextColor(1); canvas.setCursor((W - (int)strlen(w) * 6) / 2, 12); canvas.print(w);
   } else {
     const Spot& s = spot[i];
     bool live = s.playing && !spotStale(s);
-    int top = spotBar ? 1 : 7;                                  // without the time bar the names are in the middle
-    playLine(s.track, top, 2);
-    playLine(s.artist, top + 10, 1);
+    int top = bar ? 1 : 7;                                  // without the time bar the names are in the middle
+    playLine(s.track, top, 6);
+    playLine(s.artist, top + 10, 7);
     double pos = spotPos(s);
-    if (!spotBar) {}
+    if (!bar) {}
     else if (pos >= 0) {                                             // the bar along the bottom, the song's length at its right
       String len = spotClock(s.len);
       int tw = (int)len.length() * 6 - 1, bw = W - tw - 4;
@@ -2663,7 +2723,11 @@ void drawPlaying() {
   }
   uint8_t* buf = canvas.getBuffer();
   for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { uint8_t r, g; feedColour(buf[y * W + x], r, g); putPixel(x, y, r, g); }
-  dma->flipDMABuffer();
+  flipPanel();
+}
+void drawPlaying() {
+  lastPlayDraw = millis(); playScroll = false;
+  paintPlaying(spotSrc(), spotBar, spotCol);
 }
 // how: 0 until the music stops, 1 30 minutes, 2 1 hour, 3 2 hours, 4 until I stop it
 bool showPlaying(int how) {
@@ -3806,7 +3870,9 @@ String exportSettings(bool email) {               // email: only what is not as 
   yes("auto_update", autoUpdate, true); num("brightness", brightnessPct(), 80);
   yes("clock_24h", clock24, true); row("clock_colour", colExport(clockCol, CLOCK_COL_KEY, CLOCK_COL_NAME), CLOCK_COL_NAME[0]); row("clock_font", CLOCK_FONT_NAME[clockFont], CLOCK_FONT_NAME[0]); num("clock_size", clockSize, 18);
   row("colour_mode", COLOUR_NAMES[constrain(colourMode, 0, 2)], COLOUR_NAMES[0]); num("colour_red_pct", redGain, 100); num("colour_green_pct", greenGain, 0);
-  row("corner_clock_size", clockLarge ? "large" : "regular", "regular"); row("countdown_date", cdDate, "2027-12-25"); row("countdown_name", cdName, "CHRISTMAS");
+  row("corner_clock_size", !clockLarge ? "regular" : clockAdapt ? "adaptive" : "large", "regular"); row("countdown_date", cdDate, "2027-12-25"); row("countdown_name", cdName, "CHRISTMAS");
+  row("countdown_text_colour", colExport(cdCol, WM_COL_KEY, WM_COL_NAME), WM_COL_NAME[2]); row("mini_clock_colour", colExport(miniCol, WM_COL_KEY, WM_COL_NAME), WM_COL_NAME[0]);
+  row("news_text_colour", colExport(newsCol, WM_COL_KEY, WM_COL_NAME), WM_COL_NAME[2]); row("spotify_text_colour", colExport(spotCol, WM_COL_KEY, WM_COL_NAME), WM_COL_NAME[2]);
   row("dark_from", hm(darkFrom), "00:00"); yes("dark_on", darkOn, false); row("dark_to", hm(darkTo), "08:00");
   yes("feat_countdown", featCountdown, false); yes("feat_feed", featFeed, false); yes("feat_football", featFootball, false); yes("feat_news", featNews, false); yes("feat_spotify", featSpotify, false); yes("feat_weather", featWeather, false);
   row("feed_groups_off", feedGroupsOff, "\n"); row("feed_items_off", feedItemsOff, "\n"); if (!email) row("feed_items_seen", feedSeen, "\n"); row("feed_prefix", feedPrefix, FEED_DEFAULT_PREFIX);
@@ -4514,24 +4580,74 @@ void sendPlaces(const String& q) {          // the places called that: a tap on 
   }
   server.send(200, "text/html", h + feedsFoot());
 }
+// ---- 2.22.0: the text colours of the mini clock and the feeds ----
+// The panel's picture on their pages, k: mini, news, countdown or spotify. With the choices of the page before they are saved (colDrop).
+String panelPic1(const char* k) {
+  String u = String("/feeds/preview.bmp?k=") + k;
+  return "<div class='mled pv' style='aspect-ratio:128/32'><img src='" + u + "' data-u='" + u + "' alt='What the panel shows'></div>";
+}
+// The mini clock's picture. Adaptive has two, with both of its sizes, and says which is which; they appear when it is chosen
+String miniPics() {
+  return String(F("<style>.duo .cap{margin:0 0 3px;line-height:1.2}.duo .pv{margin-bottom:8px}.sheet .duo .mled{margin:0 0 6px;max-height:11vh;max-height:11dvh}@media(max-height:720px){.duo>div{display:flex;align-items:center;gap:10px;margin:0 0 4px}.duo .cap{flex:0 0 58px;font-size:12px;margin:0}.duo .pv,.sheet .duo .mled{flex:1;margin:0}}@media(max-height:620px){.duo .pv,.sheet .duo .mled{flex:0 1 180px;margin:0 auto}.f:has([name=size])>label{display:flex;align-items:center;gap:10px}.f:has([name=size])>label>span{flex:0 0 92px;margin:0}.f:has([name=size])>label>:last-child{flex:1;min-width:0}}body:not(:has([name=size] [value=\"2\"]:checked)) .duo .ad{display:none}</style><div class=duo><div><p class='cap ad'>Short top line</p>")) +
+    panelPic1("mini") + "</div><div class=ad><p class=cap>Long top line</p>" + panelPic1("mini&amp;line=long") + "</div></div>";
+}
+void sendLevelsBmp(const uint8_t* levels);
+void miniSize(const String& v) { clockAdapt = v == "2"; clockLarge = clockAdapt || v == "1"; }      // 0 Regular, 1 Large, 2 Adaptive
+void handleFeedPreview() {
+  if (!adminOk()) return;
+  String k = server.arg("k"); uint8_t* buf = canvas.getBuffer();
+  std::vector<uint8_t> levels(W * H, 0), was(buf, buf + W * H);            // the canvas may hold half of what comes next on the panel
+  auto col = [&](int now) { return colRead(server.arg("c"), WM_COL_KEY, WM_COLS, now); };
+  bool scroll = playScroll;
+  shot = levels.data(); cornerOff();
+  if (k == "spotify") {
+    Spot& s = spot[3]; s.track = "MIDNIGHT DRIVE"; s.artist = "NEON HARBOUR"; s.playing = false; s.pos = 98; s.len = 222;
+    s.playing = true; s.pts = 0; s.pat = millis();
+    paintPlaying(3, server.arg("v") == "b", col(spotCol));
+  } else if (k == "news") paintNews(headlines.size() ? headlines[newsIdx % headlines.size()] : String("HEADLINES GO HERE"), 0, col(newsCol));
+  else {
+    String name = cdName, date = cdDate; int c = cdCol, m = miniCol; bool large = clockLarge, adapt = clockAdapt;
+    if (k == "mini") {
+      miniCol = col(m); if (server.hasArg("size")) miniSize(server.arg("size"));
+      if (clockAdapt) {                      // a line that fits beside the large clock, and one that doesn't
+        cdName = server.arg("line") == "long" ? "GRANDMAS BIRTHDAY" : "BIRTHDAY";
+        time_t n = time(nullptr) + 45 * 86400; struct tm t; localtime_r(&n, &t); char b[12]; strftime(b, sizeof(b), "%Y-%m-%d", &t); cdDate = b;
+      }
+      cornerPrepare(true, infoTopFits(IP_COUNTDOWN));
+    } else {
+      cdCol = col(c); if (server.hasArg("cdName")) cdName = server.arg("cdName"); if (server.hasArg("cdDate")) cdDate = server.arg("cdDate");
+    }
+    drawCountdown();
+    cdName = name; cdDate = date; cdCol = c; miniCol = m; clockLarge = large; clockAdapt = adapt;
+  }
+  shot = nullptr; cornerOff(); playScroll = scroll;
+  std::copy(was.begin(), was.end(), buf);
+  sendLevelsBmp(levels.data());
+}
+// The drop-down of colours. also: the other boxes that change the picture, as a list for the script
+String colDrop(const char* field, const char* label, int c, const char* also) {
+  return String("<label><span>") + label + "</span>" + colSelect(field, "cb", "cm", c, WM_COLS, WM_COL_KEY, WM_COL_NAME, WM_COL_HEX, "cmenu up") +
+    "</label><script>(function(){var cb=document.getElementById('cb'),cm=document.getElementById('cm'),wc=cb.previousElementSibling,e=wc.form.elements,also=[" + also + "],t;" +
+    F("function draw(){var q='&c='+encodeURIComponent(wc.value);also.forEach(function(n){q+='&'+n+'='+encodeURIComponent(e[n].value)});"
+      "[].forEach.call(document.querySelectorAll('.pv img'),function(i){i.src=i.dataset.u+q})}"
+      "also.forEach(function(n){e[n].oninput=function(){clearTimeout(t);t=setTimeout(draw,250)}});cb.onclick=function(){cm.hidden=!cm.hidden};"
+      "[].forEach.call(cm.children,function(o){o.onclick=function(){wc.value=o.dataset.v;"
+      "cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}})})()</script>");
+}
 void sendFeedSet(int i, const String& msg) {
-  String h = feedsHead(BI_NAME[i], "/feeds/builtin", "Built-in feeds", msg) + (i == BI_WEATHER ? findBox("") : String(""));
+  String h = feedsHead(BI_NAME[i], "/feeds/builtin", "Built-in feeds", msg) + (i == BI_NEWS ? panelPic1("news") : i == BI_COUNT ? panelPic1("countdown") : String("")) + (i == BI_WEATHER ? findBox("") : String(""));
   h += "<form method=post action=\"/feeds/set?f=" + String(i) + "\" class=f>";
   switch (i) {
     case BI_WEATHER: h += fField("Location displayed on panel", "wxPlace", wxPlace, "text", "maxlength=12") +          // the position is not shown (2.16.0): Find fills it in, and Save leaves it alone
                  "<style>.wxc{text-align:center;font-size:13px;color:var(--dim);margin:14px 0 0}</style><p class=wxc>Weather data from <a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)</p>"; break;      // Open-Meteo asks for this wherever its data is used
-    case BI_NEWS: h += fField("Feed address" + infoI("Any RSS feed. The board starts with BBC News."), "newsUrl", newsUrl, "url"); break;
+    case BI_NEWS: h += fField("Feed address" + infoI("Any RSS feed. The board starts with BBC News."), "newsUrl", newsUrl, "url") + colDrop("newsCol", "Text colour", newsCol, ""); break;
     case BI_FOOT: h += fKey("football-data.org key", "fbKey", fbKey.length() > 0, "Free from football-data.org. Scores may be late, and red cards need a paid plan."); break;
-    default: h += fField("Counting down to", "cdName", cdName, "text", "maxlength=16") + fField("Date", "cdDate", cdDate, "date"); break;
+    default: h += fField("Counting down to", "cdName", cdName, "text", "maxlength=16") + "<div class=two>" + fField("Date", "cdDate", cdDate, "date") + colDrop("cdCol", "Text colour", cdCol, "'cdName','cdDate'") + "</div>"; break;
   }
   server.send(200, "text/html", h + sendButton() + "</form>" + feedsFoot());
 }
 // ---- Spotify, asked directly (2.19.0) ----
 void feedsChanged(); bool sessionOk();
-// What the owner gets: the panel with a made-up song, as drawPlaying() draws it, with the time bar and without
-// (test.cpp writes spotify-example.bmp and spotify-example-names.bmp). 128 x 32, PNG
-#define SPOT_PIC "iVBORw0KGgoAAAANSUhEUgAAAIAAAAAgCAIAAABVQOdyAAABpklEQVR42u1a0RGDIAwFj5E6TkdwHMZygG5DP7RcSgKEUCucedfrISQm8JKoqDGKS2HDZuzjOIjtsH2Gvw9hT1ULK2ItKAAVIUjrWAX7LLB1AcJ2eBYbeNq4zZcsa+H/MgG/sj4OFhybfOYaEu1R7x8lJP8LJy9e59PGOU+TAzKtQQmIHDCnvc+ZvDz8jf4Bk2zp9IyjeNK0y/THUQFP12cAdp2TvIkWMz96SgfMA+wzzhLy9kmhUChu/CS8Gus/JXI11puwfkv4Yyg5TLSIwp2RSdo5Q7GHY53UmgPQ9b2dEFCVwfI5LazOObOsZxYsYo8FWjFycZ7dFi4uB8zcJOXp4uWzxaeJJGyLY51znpm2ImRltBrIeE2xPCayenURB8SgJagncFq1rD9+TUQ2cTBfCSqXjn29zk5wGL+JLWy94M+keaBQKBQKhUJxN1hdAjHIXcuCcOejvoJFRljp3czc/qMzg3wt85xkpV+V6M6N5qLeafCeWohIbiAZVjOgPwPgQu+LS75xMtROiTP6cUBH7FevotWdXb0L+k39qTKBtxoVQ+ANW28ta0seELUAAAAASUVORK5CYII="
-#define SPOT_PIC_NAMES "iVBORw0KGgoAAAANSUhEUgAAAIAAAAAgCAIAAABVQOdyAAABUUlEQVR42u2YYQ6DIAyFwexIO5bH4Vjeyf1QCfIQSp0K8X1ZFsQ+WyytbsYQQgghhBByO3aejP2uB348T9vp/WE4U1ShEFWhQSgMSXpHCcas8PUA87RG5ge4bBzLLfMq/M4n4F/e22HAvSnPXEWhfcvzrWzJe/nom9f1aZNcpyoAnarRBPgcCJe9rDn5eLgt/Q0W2XAyMonwomXn0+/PKvL0fAVg6JLijVTC+jjTOsI6wJixSpKvT4QQ8uJfwqOxbmuRo7HOzOPewq2nosNIlWjcBzbR+MiRn5F4T6r6IAx9GUcJKNqg/ZEK5ZIr62Z6YVBHrFD5nYt19lo+/naElRuVfLp5ucPmU5Uk9CXxLrlOT39F6NpocSPjPUV7TGTx6aLeEI22oDMbp1Zl3fqpSmRVDvprQfnWsdyvqws83L+RL/SeiafTOiCEEEIIIYS8iR8x9fsspNQXbAAAAABJRU5ErkJggg=="
 // The page behind the cog. Before the sign-in it has the steps, after it the switch. An owner whose Spotify comes from Mintyserver
 // or Home Assistant needs no sign-in: the switch, and a button to the steps (setup=1).
 void sendSpotify(const String& msg, const String& typed) {
@@ -4543,9 +4659,9 @@ void sendSpotify(const String& msg, const String& typed) {
   String h = from ? feedsHead("Spotify Now Playing", from == 'm' ? "/feeds/source?src=m" : "/feeds/source?src=h", from == 'm' ? "Mintyserver feeds" : "Home Assistant feeds", msg)
                   : feedsHead("Spotify Now Playing", "/feeds/builtin", "Built-in feeds", msg);
   // with the switch there is a picture for each way it can stand, and the style shows the one that fits the moment it is pressed
-  h += F("<style>.ex{display:block;width:100%;aspect-ratio:4/1;margin:0 0 12px;background:#000;border:1px solid var(--line);border-radius:6px;image-rendering:pixelated}@media(max-height:620px){.ex{width:180px;margin:0 auto 6px}}"
-         "body:has(#ob .on) .ex:not(.b),body:has(#ob .off) .ex.b{display:none}</style><img class='ex b' src='data:image/png;base64," SPOT_PIC "' alt='The panel showing a song'>");
-  if (sw) h += F("<img class=ex src='data:image/png;base64," SPOT_PIC_NAMES "' alt='The panel showing a song'>");
+  h += F("<style>.pv .ex{width:100%}body:has(#ob .on) .ex:not(.b),body:has(#ob .off) .ex.b{display:none}</style><div class='mled pv' style='aspect-ratio:4/1'><img class='ex b' src='/feeds/preview.bmp?k=spotify&amp;v=b' data-u='/feeds/preview.bmp?k=spotify&amp;v=b' alt='The panel showing a song'>");
+  if (sw) h += F("<img class=ex src='/feeds/preview.bmp?k=spotify' data-u='/feeds/preview.bmp?k=spotify' alt='The panel showing a song'>");
+  h += "</div>";
   if (in) {
     bool err = featSpotify && spotError.length();
     h += String("<p class=pillrow><span class='pill ") + (err || spotSoon() ? "bad" : "ok") + "'>" + (err ? spotError : "Signed in until " + spotDay(spotEnds())) + "</span></p>";
@@ -4553,7 +4669,9 @@ void sendSpotify(const String& msg, const String& typed) {
   else if (sent) h += String("<p class=pillrow><span class='pill ok'>") + sender + " sends what is playing</span></p>";
   if (sw) h += "<div class=stack><div class=drow id=ob><b>Time bar</b>" + onOff(spotBar ? 1 : 0, "o:bar", here) + "</div></div>";
   bool fields = !in && !out && !sent;     // an owner whose six months are over has done all this: only the sign-in again
-  if (fields || out || spotSoon()) {        // signed in with months to go: nothing to sign in for
+  if (in || sent)                           // one button at the bottom: Save, or the sign-in where nothing can play without it
+    h += "<form method=post action='" + esc(here) + "' class='f songf'><input type=hidden name=a value=colour>" + colDrop("spotCol", "Text colour", spotCol, "") + sendButton() + "</form>";
+  if (fields || out) {
     h += "<form method=post action='" + esc(here) + "' class=f data-whole>";
     if (fields) {
       h += F("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:0 0 14px}#cp{margin:0}@media(max-height:700px){.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px){#how{font-size:12.5px;line-height:1.27;margin:0 0 4px}.f label{margin:4px 0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.25}}</style>"   // a short phone: smaller, and the boxes beside their names, so that no step is behind the button
@@ -4563,23 +4681,27 @@ void sendSpotify(const String& msg, const String& typed) {
       h += F("<label><span>Redirect URI</span><div style='display:flex;gap:8px'><input id=ru readonly value='" SPOT_RETURN "' style='flex:1;min-width:0'><button type=button class=alt id=cp style='flex:none'>Copy</button></div></label>");
       h += fField("Client ID", "spotId", typed.length() ? typed.substring(0, 80) : spotTryId.length() ? spotTryId : spotId, "text", "autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80");
     }
-    h += sendButton(in || out ? "Sign in again" : "Sign in to Spotify") + "</form>";
+    h += sendButton(out ? "Sign in again" : "Sign in to Spotify") + "</form>";
   }
+  if (in || out) h += "<div class=side>";
+  if (in && spotSoon()) h += "<form method=post action='" + esc(here) + "' data-whole><button class=lineb>Sign in again</button></form>";
   if (in || out)
-    h += String(F("<button type=button class=lineb id=dx style='margin-top:14px'>Disconnect Spotify</button><div class=shade id=ds hidden></div><div class='sheet ask' id=dq hidden><div class=title>Disconnect Spotify?</div>"
+    h += String(F("<button type=button class=lineb id=dx>Disconnect Spotify</button></div><div class=shade id=ds hidden></div><div class='sheet ask' id=dq hidden><div class=title>Disconnect Spotify?</div>"
            "<p>The board forgets your sign-in and your Client ID.</p><p>To connect a different account, first log out of the old one at <a href=https://www.spotify.com target=_blank rel=noopener>spotify.com</a>.</p>"
            "<form method=post action='")) + esc(here) + F("'><input type=hidden name=a value=out><button class=send>Disconnect</button></form><button type=button class=wide id=dn>Cancel</button></div>"
            "<script>(function(){function E(i){return document.getElementById(i)}function s(h){E('ds').hidden=E('dq').hidden=h}E('dx').onclick=function(){s(false)};E('dn').onclick=E('ds').onclick=function(){s(true)}})()</script>");
-  else if (sent) h += "<a class=lineb style='margin-top:14px' href='" + esc(here) + "&amp;setup=1'>Set up Spotify sign-in</a>";
+  else if (sent) h += "<div class=side><a class=lineb href='" + esc(here) + "&amp;setup=1'>Set up Spotify sign-in</a></div>";
   if (fields) h += F("<script>document.getElementById('cp').onclick=function(){var r=document.getElementById('ru'),b=this;r.focus();r.select();r.setSelectionRange(0,999);"
               "var ok=false;try{ok=document.execCommand('copy')}catch(x){}b.textContent=ok?'Copied':'Copy';setTimeout(function(){b.textContent='Copy'},2000)}</script>");
   server.send(200, "text/html", h + feedsFoot());
 }
 void spotifySave() {
+  String f = server.arg("from"), back = "/feeds/set?f=4"; if (f == "m" || f == "h") back += "&from=" + f;
+  if (server.arg("a") == "colour") { spotCol = colRead(server.arg("spotCol"), WM_COL_KEY, WM_COLS, spotCol); feedsChanged(); redirectTo(back.c_str()); return; }
   if (server.arg("a") == "out") {
     // as it was before it was set up: off, and nothing of the account or of the owner's Spotify app is left on the board
     spotEnd(); spotAt = 0; spotId = ""; spotTryId = ""; spotTryState = ""; featSpotify = false; logEvent("Spotify: disconnected");
-    feedsChanged(); String f = server.arg("from"); redirectTo(f == "m" ? "/feeds/set?f=4&from=m&setup=1" : f == "h" ? "/feeds/set?f=4&from=h&setup=1" : "/feeds/set?f=4&setup=1"); return;
+    feedsChanged(); redirectTo((back + "&setup=1").c_str()); return;
   }
   String to, msg = spotBegin(server.arg("spotId"), server.hostHeader(), to);
   if (msg.length()) sendSpotify(msg, server.arg("spotId")); else redirectTo(to.c_str());
@@ -4621,9 +4743,9 @@ void handleFeedSetSave() {
   auto s = [&](const char* n, String& dst) { if (server.hasArg(n)) { dst = server.arg(n); dst.trim(); } };
   switch (i) {
     case BI_WEATHER: s("wxLat", wxLat); s("wxLon", wxLon); s("wxPlace", wxPlace); wxPlace.toUpperCase(); break;
-    case BI_NEWS: s("newsUrl", newsUrl); break;
+    case BI_NEWS: s("newsUrl", newsUrl); newsCol = colRead(server.arg("newsCol"), WM_COL_KEY, WM_COLS, newsCol); break;
     case BI_FOOT: readSecret("fbKey", fbKey); break;
-    default: s("cdName", cdName); s("cdDate", cdDate); cdName.toUpperCase(); break;
+    default: s("cdName", cdName); s("cdDate", cdDate); cdName.toUpperCase(); cdCol = colRead(server.arg("cdCol"), WM_COL_KEY, WM_COLS, cdCol); break;
   }
   askSoon(i);
   if (biNeeds(i).length()) *featPtr(i) = false;          // no longer fully set up: back to a grey OFF
@@ -5534,7 +5656,7 @@ void handleSettingsPage() {
   if (!adminOk()) return;
   String h = oneHead("Settings", "/settings") + "<div class='stack eight'>" +
              wrapRow(IC_CLOCK, "Clock setup", clockSummary(), "/display/clock") +
-             wrapRow(IC_MINI, "Mini clock setup", alwaysClock ? (clockLarge ? "Large" : "Regular") : "Off", "/settings/miniclock") +
+             wrapRow(IC_MINI, "Mini clock setup", alwaysClock ? (!clockLarge ? "Regular" : clockAdapt ? "Adaptive" : "Large") : "Off", "/settings/miniclock") +
              wrapRow(IC_SLIDE, "Board setup", "Brightness " + String(brightnessPct()) + "% &middot; Dark period " + (darkOn ? fmtHHMM(darkFrom) + " to " + fmtHHMM(darkTo) : String("off")), "/display") +
              wrapRow(IC_FILM, "Animation and font manager", String(animTotal) + " animations &middot; " + String(INST_FONT_N) + " fonts", "/files") +
              wrapRow(IC_LINK, "Wi-Fi settings", wifiUp() ? "Connected" : "Not connected", "/wifi") +
@@ -5546,10 +5668,11 @@ void handleSettingsPage() {
 // The small clock at the top right of feeds and animations
 void handleMiniClockPage() {
   if (!adminOk()) return;
-  String h = oneHead("Mini clock setup", "/settings", "/settings", "Settings", "", false) + "<div class=title>Mini clock setup <button type=button class=ibtn id=hi aria-label='About the mini clock'>" + svgIcon(IC_INFO) + "</button></div><div class=stack>" + switchRow("Show mini clock", "/settings/miniclock", "clock", alwaysClock, IC_MINI) +
+  String h = oneHead("Mini clock setup", "/settings", "/settings", "Settings", "", false) + "<div class=title>Mini clock setup <button type=button class=ibtn id=hi aria-label='About the mini clock'>" + svgIcon(IC_INFO) + "</button></div>" + miniPics() + "<div class=stack>" + switchRow("Show mini clock", "/settings/miniclock", "clock", alwaysClock, IC_MINI) +
              "</div><form method=post action=/settings/miniclock class=f><label><span>Mini clock size</span><select name=size><option value=0>Regular</option><option value=1" +
-             (clockLarge ? " selected" : "") + ">Large</option></select></label>" + sendButton() + "</form>";
+             (clockLarge && !clockAdapt ? " selected" : "") + ">Large</option><option value=2" + (clockAdapt ? " selected" : "") + ">Adaptive</option></select></label>" + colDrop("miniCol", "Mini clock colour", miniCol, "'size'") + sendButton() + "</form>";
   h += F("<div class=shade id=sh hidden></div><div class=sheet id=hs hidden><p>The mini clock is a small clock in the top right corner of the display. It keeps the time in view while feeds and animations are showing.</p>"
+         "<p>Adaptive shows it large, and changes to regular on any screen where the top line would not fit beside it.</p>"
          "<button type=button class=wide id=hc>Close</button></div>"
          "<script>(function(){var d=document,s=d.getElementById('sh'),h=d.getElementById('hs');d.getElementById('hi').onclick=function(){s.hidden=h.hidden=false};"
          "d.getElementById('hc').onclick=s.onclick=function(){s.hidden=h.hidden=true}})()</script>");
@@ -5559,7 +5682,7 @@ void handleMiniClockSave() {
   if (!adminOk()) return;
   bool flip = server.arg("k") == "clock";
   if (flip && already(alwaysClock)) { redirectTo("/settings/miniclock"); return; }
-  if (flip) alwaysClock = !alwaysClock; else if (server.hasArg("size")) clockLarge = server.arg("size") == "1";
+  if (flip) alwaysClock = !alwaysClock; else if (server.hasArg("size")) { miniSize(server.arg("size")); miniCol = colRead(server.arg("miniCol"), WM_COL_KEY, WM_COLS, miniCol); }
   feedsChanged();
   redirectTo("/settings/miniclock");
 }
@@ -5853,7 +5976,7 @@ void handleUpdatesPage() {
   String h = pageHead("Firmware update", "/updates", true, "", true, false);
   h += F("<div class=title>Firmware update</div><div class=urow>Firmware version <b>" FW_VERSION "</b> installed</div>"
          "<style>.wnew{color:var(--dim);font-size:14px;margin-top:-10px}.wnew+.ulist{margin:4px 0 16px;font-size:15px;line-height:1.5}#fw>.ucheck,#fw>.uok{margin-top:0}"
-         "@media(max-height:660px){.wnew{font-size:13px}.wnew+.ulist{margin:2px 0 6px;font-size:13px;line-height:1.3}#fw .ulist{font-size:13px;line-height:1.3;margin-top:5px;margin-bottom:0}#fw .uup{padding:6px 12px;font-size:15px}#fw .umore{font-size:13px;margin-top:0}}</style>"
+         "@media(max-height:660px){.wnew{font-size:13px}.wnew+.ulist{margin:2px 0 6px;font-size:13px;line-height:1.3}#fw .ulist{font-size:13px;line-height:1.3;margin-top:5px;margin-bottom:0}#fw .uup{padding:6px 12px;font-size:15px}#fw .umore{font-size:13px;line-height:1.3;margin-top:0}}</style>"
          "<div class=wnew>What's new</div><ul class=ulist>");
   for (auto w : WHATS_NEW) h += String("<li>") + w + "</li>";
   h += F("</ul><div id=fw><div class=ucheck>Checking for updates... please wait</div></div>"
@@ -5863,13 +5986,21 @@ void handleUpdatesPage() {
          "function show(d){var k=JSON.stringify(d);if(k==last)return;last=k;box.textContent='';btn.hidden=!d.available;"
          "if(d.available){var l=el('div','uup','Firmware version ');l.appendChild(el('b','',d.available));l.appendChild(document.createTextNode(' available - please update now'));box.appendChild(l);"
          "if(d.lines.length){var u=el('ul','ulist');d.lines.forEach(function(t){u.appendChild(el('li','',t))});box.appendChild(u)}"
-         "if(d.more)box.appendChild(el('div','umore','and other changes'))}"
+         "if(d.more)box.appendChild(el('div','umore','and other changes'));"
+         "if(d.earlier)box.appendChild(el('div','umore','Also includes all earlier updates'))}"
          "else if(d.error)box.appendChild(el('div','uok st-bad',d.error));"
          "else box.appendChild(el('div','uok','Your board is running the latest firmware version'))}"
          "function ask(){if(wait||document.hidden)return;wait=true;fetch('/api/firmware',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()})"
          ".then(function(d){wait=false;show(d)}).catch(function(){wait=false;if(!last)show({available:'',error:'Could not check for updates'});last=''})}"
          "ask();setInterval(ask,30000)})()</script>");
   server.send(200, "text/html", h + pageFoot());
+}
+// True when the newest version is not the only one this board has missed. Counted from the releases the
+// feed lists, because a version number can be skipped. The newest holds them all.
+bool updMissedEarlier() {
+  if (!updAvail) return false;
+  for (auto& r : previousReleases) if (cmpVersion(r.version, FW_VERSION) > 0 && cmpVersion(r.version, updLatest) < 0) return true;
+  return false;
 }
 // Looks for a new version now (once for several open pages) and says what there is
 void handleApiFirmware() {
@@ -5879,7 +6010,7 @@ void handleApiFirmware() {
   d["installed"] = FW_VERSION; d["available"] = avail ? updLatest.c_str() : "";
   JsonArray l = d["lines"].to<JsonArray>(); bool more = false;
   if (avail) { std::vector<String> lines; more = updSummary(updNotes, lines); for (auto& ln : lines) l.add(ln.c_str()); }
-  d["more"] = more; d["error"] = updErr.length() ? "Could not check for updates" : "";
+  d["more"] = more; d["earlier"] = avail && updMissedEarlier(); d["error"] = updErr.length() ? "Could not check for updates" : "";
   String out; serializeJson(d, out);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", out);
@@ -6057,6 +6188,7 @@ void setup() {
   server.on("/display/dark", HTTP_GET, []() { redirectTo("/display"); });      // on Board setup since 2.9.0
   server.on("/display/clock", HTTP_GET, handleClockPage);
   server.on("/display/clock", HTTP_POST, handleClockSave);
+  server.on("/feeds/preview.bmp", HTTP_GET, handleFeedPreview);
   server.on("/display/clock/preview.bmp", HTTP_GET, handleClockPreview);
   server.on("/preview.bmp", HTTP_GET, handlePreviewBmp);
   server.on("/what", HTTP_GET, []() { redirectTo("/display/order"); });        // What to display, before 2.8.0

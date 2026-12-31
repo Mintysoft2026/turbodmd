@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 21.
+/* TurboDMD Family web style, version 22.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -230,11 +230,25 @@ body:has(.actbar) .saved{height:52px}
 .pager.foot{position:fixed;left:14px;right:14px;bottom:76px;min-height:52px}.fill .srow[hidden],.pager[hidden]{display:none}
 /* --- version 20: Custom..., the last choice of a colour drop-down: a dropper, and the square it opens. Two columns where one would run off a short screen. --- */
 .cust i{background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-11 -11 22 22'%3E%3Cg transform='rotate(45)' fill='%23111'%3E%3Cpath d='M-3.2-5V-8.8a3.2 3.2 0 0 1 6.4 0V-5z'/%3E%3Crect x='-6' y='-5.3' width='12' height='3.2' rx='1.2'/%3E%3Cpath fill='none' stroke='%23111' stroke-width='1.7' stroke-linejoin='round' d='M-2.7-2V6.5L0 11L2.7 6.5V-2'/%3E%3C/g%3E%3C/svg%3E") no-repeat center/auto 20px}
-.csq{position:relative;width:min(100%,46vh);width:min(100%,46dvh);aspect-ratio:1;margin:10px auto 16px;border:1px solid #555;border-radius:10px;touch-action:none;cursor:crosshair;background:linear-gradient(#fff,rgba(255,255,255,0) 50%,rgba(0,0,0,0) 50%,rgba(0,0,0,.8)),linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
-.csq.rg{background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.8)),linear-gradient(90deg,#f00,#fc0 50%,#0c0)}
+.csq{position:relative;width:min(100%,46vh);width:min(100%,46dvh);aspect-ratio:1;margin:10px auto 16px;border:1px solid #555;border-radius:10px;touch-action:none;cursor:crosshair}
 .csq b{position:absolute;width:30px;height:30px;margin:-15px;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #000,inset 0 0 0 1px #000;pointer-events:none}
 .crow{display:flex;gap:10px}.crow i{flex:0 0 64px;border:1px solid #555;border-radius:10px}.crow .send{flex:1;margin:0}
 @media(max-height:690px){.cform .cmenu:not([hidden]){display:grid;grid-template-columns:1fr 1fr}}
+/* Clock setup on a short phone: a smaller picture, and the names beside the two wide drop-downs */
+@media(max-height:620px){.cform .mled{width:50%;margin:0 auto 2px}.cform .cap{margin:0}.cform .rad{margin:0}.cform>label{display:flex;align-items:center;gap:10px;margin:4px 0}
+.cform>label>span{flex:0 0 76px;margin:0}.cform>label>:last-child{flex:1;min-width:0}.cform .cmenu{left:-86px}}
 @media(max-height:620px){.mform .cmenu:not([hidden]){display:grid;grid-template-columns:1fr 1fr}.mform .two .cmenu{right:auto;width:calc(200% + 10px)}}
 /* --- version 21: the picture of the panel above the colour square --- */
 .sheet .mled{max-height:18vh;max-height:18dvh;margin:8px 0}.sheet .mled+.csq{margin-top:12px}
+.pick,.pick *{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.pick .mled img{pointer-events:none}
+/* --- version 22: text colours for the mini clock and the feeds: the picture above them, and the list, which opens upwards. --- */
+main .pv{margin:0 0 10px}@media(max-height:620px){main .pv{width:180px;margin:0 auto 4px}}
+.cmenu.up:not([hidden]){display:grid;grid-template-columns:1fr 1fr}.two .cmenu.up{left:auto;width:calc(200% + 10px)}
+.songf>label{display:flex;align-items:center;gap:12px;min-height:56px;margin:0;border-bottom:1px solid var(--line)}.songf>label>span{flex:1;font-size:17px;font-weight:700;color:var(--text)}.songf .csel{flex:0 0 170px}.songf .cmenu.up{left:auto;width:min(340px,100vw - 28px)}
+.side{display:flex;gap:8px;margin-top:14px}.side>*{flex:1;margin:0}.side .lineb{margin:0}.side form~.lineb,.side form .lineb{font-size:15px}
+@media(max-height:620px){.drow:is(#oc,#ob),.songf>label{min-height:46px}.pill{padding-top:3px;padding-bottom:3px}.side{margin-top:6px}.side .lineb{height:46px}}
+/* Display a message on a short phone: a smaller picture and one line of the message at a time, so that nothing is behind the buttons */
+@media(max-height:620px){.mform textarea{display:block;height:44px;min-height:44px}.mform .rad{margin:4px 0 0}main .mform .mled{width:180px;margin:5px auto 0}
+.mform :is(#dmd,#vb) label{margin:2px 0 0}.mform :is(#dmd,#vb) label>span:first-child{line-height:17px}.mform :is(#dmd,#vb) :is(select,.cbtn){min-height:38px;height:38px;padding-top:4px;padding-bottom:4px}.mform #vb .drow{min-height:36px}.mform #vb .oo{height:34px;min-height:34px}.mform .cmenu{top:42px}
+.mform #vb>label{display:flex;align-items:center;gap:10px}.mform #vb>label>.csel{flex:1}.mform:has(#vb>label):has([value=vesta]:checked) textarea{height:44px}main .mform:has(#vb>label):has([value=vesta]:checked) .mled{width:160px}}
+@media(max-width:350px){.actbar .slim{font-size:14px}}

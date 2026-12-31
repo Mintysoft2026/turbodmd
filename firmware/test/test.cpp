@@ -245,7 +245,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.21.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.22.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -454,7 +454,7 @@ void familytests() {
       // the Mini clock setup page: the switch and the size
       server.authOk = true;
       server.page("GET", "/settings"); CHECK(has(server.lastBody, "Mini clock setup") && has(server.lastBody, "href=\"/settings/miniclock\""));
-      server.page("GET", "/settings/miniclock"); CHECK(has(server.lastBody, "<body class=one>") && has(server.lastBody, "Show mini clock") && has(server.lastBody, "Mini clock size") && !has(server.lastBody, "olour"));
+      server.page("GET", "/settings/miniclock"); CHECK(has(server.lastBody, "<body class=one>") && has(server.lastBody, "Show mini clock") && has(server.lastBody, "Mini clock size") && has(server.lastBody, "Mini clock colour"));
       server.page("POST", "/settings/miniclock", {{"size","1"}}); CHECK(alwaysClock && clockLarge && server.sent["Location"] == "/settings/miniclock");
       server.page("POST", "/settings/miniclock", {{"size","0"}}); CHECK(alwaysClock && !clockLarge);
       server.page("POST", "/settings/miniclock", {{"k","clock"}}); CHECK(!alwaysClock && !clockLarge && server.sent["Location"] == "/settings/miniclock"); server.page("POST", "/settings/miniclock", {{"k","clock"}}); CHECK(alwaysClock);
@@ -914,7 +914,7 @@ void v26tests(bool upgraded) {
     // what the page asks for when it opens and every 30 seconds
     updAsked = true; updAskedAt = millis();
     auto fw = [&] { server.page("GET", "/api/firmware"); return server.lastBody; };
-    CHECK(fw() == "{\"installed\":\"" FW_VERSION "\",\"available\":\"9.6.0\",\"lines\":[\"Changes to the clock\",\"Changes to colour picking\",\"Changes to feeds\",\"Changes to Wi-Fi\"],\"more\":true,\"error\":\"\"}");
+    CHECK(fw() == "{\"installed\":\"" FW_VERSION "\",\"available\":\"9.6.0\",\"lines\":[\"Changes to the clock\",\"Changes to colour picking\",\"Changes to feeds\",\"Changes to Wi-Fi\"],\"more\":true,\"earlier\":false,\"error\":\"\"}");
     // six changes: four shown, then "and other changes"; three: no such line
     updNotes = "One\nTwo\nThree\nFour\nFive\nSix"; b = fw(); CHECK(has(b, "\"Four\"]") && has(b, "\"more\":true"));
     updNotes = "- One\n- Two\n- Three"; b = fw(); CHECK(has(b, "[\"One\",\"Two\",\"Three\"]") && has(b, "\"more\":false"));
@@ -2012,9 +2012,9 @@ void v218tests(bool upgraded) {
     auto count = [&](const char* from) { size_t a = src.find(from), z = src.find("\n}\n", a); std::string c = src.substr(a, z - a); int k = 0; for (size_t p = 0; (p = c.find("prefs.put", p)) != std::string::npos; p++) k++; return k; };
     size_t a = src.find("String exportSettings(bool email)"); std::string c = src.substr(a, src.find("\n}\n", a) - a); int rows = 0;
     for (auto w : {" row(\"", " yes(\"", " num(\"", " secret(\""}) for (size_t p = 0; (p = c.find(w, p)) != std::string::npos; p++) rows++;
-    // not in the list: setv, bltOn and fdLearn (twice), which the board keeps for itself, and the Wi-Fi name (at the top). In the list but stored elsewhere: skip_version.
+    // not in the list: setv, bltOn and fdLearn (twice), which the board keeps for itself, cAdapt (told by corner_clock_size), and the Wi-Fi name (at the top). In the list but stored elsewhere: skip_version.
     int stored = count("\nvoid saveSettings() {") + count("\nvoid saveFeatures() {") + count("\nvoid saveCredentials() {");
-    CHECK(rows - 1 == stored - 5); if (rows - 1 != stored - 5) std::cout << "  settings stored " << stored << ", rows " << rows << "\n"; }
+    CHECK(rows - 1 == stored - 6); if (rows - 1 != stored - 6) std::cout << "  settings stored " << stored << ", rows " << rows << "\n"; }
   server.page("GET", "/info"); CHECK(has(server.lastBody, "<p class=m><a href=https://www.mintysoft.co.uk/turbodmd>www.mintysoft.co.uk/turbodmd</a></p>") && !has(server.lastBody, "by <a"));
   t.clear(); n.clear(); loadSettings(); loadFeatures();
   std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
@@ -2122,7 +2122,7 @@ void v219tests(bool upgraded) {
   // signed out while a question was under way: its answer is dropped
   pass(4); song(true, 5); signIn(); g_taskHeld = true; showPlaying(0); tick(20); CHECK(spotBusy());
   { std::string b = page(S.c_str()); CHECK(has(b, "Disconnect Spotify?") && has(b, "id=dq hidden") && !has(b, "Sign out of"));
-    CHECK(!has(b, "name=spotId") && !has(b, "Sign in again") && has(b, "<div class=drow id=ob><b>Time bar</b>") && has(b, SPOT_PIC_NAMES)); }        // months to go: nothing to sign in for
+    CHECK(!has(b, "name=spotId") && !has(b, "Sign in again") && has(b, "<div class=drow id=ob><b>Time bar</b>") && has(b, "<img class=ex src=")); }        // months to go: nothing to sign in for
   server.page("POST", S.c_str(), {{"a","out"}}); CHECK(!featSpotify && !spotToken.length() && !spotAt); g_task(); g_taskHeld = false; tick(50); CHECK(!spot[2].have && !spotToken.length() && !playMode && has(page("/feeds/builtin"), "Needs signing in"));
   // as it was before it was set up, also in the memory that lasts, and another account's app can be connected
   { std::string b = page(S.c_str()); CHECK(!spotId.length() && prefPut().count("spotId") && prefPut()["spotId"] == "" && !has(b, CID) && has(b, "How to set up Spotify Now Playing") && !has(b, "Disconnect")); }
@@ -2132,6 +2132,27 @@ void v219tests(bool upgraded) {
   std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
 }
 
+// Next release after 2.21.0: "Also includes all earlier updates", only when more than one release was missed.
+// The newest version is the only one offered or installed.
+void missedUpdatesTests() {
+  auto feed = [](std::vector<std::string> before, const char* product = PRODUCT) {
+    std::string j = "{\"product\":\"" PRODUCT "\",\"version\":\"9.9.0\",\"notes\":\"Changes to the clock\",\"bin\":\"https://example.org/9.9.0.bin\",\"previous\":[";
+    for (size_t i = 0; i < before.size(); i++) j += std::string(i ? "," : "") + "{\"product\":\"" + product + "\",\"version\":\"" + before[i] + "\",\"bin\":\"https://example.org/" + before[i] + ".bin\"}";
+    JsonDocument d; deserializeJson(d, j + "]}"); CHECK(parseManifest(d));
+    updErr = ""; updAsked = true; updAskedAt = millis(); server.page("GET", "/api/firmware"); CHECK(has(server.lastBody, "\"available\":\"9.9.0\""));
+    return has(server.lastBody, "\"earlier\":true"); };
+  CHECK(!feed({FW_VERSION, "2.18.0"}));            // one release behind
+  CHECK(feed({"9.8.0", FW_VERSION, "2.18.0"}));    // two behind
+  // Update now: the newest, in one step
+  installPending = false; server.page("POST", "/updates", {{"a","install"}}); CHECK(installPending && pendingBin == "https://example.org/9.9.0.bin"); installPending = false;
+  CHECK(feed({"9.8.0", "9.7.0"}));                 // so far behind that its own version is no longer listed
+  CHECK(!feed({"2.18.0", "2.17.0"}));              // numbers were skipped, but nothing came out in between
+  CHECK(!feed({}));
+  CHECK(!feed({"9.8.0"}, "turbodmd-colour"));      // another product's
+  feed({"9.8.0"}); updAvail = false; server.page("GET", "/api/firmware"); CHECK(has(server.lastBody, "\"earlier\":false"));   // up to date
+  server.page("GET", "/updates"); CHECK(has(server.lastBody, "if(d.earlier)box.appendChild(el('div','umore','Also includes all earlier updates'))"));
+  updLatest = updNotes = updBin = pendingBin = ""; previousReleases.clear();
+}
 // ---------------- 2.20.0: Custom..., the last choice of each colour drop-down
 void v220tests(bool upgraded) {
   std::cout << (upgraded ? "2.20.0 on a board upgraded from 2.18.0\n" : "2.20.0 on a new board\n");
@@ -2170,14 +2191,144 @@ void v220tests(bool upgraded) {
   server.page("POST", "/message", {{"text","LATER"},{"as","vesta"},{"flap","0"},{"strategy","column"},{"vmin","10"},{"vcolour","#ff4000"},{"when","in"},{"in_n","5"},{"in_unit","minutes"}});
   CHECK(wmWaiting.size() == (upgraded ? 2 : 1) && wmWaiting[0].as == 1 && wmWaiting[0].vcol == (CUSTOM_COL | 0xff40) && vbSetCol == wmWaiting[0].vcol);
   server.page("POST", "/message", {{"text","PLAIN"},{"as","dmd"},{"font","classic"},{"size","small"},{"colour","#808000"},{"hold_n","5"},{"hold_unit","minutes"},{"when","in"},{"in_n","9"},{"in_unit","minutes"}});
-  { std::string s = page("/message/scheduled"); CHECK(has(s, "&c=%23ff4000") && has(s, "&c=%23808000&crop=1")); }
-  t["wmSched"] = prefPut()["wmSched"]; loadWaiting(); CHECK(wmWaiting[0].vcol == (CUSTOM_COL | 0xff40) && wmWaiting[1].col == (CUSTOM_COL | 0x8080));
+  { std::string s = page("/message/scheduled"); CHECK(has(s, "&c=%23ff4000") && has(s, "&c=%23999900&crop=1")); }
+  t["wmSched"] = prefPut()["wmSched"]; loadWaiting(); CHECK(wmWaiting[0].vcol == (CUSTOM_COL | 0xff40) && wmWaiting[1].col == (CUSTOM_COL | 0x9999));
   server.page("GET", "/message", {{"edit", std::to_string(wmWaiting[0].id)}}); CHECK(has(server.lastBody, "name=vcolour value=#ff4000>"));
   showVestaMessage("HI", false, 0, wmWaiting[0].vcol, 60); tick(3000); CHECK(noteTextPal == P_CUSTOM && lights(0xff, 0x40) > 20);
   showVestaMessage("HI", false, 0, 0, 60); tick(3000); CHECK(noteTextPal == P_GREEN && lights(0xff, 0x40) == 0 && lights(0, 255) > 20);
   server.page("GET", "/message/preview.bmp", {{"as","vesta"},{"t","HI"},{"c","#ff4000"}}); CHECK((uint8_t)server.lastBody[59] == 0x33 && (uint8_t)server.lastBody[60] == 0xff);
   exitNote(); wmWaiting.clear(); clockCol = 0; wmSetCol = 2; vbSetCol = 0; wmSetAs = 0; t.clear(); n.clear();
   if (fails == before) std::cout << "  all right\n";
+}
+
+// 2.22.0: a text colour for the mini clock, News, Countdown and Spotify Now Playing, and no colour too dark to see
+void v222tests(bool upgraded) {
+  std::cout << (upgraded ? "2.22.0 on a board upgraded from 2.21.0\n" : "2.22.0 on a new board\n");
+  int before = fails; auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); feedClear();
+  if (upgraded) { n["setv"] = 29; n["clkCol"] = CUSTOM_COL | 0x0500; n["wmCol"] = CUSTOM_COL | 0x1020; n["vbCol"] = CUSTOM_COL;      // three that 2.21.0 let through
+                  t["wmSched"] = "[{\"id\":77,\"at\":4000000000,\"hold\":600,\"t\":\"OLD\",\"f\":1,\"z\":1,\"c\":65541}]"; }
+  loadSettings(); loadFeatures(); loadWaiting(); featFeed = useHa = false;
+  server.headers.clear(); server.authOk = true; apMode = false; testActive = false; displayPaused = false; installing = false; WiFi.connected = true; exitNote(); stopPlaying(); cornerOff();
+  auto page = [&](const char* a) { server.page("GET", a); return server.lastBody; };
+  auto at = [](const uint8_t* b, int r, int g) { int c = 0; for (int i = 0; i < W * H; i++) c += b[i] == (uint8_t)((r & 0xF0) | g >> 4); return c; };
+  auto lights = [&](int r, int g) { return at(shadow, r, g); };
+  auto pic = [&](int r, int g, std::map<std::string, std::string> a) { server.page("GET", "/feeds/preview.bmp", a); CHECK(server.lastBody.size() == 54 + 1024 + 4096); return at((const uint8_t*)server.lastBody.data() + 1078, r, g); };
+  // colours too dark to see
+  if (upgraded) { CHECK(clockCol == (CUSTOM_COL | 0x9900) && wmSetCol == (CUSTOM_COL | 0x4d99) && vbSetCol == (CUSTOM_COL | 0x9999)); CHECK(wmWaiting.size() == 1 && wmWaiting[0].col == (CUSTOM_COL | 0x0099)); }
+  else CHECK(clockCol == 0 && wmSetCol == 2 && vbSetCol == 0);
+  for (int r = 0; r < 256; r += 5) for (int g = 0; g < 256; g += 5) { int c = colSane(CUSTOM_COL | r << 8 | g, 4); if (max(c >> 8 & 255, c & 255) < 153 || colSane(c, 4) != c || (max(r, g) >= 153 && c != (CUSTOM_COL | r << 8 | g))) { CHECK(false); r = 999; break; } }
+  server.page("POST", "/display/clock", {{"h24","1"},{"colour","#000000"},{"font","run"},{"size","18"}}); CHECK(clockCol == (CUSTOM_COL | 0x9999));
+  server.page("GET", "/display/clock/preview.bmp", {{"h","1"},{"f","run"},{"z","18"},{"c","#010000"}}); CHECK(at((const uint8_t*)server.lastBody.data() + 1078, 0x99, 0) > 100);
+  // today's colours until the owner changes them
+  CHECK(miniCol == 0 && newsCol == 2 && cdCol == 2 && spotCol == 2);
+  headlines.clear(); headlines.push_back("HELLO"); cdName = "HOLIDAY"; cdDate = "2099-01-01"; alwaysClock = true; clockLarge = false;
+  infoStart = millis() - 2000; drawNews(); CHECK(lights(255, 255) > 50 && lights(255, 128) > 20);
+  drawCountdown(); CHECK(lights(255, 255) > 50 && lights(255, 128) > 20);
+  cornerPrepare(); canvas.fillScreen(0); present(false); CHECK(lights(255, 0) > 20); cornerOff();
+  auto song = [&] { Spot& s = spot[0]; s = Spot(); s.have = s.playing = true; s.track = "TRACK"; s.artist = "ARTIST"; s.pos = 50; s.len = 100; s.pat = millis(); featFeed = spotM = true; drawPlaying(); };
+  song(); CHECK(lights(255, 255) > 40 && lights(255, 128) > 40 && lights(0, 255) > 40);
+  // the pages: a picture, the drop-down with Custom..., Save; looking at a colour changes neither the settings nor the panel
+  std::vector<uint8_t> was(shadow, shadow + W * H);
+  struct P { const char* page; const char* field; const char* k; int* c; int now; };
+  for (P p : {P{"/settings/miniclock", "miniCol", "mini", &miniCol, 0}, P{"/feeds/set?f=1", "newsCol", "news", &newsCol, 2}, P{"/feeds/set?f=3", "cdCol", "countdown", &cdCol, 2}, P{"/feeds/set?f=4&from=m", "spotCol", "spotify", &spotCol, 2}}) {
+    std::string b = page(p.page);
+    CHECK(has(b, "class='mled pv'") && has(b, (std::string("/feeds/preview.bmp?k=") + p.k).c_str()) && has(b, (std::string("name=") + p.field + " value=" + WM_COL_KEY[p.now]).c_str()) && has(b, "class=cust data-rg") && has(b, ">Save</button>") && !has(b, "Sign in again"));
+    CHECK(pic(0xc0, 0x40, {{"k", p.k}}) == 0 && pic(0xc0, 0x40, {{"k", p.k}, {"c", "#c04000"}}) > 10 && *p.c == p.now);
+    CHECK(pic(0x99, 0, {{"k", p.k}, {"c", "#050000"}}) > 10);                                                // the picture shows what the panel will
+    server.page("POST", p.page, {{p.field, "#c04000"}, {"a", "colour"}, {"size", "0"}});
+    CHECK(*p.c == (CUSTOM_COL | 0xc040) && prefPutInt()[p.field] == *p.c && server.sent["Location"] == p.page && has(page(p.page), "<span>Custom&hellip;</span>"));
+    for (auto bad : {"#12", "", "purple"}) { server.page("POST", p.page, {{p.field, bad}, {"a", "colour"}, {"size", "0"}}); CHECK(*p.c == (CUSTOM_COL | 0xc040)); }
+  }
+  CHECK(cdName == "HOLIDAY" && cdDate == "2099-01-01" && newsUrl.length());
+  // the choices beside the colour are in the picture too
+  CHECK(pic(0xc0, 0x40, {{"k","mini"},{"size","1"}}) > pic(0xc0, 0x40, {{"k","mini"},{"size","0"}}) && !clockLarge);
+  CHECK(pic(255, 128, {{"k","countdown"},{"cdName",""}}) == 0 && cdName == "HOLIDAY"); pic(0, 0, {{"k","countdown"},{"cdDate","rubbish"}}); CHECK(cdDate == "2099-01-01");
+  CHECK(pic(0, 255, {{"k","spotify"},{"v","b"}}) > 40 && pic(0, 255, {{"k","spotify"},{"v",""}}) == 0);
+  alwaysClock = false; CHECK(pic(0xc0, 0x40, {{"k","mini"}}) > 10); alwaysClock = true;                      // also while the mini clock is off
+  // on the panel; a message keeps its own colour
+  customR = 11; customG = 22; infoStart = millis() - 2000; drawNews(); CHECK(lights(0xc0, 0x40) > 50 && lights(255, 128) > 20 && customR == 11 && customG == 22);
+  drawCountdown(); CHECK(lights(0xc0, 0x40) > 50 && lights(255, 128) > 20);
+  cornerPrepare(); canvas.fillScreen(0); present(false); CHECK(lights(0xc0, 0x40) > 20 && lights(255, 0) == 0); cornerOff();
+  song(); CHECK(lights(0xc0, 0x40) > 40 && lights(0x99, 0x33) > 40 && lights(0, 255) > 40);                  // the artist darker, the time bar as it was
+  was.assign(shadow, shadow + W * H); std::vector<uint8_t> dots(&dma->R[0][0], &dma->R[0][0] + W * H); pic(0, 0, {{"k","news"}}); CHECK(std::equal(was.begin(), was.end(), shadow) && std::equal(dots.begin(), dots.end(), &dma->R[0][0]) && !shot);
+  // kept through a restart, and in Export all settings
+  { std::string s = exportSettings(true).s; for (auto k : {"mini_clock_colour", "news_text_colour", "countdown_text_colour", "spotify_text_colour"}) CHECK(has(s, (std::string(k) + ": Custom #c04000").c_str())); }
+  for (auto k : {"miniCol", "newsCol", "cdCol", "spotCol"}) n[k] = prefPutInt()[k];
+  miniCol = newsCol = cdCol = spotCol = 1; loadFeatures(); CHECK(miniCol == (CUSTOM_COL | 0xc040) && newsCol == miniCol && cdCol == miniCol && spotCol == miniCol);
+  spot[0] = Spot(); headlines.clear(); featFeed = false; t.clear(); n.clear(); prefPutInt().clear(); prefPut().clear(); loadSettings(); loadFeatures(); loadWaiting(); showCurrent();
+  std::cout << (fails == before ? "PASS\n" : "FAIL\n");
+}
+
+// 2.22.0: the mini clock's Adaptive size, and one empty character between the top line and the large clock
+void adaptiveTests(bool upgraded) {
+  std::cout << (upgraded ? "Adaptive mini clock on a board upgraded from 2.21.0\n" : "Adaptive mini clock on a new board\n");
+  int before = fails; auto& n = prefIntOverride(); auto& t = prefStrOverride();
+  t.clear(); n.clear(); prefRemoved().clear(); prefPut().clear(); prefPutInt().clear(); feedClear();
+  if (upgraded) { n["setv"] = 29; n["cLarge"] = 1; n["aClock"] = 1; }
+  loadSettings(); loadFeatures(); CHECK(!clockAdapt && clockLarge == upgraded);                 // nobody's size changes by itself
+  server.headers.clear(); server.authOk = true; apMode = false; testActive = false; displayPaused = false; installing = false; WiFi.connected = true; exitNote(); stopPlaying(); cornerOff();
+  std::string tz0 = getenv("TZ") ? getenv("TZ") : "";
+  bool was24 = clock24; alwaysClock = true; miniCol = CUSTOM_COL | 0xc040; const uint8_t MINE = 0xc4;
+  // the time as text of 5 (15:54), 6 (9:05AM) or 7 (10:54PM) characters
+  auto hours = [&](int len) { clock24 = len == 5; for (int k = 0; k < 24; k++) { setenv("TZ", ("XXX" + std::to_string(k - 12)).c_str(), 1); tzset(); if ((int)cornerText().length() == len) return; } CHECK(false); };
+  // 'L' or 'S': the clock on the panel now; anything else = the top line is too near it
+  auto seen = [&]() -> char {
+    bool large = false; for (int x = 0; x < W; x++) if (shadow[6 * W + x] == MINE) large = true;
+    int ink = 0; for (size_t i = 0; i < cornerText().length(); i++) ink += cornerText()[i] == ':' ? 2 : large ? 6 : 4;
+    ink--; int from = W - ink - (large ? 7 : 1), lights = 0;
+    for (int y = 0; y < (large ? 8 : 5); y++) for (int x = from; x < W; x++) { uint8_t v = shadow[y * W + x]; if (v == MINE) lights++; else if (v) return '!'; if (v && x < W - ink) return '!'; }
+    return lights < 20 ? '?' : large ? 'L' : 'S';
+  };
+  auto each = [&](char want, std::function<void()> draw, int line) {      // Adaptive picks want, and the picture is the one that size chosen by hand gives
+    clockLarge = clockAdapt = true; draw(); char got = seen(); std::vector<uint8_t> a(shadow, shadow + W * H);
+    clockAdapt = false; clockLarge = want == 'L'; draw(); bool same = std::equal(a.begin(), a.end(), shadow);
+    clockLarge = true; draw(); char big = seen(); clockLarge = false; draw(); char small = seen();
+    bool ok = got == want && same && big == 'L' && small == 'S'; CHECK(ok); if (!ok) std::cout << "  line " << line << ": " << got << big << small << same << " for " << want << "\n";
+  };
+  #define EACH(want, draw) each(want, [&] { draw; }, __LINE__)
+  // readings: 96 lights are left with 24 hours, so a name of 12 letters beside 67%
+  auto feed = [&](const char* label, const char* text) { feedPieces.clear(); feedOnly = 0; featFeed = true; feedItemsOff = feedGroupsOff = "\n";
+    for (int i = 0; i < 6; i++) { FeedPiece p; p.id = String("a.r") + String(i); p.src = 'm'; p.label = i ? "X" : label; p.shortName = i ? "X" : "SHRT"; p.text = i ? "1" : text; p.order = i; p.bar = -1; feedPieces.push_back(p); }
+    infoPage = IP_FEED; infoPageMs = 10000; infoStart = infoBegan = millis(); };
+  hours(5); CHECK(largeRoom() == 96);
+  feed("LEXUS", "67%"); EACH('L', drawInfo()); feed("ABCDEFGHIJKL", "67%"); EACH('L', drawInfo()); feed("ABCDEFGHIJKLM", "67%"); EACH('S', drawInfo());
+  infoStart = millis() - 10001; EACH('L', drawInfo());                                             // only that screen: the next one has short names
+  feed("ABCDEFGHIJKL", "67%"); hours(7); CHECK(largeRoom() == 84); EACH('S', drawInfo()); feed("ABCDEFGHIJ", "67%"); EACH('L', drawInfo());
+  // countdown, weather
+  featCountdown = true; cdDate = "2099-01-01"; infoPage = IP_COUNTDOWN; hours(5);
+  cdName = "HOLIDAY"; EACH('L', drawInfo()); cdName = "GRANDMAS PARTY X"; EACH('L', drawInfo()); cdName = "GRANDMAS PARTY XY"; EACH('S', drawInfo()); cdName = "GRANDMAS BIRTHDAY DAY"; EACH('S', drawInfo());
+  cdName = "GRANDMAS PARTY!"; hours(7); EACH('S', drawInfo());
+  infoPage = IP_WEATHER; wx.ok = true; hours(5); wxPlace = "LEEDS"; EACH('L', drawInfo()); wxPlace = "LONDON"; EACH('L', drawInfo()); wxPlace = "LIVERPOOL"; EACH('S', drawInfo()); wxPlace = "WOLVERHAMPTO"; EACH('S', drawInfo());
+  infoPage = IP_NEWS; headlines.assign(1, "A HEADLINE THAT IS LONG"); infoStart = millis() - 2000; EACH('L', drawInfo()); headlines.clear(); endInfo();
+  // football: with HT the top line is 83 lights; a goal and a red card
+  auto was = matches; auto fbA = fbAt; String key = fbKey; fbKey = "K"; featFootball = fbOn = true; matches.clear(); fbAt = time(nullptr);
+  for (int i = 0; i < 3; i++) { Match m; strcpy(m.h, "ARS"); strcpy(m.a, "CHE"); m.state = 'h'; m.ko = time(nullptr) - 3000; m.hs = 2; m.as = 1; matches.push_back(m); }
+  footStart = millis(); hours(5); EACH('L', drawFootball()); hours(7); EACH('L', drawFootball()); for (auto& m : matches) m.hs = 10; EACH('S', drawFootball()); for (auto& m : matches) m.state = 'l'; EACH('L', drawFootball());
+  goals.assign(1, Goal{false, matches[0], true}); goalStart = millis() - 5000; EACH('L', drawGoal()); goals[0].red = true; EACH('S', drawGoal()); hours(5); EACH('L', drawGoal());
+  goals.clear(); goalOn = footShow = false; matches = was; fbAt = fbA; fbKey = key; featFootball = fbOn = false;
+  // an animation has no top line: large, and only the clock itself covers it
+  clockLarge = clockAdapt = true; memset(canvas.getBuffer(), 15, W * H); cornerPrepare(); present(false); cornerOff(); CHECK(shadow[W - 28] != 0 && shadow[W - 27] == 0);
+  // the page: the third choice, kept through a restart, in the menu, the picture and Export all settings
+  prefPutInt().clear(); server.page("POST", "/settings/miniclock", {{"size","2"}}); CHECK(clockAdapt && clockLarge);
+  server.page("GET", "/settings/miniclock"); CHECK(has(server.lastBody, "<option value=2 selected>Adaptive</option>") && !has(server.lastBody, "<option value=1 selected>") && has(server.lastBody, "Adaptive shows it large"));
+  server.page("GET", "/settings"); CHECK(has(server.lastBody, "Adaptive")); CHECK(has(exportSettings(true).s, "corner_clock_size: adaptive"));
+  auto pic = [&](const char* s) { server.page("GET", "/feeds/preview.bmp", {{"k","mini"},{"size",s}}); return server.lastBody; };
+cdName = "MINE"; cdDate = "2099-01-01"; CHECK(pic("1") != pic("0"));
+  // Adaptive has two pictures: a short line beside the large clock, and a long one whole beside the small one. In the colour being picked
+  server.page("GET", "/settings/miniclock"); CHECK(has(server.lastBody, "Short top line") && has(server.lastBody, "Long top line") && has(server.lastBody, "data-u='/feeds/preview.bmp?k=mini&amp;line=long'"));
+  for (int len : {5, 6, 7}) { hours(len); for (bool lng : {false, true}) {
+    server.page("GET", "/feeds/preview.bmp", {{"k","mini"},{"size","2"},{"c","#c04000"},{"line",lng ? "long" : ""}}); std::string got = server.lastBody;
+    std::string nm = cdName.s, dt = cdDate.s; int c = miniCol; bool a = clockAdapt, l = clockLarge; miniCol = CUSTOM_COL | 0xc040; cdName = lng ? "GRANDMAS BIRTHDAY" : "BIRTHDAY"; { time_t z = time(nullptr) + 45 * 86400; struct tm q; localtime_r(&z, &q); char b[12]; strftime(b, sizeof(b), "%Y-%m-%d", &q); cdDate = b; }
+    server.page("GET", "/feeds/preview.bmp", {{"k","mini"},{"size",lng ? "0" : "1"}}); CHECK(got == server.lastBody);
+    CHECK((int)cdName.length() * 6 - 1 <= (lng ? W - ((len == 5 ? 17 : len == 6 ? 21 : 25) + 2) : largeRoom()));
+    cdName = nm.c_str(); cdDate = dt.c_str(); miniCol = c; clockAdapt = a; clockLarge = l; } }
+  CHECK(cdName == "MINE" && cdDate == "2099-01-01" && clockAdapt && clockLarge && !cornerW);
+  n["cAdapt"] = n["cLarge"] = 1; clockAdapt = clockLarge = false; loadFeatures(); CHECK(clockAdapt && clockLarge);
+  server.page("POST", "/settings/miniclock", {{"size","1"}}); CHECK(!clockAdapt && clockLarge); server.page("POST", "/settings/miniclock", {{"size","0"}}); CHECK(!clockAdapt && !clockLarge);
+  if (tz0.size()) setenv("TZ", tz0.c_str(), 1); else unsetenv("TZ"); tzset(); clock24 = was24;
+  feedClear(); featFeed = featCountdown = false; t.clear(); n.clear(); prefPutInt().clear(); prefPut().clear(); loadSettings(); loadFeatures(); showCurrent();
+  std::cout << (fails == before ? "PASS\n" : "FAIL\n");
 }
 
 int main() {
@@ -2297,10 +2448,14 @@ int main() {
   v217tests(2);        // the same with the switch for all the built-in feeds OFF
   v218tests(false);    // a brand-new board
   v218tests(true);     // a board upgraded from 2.17.0
+  missedUpdatesTests();
   v219tests(false);    // a brand-new board
   v219tests(true);     // a board upgraded from 2.18.0
   v220tests(false);    // a brand-new board
   v220tests(true);     // a board upgraded from 2.18.0
+  v222tests(false);    // a brand-new board
+  v222tests(true);     // a board upgraded from 2.21.0
+  adaptiveTests(false); adaptiveTests(true);
   CHECK(String(DEFAULT_UPDATE_URL) == "https://mintysoft2026.github.io/turbodmd/latest.json");
   prefStrOverride()["updUrl"] = OLD_UPDATE_URL; prefPut().clear(); loadFeatures(); CHECK(updateUrl == DEFAULT_UPDATE_URL);   // old address migrated
   CHECK(prefPut()["updUrl"] == DEFAULT_UPDATE_URL);   // ... and stored, not just changed in memory (1.2.4 bug)
@@ -2324,12 +2479,9 @@ int main() {
     for (const char* c : {"green", "red", "amber"}) { server.page("GET", "/message/preview.bmp", {{"as","vesta"},{"t","DINNER IS READY|IN TEN MINUTES"},{"c",c}}); put(std::string("vesta-") + c + ".bmp", server.lastBody); }
     wmSetAs = 1; server.page("GET", "/message"); put("message-vesta.html", server.lastBody); wmSetAs = 0;
     showWebMessage("Hi Paul", 1, 1, 2, 0); server.page("GET", "/preview.bmp"); { FILE* f = fopen((std::string(dir) + "/preview.bmp").c_str(), "wb"); if (f) { fwrite(server.lastBody.data(), 1, server.lastBody.size(), f); fclose(f); } }
-    { // the picture on the Spotify page: the panel as drawPlaying() draws it. SPOT_PIC holds it as a PNG
-      auto all = std::make_tuple(spot[0], spot[1], featSpotify, spotId, spotToken, spotAt, featFeed, useHa); spot[0] = spot[1] = Spot(); featFeed = useHa = false; Spot& e = spot[2]; e = Spot();
-      e.have = e.playing = true; e.track = "MIDNIGHT DRIVE"; e.artist = "NEON HARBOUR"; e.pos = 98; e.len = 222; e.pts = time(nullptr); e.pat = millis();
-      featSpotify = true; spotId = spotToken = "x"; spotAt = (uint32_t)time(nullptr); playMode = 1; drawPlaying(); server.page("GET", "/preview.bmp"); put("spotify-example.bmp", server.lastBody);
-      spotBar = false; drawPlaying(); server.page("GET", "/preview.bmp"); put("spotify-example-names.bmp", server.lastBody); spotBar = true; playMode = 0; e = Spot();
-      std::tie(spot[0], spot[1], featSpotify, spotId, spotToken, spotAt, featFeed, useHa) = all; }
+    for (const char* l : {"", "long"}) { server.page("GET", "/feeds/preview.bmp", {{"k","mini"},{"size","2"},{"c","#ff8000"},{"line",l}}); put(std::string("adaptive") + l + ".bmp", server.lastBody); }
+    for (const char* k : {"mini", "news", "countdown", "spotify"}) for (const char* v : {"", "b"}) { server.page("GET", "/feeds/preview.bmp", {{"k",k},{"v",v}}); put(std::string("pv-") + k + v + ".bmp", server.lastBody); server.page("GET", "/feeds/preview.bmp", {{"k",k},{"v",v},{"c","#c04000"},{"size","1"}}); put(std::string("pv2-") + k + v + ".bmp", server.lastBody); }
+    { bool f = featFeed; featFeed = true; spot[0].have = true; server.page("GET", "/feeds/set", {{"f","4"},{"from","m"}}); put("spotify-sent.html", server.lastBody); spot[0] = Spot(); featFeed = f; }
     for (auto& x : pg) { server.page("GET", x[0]); put(std::string(x[1]) + ".html", server.lastBody); }
     // Home Assistant feeds from switched off to a long list, and football on the panel
     { put("firmware.json", (server.page("GET", "/api/firmware"), server.lastBody)); updAvail = false; put("firmware-latest.json", (server.page("GET", "/api/firmware"), server.lastBody)); updAvail = true;
