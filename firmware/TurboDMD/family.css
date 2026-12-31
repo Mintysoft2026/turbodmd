@@ -235,6 +235,9 @@ body:has(.actbar) .saved{height:52px}
 .csq b{position:absolute;width:30px;height:30px;margin:-15px;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #000,inset 0 0 0 1px #000;pointer-events:none}
 .crow{display:flex;gap:10px}.crow i{flex:0 0 64px;border:1px solid #555;border-radius:10px}.crow .send{flex:1;margin:0}
 @media(max-height:690px){.cform .cmenu:not([hidden]){display:grid;grid-template-columns:1fr 1fr}}
+/* Clock setup on a short phone: a smaller picture, and the names beside the two wide drop-downs */
+@media(max-height:620px){.cform .mled{width:50%;margin:0 auto 2px}.cform .cap{margin:0}.cform .rad{margin:0}.cform>label{display:flex;align-items:center;gap:10px;margin:4px 0}
+.cform>label>span{flex:0 0 76px;margin:0}.cform>label>:last-child{flex:1;min-width:0}.cform .cmenu{left:-86px}}
 @media(max-height:620px){.mform .cmenu:not([hidden]){display:grid;grid-template-columns:1fr 1fr}.mform .two .cmenu{right:auto;width:calc(200% + 10px)}}
 /* --- version 21: the picture of the panel above the colour square --- */
 .sheet .mled{max-height:18vh;max-height:18dvh;margin:8px 0}.sheet .mled+.csq{margin-top:12px}
