@@ -164,10 +164,11 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.19.0 = Spotify asked directly, with the owner's own Spotify app, for boards without Mintyserver or Home Assistant
 // 2.20.0 = Custom..., any mix of the red and green lights, at the end of every colour drop-down
 // 2.21.0 = Spotify Now Playing: the steps and a picture on its page, a Time bar switch, Disconnect; a custom colour shows in the picture at once
-#define FW_VERSION "2.21.0"
+// 2.22.0 = Mini clock size Adaptive; text colours for the mini clock, News, Countdown and Spotify, with a picture on their pages; no colour too dark to see
+#define FW_VERSION "2.22.0"
 // What the Firmware update page lists under the version that is running: the "## Summary" of its release
 // notes, word for word (a test compares them), so the page needs no internet for it.
-const char* const WHATS_NEW[] = {"A simpler Spotify page with a time bar switch", "Custom colours show in the picture as you pick"};
+const char* const WHATS_NEW[] = {"An Adaptive size for the mini clock", "Text colours for the mini clock and more feeds", "Pictures of the panel on more pages", "Pages fit better on small phones"};
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
