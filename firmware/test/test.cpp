@@ -914,7 +914,7 @@ void v26tests(bool upgraded) {
     // what the page asks for when it opens and every 30 seconds
     updAsked = true; updAskedAt = millis();
     auto fw = [&] { server.page("GET", "/api/firmware"); return server.lastBody; };
-    CHECK(fw() == "{\"installed\":\"" FW_VERSION "\",\"available\":\"9.6.0\",\"lines\":[\"Changes to the clock\",\"Changes to colour picking\",\"Changes to feeds\",\"Changes to Wi-Fi\"],\"more\":true,\"error\":\"\"}");
+    CHECK(fw() == "{\"installed\":\"" FW_VERSION "\",\"available\":\"9.6.0\",\"lines\":[\"Changes to the clock\",\"Changes to colour picking\",\"Changes to feeds\",\"Changes to Wi-Fi\"],\"more\":true,\"earlier\":false,\"error\":\"\"}");
     // six changes: four shown, then "and other changes"; three: no such line
     updNotes = "One\nTwo\nThree\nFour\nFive\nSix"; b = fw(); CHECK(has(b, "\"Four\"]") && has(b, "\"more\":true"));
     updNotes = "- One\n- Two\n- Three"; b = fw(); CHECK(has(b, "[\"One\",\"Two\",\"Three\"]") && has(b, "\"more\":false"));
@@ -2132,6 +2132,27 @@ void v219tests(bool upgraded) {
   std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
 }
 
+// Next release after 2.21.0: "Also includes all earlier updates", only when more than one release was missed.
+// The newest version is the only one offered or installed.
+void missedUpdatesTests() {
+  auto feed = [](std::vector<std::string> before, const char* product = PRODUCT) {
+    std::string j = "{\"product\":\"" PRODUCT "\",\"version\":\"9.9.0\",\"notes\":\"Changes to the clock\",\"bin\":\"https://example.org/9.9.0.bin\",\"previous\":[";
+    for (size_t i = 0; i < before.size(); i++) j += std::string(i ? "," : "") + "{\"product\":\"" + product + "\",\"version\":\"" + before[i] + "\",\"bin\":\"https://example.org/" + before[i] + ".bin\"}";
+    JsonDocument d; deserializeJson(d, j + "]}"); CHECK(parseManifest(d));
+    updErr = ""; updAsked = true; updAskedAt = millis(); server.page("GET", "/api/firmware"); CHECK(has(server.lastBody, "\"available\":\"9.9.0\""));
+    return has(server.lastBody, "\"earlier\":true"); };
+  CHECK(!feed({FW_VERSION, "2.18.0"}));            // one release behind
+  CHECK(feed({"9.8.0", FW_VERSION, "2.18.0"}));    // two behind
+  // Update now: the newest, in one step
+  installPending = false; server.page("POST", "/updates", {{"a","install"}}); CHECK(installPending && pendingBin == "https://example.org/9.9.0.bin"); installPending = false;
+  CHECK(feed({"9.8.0", "9.7.0"}));                 // so far behind that its own version is no longer listed
+  CHECK(!feed({"2.18.0", "2.17.0"}));              // numbers were skipped, but nothing came out in between
+  CHECK(!feed({}));
+  CHECK(!feed({"9.8.0"}, "turbodmd-colour"));      // another product's
+  feed({"9.8.0"}); updAvail = false; server.page("GET", "/api/firmware"); CHECK(has(server.lastBody, "\"earlier\":false"));   // up to date
+  server.page("GET", "/updates"); CHECK(has(server.lastBody, "if(d.earlier)box.appendChild(el('div','umore','Also includes all earlier updates'))"));
+  updLatest = updNotes = updBin = pendingBin = ""; previousReleases.clear();
+}
 // ---------------- 2.20.0: Custom..., the last choice of each colour drop-down
 void v220tests(bool upgraded) {
   std::cout << (upgraded ? "2.20.0 on a board upgraded from 2.18.0\n" : "2.20.0 on a new board\n");
@@ -2297,6 +2318,7 @@ int main() {
   v217tests(2);        // the same with the switch for all the built-in feeds OFF
   v218tests(false);    // a brand-new board
   v218tests(true);     // a board upgraded from 2.17.0
+  missedUpdatesTests();
   v219tests(false);    // a brand-new board
   v219tests(true);     // a board upgraded from 2.18.0
   v220tests(false);    // a brand-new board
