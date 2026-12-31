@@ -4585,6 +4585,11 @@ String panelPic1(const char* k) {
   String u = String("/feeds/preview.bmp?k=") + k;
   return "<div class='mled pv' style='aspect-ratio:128/32'><img src='" + u + "' data-u='" + u + "' alt='What the panel shows'></div>";
 }
+// The mini clock's picture. Adaptive has two, with both of its sizes, and says which is which; they appear when it is chosen
+String miniPics() {
+  return String(F("<style>.duo .cap{margin:0 0 3px;line-height:1.2}.duo .pv{margin-bottom:8px}.sheet .duo .mled{margin:0 0 6px;max-height:11vh;max-height:11dvh}@media(max-height:720px){.duo>div{display:flex;align-items:center;gap:10px;margin:0 0 4px}.duo .cap{flex:0 0 58px;font-size:12px;margin:0}.duo .pv,.sheet .duo .mled{flex:1;margin:0}}@media(max-height:620px){.duo .pv,.sheet .duo .mled{flex:0 1 180px;margin:0 auto}.f:has([name=size])>label{display:flex;align-items:center;gap:10px}.f:has([name=size])>label>span{flex:0 0 92px;margin:0}.f:has([name=size])>label>:last-child{flex:1;min-width:0}}body:not(:has([name=size] [value=\"2\"]:checked)) .duo .ad{display:none}</style><div class=duo><div><p class='cap ad'>Short top line</p>")) +
+    panelPic1("mini") + "</div><div class=ad><p class=cap>Long top line</p>" + panelPic1("mini&amp;line=long") + "</div></div>";
+}
 void sendLevelsBmp(const uint8_t* levels);
 void miniSize(const String& v) { clockAdapt = v == "2"; clockLarge = clockAdapt || v == "1"; }      // 0 Regular, 1 Large, 2 Adaptive
 void handleFeedPreview() {
@@ -4603,6 +4608,10 @@ void handleFeedPreview() {
     String name = cdName, date = cdDate; int c = cdCol, m = miniCol; bool large = clockLarge, adapt = clockAdapt;
     if (k == "mini") {
       miniCol = col(m); if (server.hasArg("size")) miniSize(server.arg("size"));
+      if (clockAdapt) {                      // a line that fits beside the large clock, and one that doesn't
+        cdName = server.arg("line") == "long" ? "GRANDMAS BIRTHDAY" : "BIRTHDAY";
+        time_t n = time(nullptr) + 45 * 86400; struct tm t; localtime_r(&n, &t); char b[12]; strftime(b, sizeof(b), "%Y-%m-%d", &t); cdDate = b;
+      }
       cornerPrepare(true, infoTopFits(IP_COUNTDOWN));
     } else {
       cdCol = col(c); if (server.hasArg("cdName")) cdName = server.arg("cdName"); if (server.hasArg("cdDate")) cdDate = server.arg("cdDate");
@@ -5658,7 +5667,7 @@ void handleSettingsPage() {
 // The small clock at the top right of feeds and animations
 void handleMiniClockPage() {
   if (!adminOk()) return;
-  String h = oneHead("Mini clock setup", "/settings", "/settings", "Settings", "", false) + "<div class=title>Mini clock setup <button type=button class=ibtn id=hi aria-label='About the mini clock'>" + svgIcon(IC_INFO) + "</button></div>" + panelPic1("mini") + "<div class=stack>" + switchRow("Show mini clock", "/settings/miniclock", "clock", alwaysClock, IC_MINI) +
+  String h = oneHead("Mini clock setup", "/settings", "/settings", "Settings", "", false) + "<div class=title>Mini clock setup <button type=button class=ibtn id=hi aria-label='About the mini clock'>" + svgIcon(IC_INFO) + "</button></div>" + miniPics() + "<div class=stack>" + switchRow("Show mini clock", "/settings/miniclock", "clock", alwaysClock, IC_MINI) +
              "</div><form method=post action=/settings/miniclock class=f><label><span>Mini clock size</span><select name=size><option value=0>Regular</option><option value=1" +
              (clockLarge && !clockAdapt ? " selected" : "") + ">Large</option><option value=2" + (clockAdapt ? " selected" : "") + ">Adaptive</option></select></label>" + colDrop("miniCol", "Mini clock colour", miniCol, "'size'") + sendButton() + "</form>";
   h += F("<div class=shade id=sh hidden></div><div class=sheet id=hs hidden><p>The mini clock is a small clock in the top right corner of the display. It keeps the time in view while feeds and animations are showing.</p>"

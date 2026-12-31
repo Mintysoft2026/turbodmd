@@ -2293,7 +2293,16 @@ void adaptiveTests(bool upgraded) {
   server.page("GET", "/settings/miniclock"); CHECK(has(server.lastBody, "<option value=2 selected>Adaptive</option>") && !has(server.lastBody, "<option value=1 selected>") && has(server.lastBody, "Adaptive shows it large"));
   server.page("GET", "/settings"); CHECK(has(server.lastBody, "Adaptive")); CHECK(has(exportSettings(true).s, "corner_clock_size: adaptive"));
   auto pic = [&](const char* s) { server.page("GET", "/feeds/preview.bmp", {{"k","mini"},{"size",s}}); return server.lastBody; };
-  cdName = "HOLIDAY"; CHECK(pic("2") == pic("1") && pic("2") != pic("0")); cdName = "GRANDMAS BIRTHDAY DAY"; CHECK(pic("2") == pic("0") && clockAdapt && clockLarge && !cornerW);
+cdName = "MINE"; cdDate = "2099-01-01"; CHECK(pic("1") != pic("0"));
+  // Adaptive has two pictures: a short line beside the large clock, and a long one whole beside the small one. In the colour being picked
+  server.page("GET", "/settings/miniclock"); CHECK(has(server.lastBody, "Short top line") && has(server.lastBody, "Long top line") && has(server.lastBody, "data-u='/feeds/preview.bmp?k=mini&amp;line=long'"));
+  for (int len : {5, 6, 7}) { hours(len); for (bool lng : {false, true}) {
+    server.page("GET", "/feeds/preview.bmp", {{"k","mini"},{"size","2"},{"c","#c04000"},{"line",lng ? "long" : ""}}); std::string got = server.lastBody;
+    std::string nm = cdName.s, dt = cdDate.s; int c = miniCol; bool a = clockAdapt, l = clockLarge; miniCol = CUSTOM_COL | 0xc040; cdName = lng ? "GRANDMAS BIRTHDAY" : "BIRTHDAY"; { time_t z = time(nullptr) + 45 * 86400; struct tm q; localtime_r(&z, &q); char b[12]; strftime(b, sizeof(b), "%Y-%m-%d", &q); cdDate = b; }
+    server.page("GET", "/feeds/preview.bmp", {{"k","mini"},{"size",lng ? "0" : "1"}}); CHECK(got == server.lastBody);
+    CHECK((int)cdName.length() * 6 - 1 <= (lng ? W - ((len == 5 ? 17 : len == 6 ? 21 : 25) + 2) : largeRoom()));
+    cdName = nm.c_str(); cdDate = dt.c_str(); miniCol = c; clockAdapt = a; clockLarge = l; } }
+  CHECK(cdName == "MINE" && cdDate == "2099-01-01" && clockAdapt && clockLarge && !cornerW);
   n["cAdapt"] = n["cLarge"] = 1; clockAdapt = clockLarge = false; loadFeatures(); CHECK(clockAdapt && clockLarge);
   server.page("POST", "/settings/miniclock", {{"size","1"}}); CHECK(!clockAdapt && clockLarge); server.page("POST", "/settings/miniclock", {{"size","0"}}); CHECK(!clockAdapt && !clockLarge);
   if (tz0.size()) setenv("TZ", tz0.c_str(), 1); else unsetenv("TZ"); tzset(); clock24 = was24;
@@ -2448,6 +2457,7 @@ int main() {
     for (const char* c : {"green", "red", "amber"}) { server.page("GET", "/message/preview.bmp", {{"as","vesta"},{"t","DINNER IS READY|IN TEN MINUTES"},{"c",c}}); put(std::string("vesta-") + c + ".bmp", server.lastBody); }
     wmSetAs = 1; server.page("GET", "/message"); put("message-vesta.html", server.lastBody); wmSetAs = 0;
     showWebMessage("Hi Paul", 1, 1, 2, 0); server.page("GET", "/preview.bmp"); { FILE* f = fopen((std::string(dir) + "/preview.bmp").c_str(), "wb"); if (f) { fwrite(server.lastBody.data(), 1, server.lastBody.size(), f); fclose(f); } }
+    for (const char* l : {"", "long"}) { server.page("GET", "/feeds/preview.bmp", {{"k","mini"},{"size","2"},{"c","#ff8000"},{"line",l}}); put(std::string("adaptive") + l + ".bmp", server.lastBody); }
     for (const char* k : {"mini", "news", "countdown", "spotify"}) for (const char* v : {"", "b"}) { server.page("GET", "/feeds/preview.bmp", {{"k",k},{"v",v}}); put(std::string("pv-") + k + v + ".bmp", server.lastBody); server.page("GET", "/feeds/preview.bmp", {{"k",k},{"v",v},{"c","#c04000"},{"size","1"}}); put(std::string("pv2-") + k + v + ".bmp", server.lastBody); }
     { bool f = featFeed; featFeed = true; spot[0].have = true; server.page("GET", "/feeds/set", {{"f","4"},{"from","m"}}); put("spotify-sent.html", server.lastBody); spot[0] = Spot(); featFeed = f; }
     for (auto& x : pg) { server.page("GET", x[0]); put(std::string(x[1]) + ".html", server.lastBody); }

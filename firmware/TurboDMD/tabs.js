@@ -337,7 +337,7 @@
     find();
     shut();
     var list = o.parentNode, field = o.closest('.csel').querySelector('input[type=hidden]'), old = field.value, kept = false;
-    var first = { v: o.dataset.v, c: o.dataset.c, own: own.style.background }, led = document.querySelector('main .mled'), gap;
+    var first = { v: o.dataset.v, c: o.dataset.c, own: own.style.background }, led = document.querySelector('main .duo') || document.querySelector('main .mled'), gap;      /* .duo: two pictures that belong together */
     function choose(b) {                                             /* as if b had been tapped in the list */
       if (b.onclick) b.onclick();
       var i = led && led.querySelector('img');                       /* no message typed yet: a word to show the colour on */
@@ -373,7 +373,7 @@
     }));
     sheet.append(make('div', 'title', 'Custom colour'), sq, row);
     if (led) {
-      gap = led.cloneNode(); gap.id = '';                                         /* keeps its place on the page */
+      gap = led.cloneNode(); gap.id = ''; gap.style.height = led.offsetHeight + 'px';                                         /* keeps its place on the page */
       led.replaceWith(gap);
       sq.before(led);
     }
