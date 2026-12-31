@@ -2106,7 +2106,7 @@ void v219tests(bool upgraded) {
   { std::string b = page(S.c_str()); CHECK(has(b, "Disconnect Spotify?") && has(b, "id=dq hidden") && !has(b, "Sign out of")); }
   server.page("POST", S.c_str(), {{"a","out"}}); CHECK(!featSpotify && !spotToken.length() && !spotAt); g_task(); g_taskHeld = false; tick(50); CHECK(!spot[2].have && !spotToken.length() && !playMode && has(page("/feeds/builtin"), "Needs signing in"));
   // as it was before it was set up, also in the memory that lasts, and another account's app can be connected
-  { std::string b = page(S.c_str()); CHECK(!spotId.length() && prefs.getString("spotId", "x") == "" && !has(b, CID) && has(b, "How to set up Spotify") && !has(b, "Disconnect")); }
+  { std::string b = page(S.c_str()); CHECK(!spotId.length() && prefPut().count("spotId") && prefPut()["spotId"] == "" && !has(b, CID) && has(b, "How to set up Spotify") && !has(b, "Disconnect")); }
   server.page("POST", S.c_str(), {{"spotId", "ffffffffffffffffffffffffffffffff"}}); CHECK(has(server.sent["Location"], "client_id=ffffffffffffffffffffffffffffffff") && has(server.sent["Location"], "show_dialog=true"));
   { std::string old = param(server.sent["Location"], "state"); server.page("POST", S.c_str(), {{"a","out"}}); server.page("GET", "/spotify", {{"code", "C"}, {"state", old}}); CHECK(has(server.lastBody, "too old") && !spotToken.length()); }   // a sign-in under way is dropped too
   g_web.erase(NOW); g_web.erase(TOK); server.headers.clear(); t.clear(); n.clear(); loadSettings(); loadFeatures();
