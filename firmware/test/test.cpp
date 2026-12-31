@@ -2044,10 +2044,10 @@ void v219tests(bool upgraded) {
   CHECK(has(page("/feeds/builtin"), "<b>Spotify</b><span class=''>Needs signing in</span>") && !has(page("/"), "Now Playing"));
   server.page("POST", "/feeds/toggle", {{"k","b:4"},{"on","1"},{"back","/feeds/builtin"}}); CHECK(!featSpotify);
   { std::string b = page(S.c_str()); CHECK(has(b, "value='" SPOT_RETURN "'") && has(b, "name=spotId") && has(b, ">Sign in to Spotify</button>") && has(b, "data-whole"));
-    // the steps are beneath the Client ID until Spotify is set up, with no i
-    for (auto s : {"How to set up Spotify</b><br>You need Spotify Premium. You only do this once.", "1. Press <b>Copy</b> above.", ">developer.spotify.com/dashboard</a> and log in.", "3. Press <b>Create app</b>. Any name and description will do.",
-                   "4. Paste into <b>Redirect URI</b>, tick <b>Web API</b> and save.", "5. Copy the app's <b>Client ID</b> and paste it in the box above.", "6. Press <b>Sign in to Spotify</b>."}) CHECK(has(b, s));
-    CHECK(b.find("name=spotId") < b.find("How to set up Spotify") && !has(b, "class=inf")); }
+    // the steps are at the top until Spotify is set up, with no i
+    for (auto s : {"How to set up Spotify</b><br>You need Spotify Premium. You only do this once.", "1. Press <b>Copy</b> below.", ">developer.spotify.com/dashboard</a> and log in.", "3. Press <b>Create app</b>. Any name and description will do.",
+                   "4. Paste into <b>Redirect URI</b>, tick <b>Web API</b> and save.", "5. Copy the app's <b>Client ID</b> and paste it in the box below.", "6. Press <b>Sign in to Spotify</b>."}) CHECK(has(b, s));
+    CHECK(b.find("How to set up Spotify") < b.find("Redirect URI</span>") && !has(b, "class=inf")); }
   // the sums behind the sign-in: the example in RFC 7636
   CHECK(spotChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
   for (auto ok : {"192.168.1.20", "10.0.0.5:8080", "172.16.3.4", "100.101.5.6", "turbodmd.local", "turbodmd.local:80"}) CHECK(homeAddress(ok) == ok);
@@ -2097,13 +2097,18 @@ void v219tests(bool upgraded) {
   // six months: a warning first, then the button goes until the owner signs in again
   stopPlaying(); spotAt = (uint32_t)time(nullptr) - 170 * 86400; CHECK(has(page("/feeds/builtin"), "Sign in again by ") && spotAvailable());
   spotAt = (uint32_t)time(nullptr) - 181 * 86400; CHECK(has(page("/feeds/builtin"), ">Sign in again<") && !spotAvailable() && has(page(S.c_str()), "every six months") && has(page(S.c_str()), CID));
-  CHECK(!has(page(S.c_str()), "How to set up Spotify"));       // all done before: only the sign-in again
+  CHECK(!has(page(S.c_str()), "How to set up Spotify") && has(page(S.c_str()), "Disconnect Spotify?"));       // all done before: only the sign-in again
   pass(3); signIn(false); CHECK(server.lastCode == 200 && has(server.lastBody, "You are signed in. Now switch Spotify on") && !has(server.lastBody, "<nav>") && spotAvailable());        // another browser came back
   // Spotify ends the sign-in, for example because the owner removed the app
   g_web[TOK] = {400, "{\"error\":\"invalid_grant\"}"}; spotAccess = ""; showPlaying(0); tick(50); CHECK(!spotToken.length() && !playMode && has(page("/feeds/builtin"), ">Sign in again<") && prefPut()["spotTok"] == "");
   // signed out while a question was under way: its answer is dropped
   pass(4); song(true, 5); signIn(); g_taskHeld = true; showPlaying(0); tick(20); CHECK(spotBusy());
+  { std::string b = page(S.c_str()); CHECK(has(b, "Disconnect Spotify?") && has(b, "id=dq hidden") && !has(b, "Sign out of")); }
   server.page("POST", S.c_str(), {{"a","out"}}); CHECK(!featSpotify && !spotToken.length() && !spotAt); g_task(); g_taskHeld = false; tick(50); CHECK(!spot[2].have && !spotToken.length() && !playMode && has(page("/feeds/builtin"), "Needs signing in"));
+  // as it was before it was set up, also in the memory that lasts, and another account's app can be connected
+  { std::string b = page(S.c_str()); CHECK(!spotId.length() && prefs.getString("spotId", "x") == "" && !has(b, CID) && has(b, "How to set up Spotify") && !has(b, "Disconnect")); }
+  server.page("POST", S.c_str(), {{"spotId", "ffffffffffffffffffffffffffffffff"}}); CHECK(has(server.sent["Location"], "client_id=ffffffffffffffffffffffffffffffff") && has(server.sent["Location"], "show_dialog=true"));
+  { std::string old = param(server.sent["Location"], "state"); server.page("POST", S.c_str(), {{"a","out"}}); server.page("GET", "/spotify", {{"code", "C"}, {"state", old}}); CHECK(has(server.lastBody, "too old") && !spotToken.length()); }   // a sign-in under way is dropped too
   g_web.erase(NOW); g_web.erase(TOK); server.headers.clear(); t.clear(); n.clear(); loadSettings(); loadFeatures();
   std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
 }

@@ -2857,7 +2857,7 @@ String spotBegin(const String& typed, const String& host, String& to) {
   String back = homeAddress(host); if (!back.length()) back = homeAddress(WiFi.localIP().toString());
   if (!back.length()) return "Open this page at the board's home address first";
   spotTryId = id; spotTryVerifier = randomHex(8); spotTryState = randomHex(4) + "~" + back; spotTryAt = millis();
-  to = "https://accounts.spotify.com/authorize?response_type=code&scope=user-read-currently-playing&code_challenge_method=S256&client_id=" + id +
+  to = "https://accounts.spotify.com/authorize?response_type=code&scope=user-read-currently-playing&code_challenge_method=S256&show_dialog=true&client_id=" + id +
        "&redirect_uri=" + urlEncode(SPOT_RETURN) + "&state=" + urlEncode(spotTryState) + "&code_challenge=" + spotChallenge(spotTryVerifier);
   return "";
 }
@@ -4533,23 +4533,28 @@ void sendSpotify(const String& msg, const String& typed) {
   } else if (spotRanOut()) h += F("<p class=pillrow><span class='pill bad'>Spotify asks you to sign in again every six months</span></p>");
   h += String("<form method=post action='") + here + "' class=f data-whole>";
   if (!in) {
+    if (!spotRanOut())               // an owner whose six months are over has done all this: only the sign-in again
+      h += F("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:0 0 14px}@media(max-height:620px){#how{font-size:12.5px;line-height:1.32;margin:0 0 8px}.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.28}}</style>"   // a short phone: smaller, and the boxes beside their names, so that no step is behind the button
+             "<div id=how><b>How to set up Spotify</b><br>You need Spotify Premium. You only do this once.<br>1. Press <b>Copy</b> below.<br>2. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
+             "3. Press <b>Create app</b>. Any name and description will do.<br>4. Paste into <b>Redirect URI</b>, tick <b>Web API</b> and save.<br>"
+             "5. Copy the app's <b>Client ID</b> and paste it in the box below.<br>6. Press <b>Sign in to Spotify</b>.</div>");
     h += F("<label><span>Redirect URI</span><div style='display:flex;gap:8px'><input id=ru readonly value='" SPOT_RETURN "' style='flex:1;min-width:0'><button type=button class=alt id=cp style='flex:none'>Copy</button></div></label>");
     h += fField("Client ID", "spotId", typed.length() ? typed.substring(0, 80) : spotTryId.length() ? spotTryId : spotId, "text", "autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80");
-    if (!spotRanOut())               // an owner whose six months are over has done all this: only the sign-in again
-      h += F("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:12px 0 0}@media(max-height:620px){#how{font-size:12.5px;line-height:1.32;margin:8px 0 0}.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.28}}</style>"   // a short phone: smaller, and the boxes beside their names, so that no step is behind the button
-             "<div id=how><b>How to set up Spotify</b><br>You need Spotify Premium. You only do this once.<br>1. Press <b>Copy</b> above.<br>2. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
-             "3. Press <b>Create app</b>. Any name and description will do.<br>4. Paste into <b>Redirect URI</b>, tick <b>Web API</b> and save.<br>"
-             "5. Copy the app's <b>Client ID</b> and paste it in the box above.<br>6. Press <b>Sign in to Spotify</b>.</div>");
   }
   h += sendButton(in ? "Sign in again" : "Sign in to Spotify") + "</form>";
-  if (in) h += String("<form method=post action='") + here + "'><input type=hidden name=a value=out><button class=lineb>Sign out of Spotify</button></form>";
-  else h += F("<script>document.getElementById('cp').onclick=function(){var r=document.getElementById('ru'),b=this;r.focus();r.select();r.setSelectionRange(0,999);"
+  if (in || spotRanOut())
+    h += F("<button type=button class=lineb id=dx style='margin-top:14px'>Disconnect Spotify</button><div class=shade id=ds hidden></div><div class='sheet ask' id=dq hidden><div class=title>Disconnect Spotify?</div>"
+           "<p>The board forgets your sign-in and your Client ID.</p><p>To connect a different account, first log out of the old one at <a href=https://www.spotify.com target=_blank rel=noopener>spotify.com</a>.</p>"
+           "<form method=post action='/feeds/set?f=4'><input type=hidden name=a value=out><button class=send>Disconnect</button></form><button type=button class=wide id=dn>Cancel</button></div>"
+           "<script>(function(){function E(i){return document.getElementById(i)}function s(h){E('ds').hidden=E('dq').hidden=h}E('dx').onclick=function(){s(false)};E('dn').onclick=E('ds').onclick=function(){s(true)}})()</script>");
+  if (!in) h += F("<script>document.getElementById('cp').onclick=function(){var r=document.getElementById('ru'),b=this;r.focus();r.select();r.setSelectionRange(0,999);"
               "var ok=false;try{ok=document.execCommand('copy')}catch(x){}b.textContent=ok?'Copied':'Copy';setTimeout(function(){b.textContent='Copy'},2000)}</script>");
   server.send(200, "text/html", h + feedsFoot());
 }
 void spotifySave() {
   if (server.arg("a") == "out") {
-    spotEnd(); spotAt = 0; spotTryId = ""; featSpotify = false; logEvent("Spotify: signed out");
+    // as it was before it was set up: off, and nothing of the account or of the owner's Spotify app is left on the board
+    spotEnd(); spotAt = 0; spotId = ""; spotTryId = ""; spotTryState = ""; featSpotify = false; logEvent("Spotify: disconnected");
     feedsChanged(); redirectTo("/feeds/set?f=4"); return;
   }
   String to, msg = spotBegin(server.arg("spotId"), server.hostHeader(), to);
