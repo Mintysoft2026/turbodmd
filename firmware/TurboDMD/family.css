@@ -241,3 +241,4 @@ body:has(.actbar) .saved{height:52px}
 @media(max-height:620px){.mform .cmenu:not([hidden]){display:grid;grid-template-columns:1fr 1fr}.mform .two .cmenu{right:auto;width:calc(200% + 10px)}}
 /* --- version 21: the picture of the panel above the colour square --- */
 .sheet .mled{max-height:18vh;max-height:18dvh;margin:8px 0}.sheet .mled+.csq{margin-top:12px}
+.pick,.pick *{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.pick .mled img{pointer-events:none}

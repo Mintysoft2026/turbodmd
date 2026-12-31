@@ -329,7 +329,7 @@
     }
     o.parentNode.hidden = true;
     var sq = make('div', two ? 'csq rg' : 'csq', ''), ring = make('b', '', ''), box = make('i', '', ''), row = make('div', 'crow', '');
-    var sheet = make('div', 'sheet', '');
+    var sheet = make('div', 'sheet pick', '');
     function draw() {
       ring.style.left = x * 100 + '%'; ring.style.top = y * 100 + '%';
       ring.style.background = box.style.background = hex(lit(c));
@@ -339,6 +339,8 @@
       x = within((e.clientX - r.left) / r.width); y = within((e.clientY - r.top) / r.height);
       c = at(); draw();
     }
+    /* a finger held still on the square must not select the words around it, which an iPhone marks with two blue dots */
+    sq.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });
     sq.onpointerup = sq.onpointercancel = use;
     sq.onpointerdown = function (e) { try { sq.setPointerCapture(e.pointerId); } catch (n) {} move(e); };
     sq.onpointermove = function (e) { if (e.buttons) move(e); };
@@ -360,8 +362,9 @@
       [].forEach.call(list.children, function (b) { if ((b.dataset.v || b.dataset.c) === old && (b !== o || first.own)) choose(b); });
     };
     draw();
-    leaving = [make('div', 'shade', '', shut), sheet];
+    leaving = [make('div', 'shade pick', '', shut), sheet];
     document.body.append(leaving[0], sheet);
+    getSelection().removeAllRanges();
   }
   document.addEventListener('click', function (e) {
     var o = e.target.closest && e.target.closest('.cust');
