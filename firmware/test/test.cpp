@@ -2043,7 +2043,11 @@ void v219tests(bool upgraded) {
   CHECK(!featSpotify && !spotToken.length() && !spotAvailable() && (upgraded ? featWeather && wxPlace == "LEEDS" && fbKey == "K" : !featWeather));
   CHECK(has(page("/feeds/builtin"), "<b>Spotify</b><span class=''>Needs signing in</span>") && !has(page("/"), "Now Playing"));
   server.page("POST", "/feeds/toggle", {{"k","b:4"},{"on","1"},{"back","/feeds/builtin"}}); CHECK(!featSpotify);
-  { std::string b = page(S.c_str()); CHECK(has(b, "value='" SPOT_RETURN "'") && has(b, "name=spotId") && has(b, ">Sign in to Spotify</button>") && has(b, "data-whole")); }
+  { std::string b = page(S.c_str()); CHECK(has(b, "value='" SPOT_RETURN "'") && has(b, "name=spotId") && has(b, ">Sign in to Spotify</button>") && has(b, "data-whole"));
+    // the steps are beneath the Client ID until Spotify is set up, with no i
+    for (auto s : {"How to set up Spotify</b><br>You need Spotify Premium. You only do this once.", "1. Press <b>Copy</b> above.", ">developer.spotify.com/dashboard</a> and log in.", "3. Press <b>Create app</b>. Any name and description will do.",
+                   "4. Paste into <b>Redirect URI</b>, tick <b>Web API</b> and save.", "5. Copy the app's <b>Client ID</b> and paste it in the box above.", "6. Press <b>Sign in to Spotify</b>."}) CHECK(has(b, s));
+    CHECK(b.find("name=spotId") < b.find("How to set up Spotify") && !has(b, "class=inf")); }
   // the sums behind the sign-in: the example in RFC 7636
   CHECK(spotChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
   for (auto ok : {"192.168.1.20", "10.0.0.5:8080", "172.16.3.4", "100.101.5.6", "turbodmd.local", "turbodmd.local:80"}) CHECK(homeAddress(ok) == ok);
@@ -2093,6 +2097,7 @@ void v219tests(bool upgraded) {
   // six months: a warning first, then the button goes until the owner signs in again
   stopPlaying(); spotAt = (uint32_t)time(nullptr) - 170 * 86400; CHECK(has(page("/feeds/builtin"), "Sign in again by ") && spotAvailable());
   spotAt = (uint32_t)time(nullptr) - 181 * 86400; CHECK(has(page("/feeds/builtin"), ">Sign in again<") && !spotAvailable() && has(page(S.c_str()), "every six months") && has(page(S.c_str()), CID));
+  CHECK(!has(page(S.c_str()), "How to set up Spotify"));       // all done before: only the sign-in again
   pass(3); signIn(false); CHECK(server.lastCode == 200 && has(server.lastBody, "You are signed in. Now switch Spotify on") && !has(server.lastBody, "<nav>") && spotAvailable());        // another browser came back
   // Spotify ends the sign-in, for example because the owner removed the app
   g_web[TOK] = {400, "{\"error\":\"invalid_grant\"}"}; spotAccess = ""; showPlaying(0); tick(50); CHECK(!spotToken.length() && !playMode && has(page("/feeds/builtin"), ">Sign in again<") && prefPut()["spotTok"] == "");
@@ -2280,7 +2285,7 @@ int main() {
   // TD_PAGES=<folder>: write each web page there as HTML, for looking at in a browser (not a test)
   if (const char* dir = getenv("TD_PAGES")) {
     server.headers.clear(); server.authOk = true; apMode = false; adminPass = ADMIN_PASS; updAvail = true; updLatest = "9.9.0"; fwPrev = "2.8.0"; updNotes = "Stock market and live football feeds\nHome Assistant feeds are easier to set up\nFeeds and Settings menus are simpler\nand other changes"; updAsked = true; updAskedAt = millis();
-    const char* pg[][2] = {{"/","home"},{"/display","display"},{"/revert","revert"},{"/display/clock","display-clock"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/display/order","display-order"},{"/settings","settings"},{"/settings/panel","settings-panel"},{"/settings/miniclock","miniclock"},{"/feeds/connection?src=m","m-connection"},{"/feeds/set?f=0","set-weather"},{"/feeds/set?f=1","set-news"},{"/feeds/set?f=2","set-football"},{"/feeds/set?f=3","set-countdown"},{"/mintyserver","mintyserver"},{"/files","files"},{"/files/animations","files-animations"},{"/files/fonts","files-fonts"},{"/wifi","wifi"},{"/wifi/network","wifi-network"},{"/wifi/password","wifi-password"},{"/wifi/name","wifi-name"},{"/wifi/timezone","wifi-timezone"},{"/diag/report","diag-report"},{"/diag/export","diag-export"},{"/updates","updates"},{"/diag","diag"},{"/info","info"},
+    const char* pg[][2] = {{"/","home"},{"/display","display"},{"/revert","revert"},{"/display/clock","display-clock"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/feeds/set?f=4","feeds-spotify"},{"/display/order","display-order"},{"/settings","settings"},{"/settings/panel","settings-panel"},{"/settings/miniclock","miniclock"},{"/feeds/connection?src=m","m-connection"},{"/feeds/set?f=0","set-weather"},{"/feeds/set?f=1","set-news"},{"/feeds/set?f=2","set-football"},{"/feeds/set?f=3","set-countdown"},{"/mintyserver","mintyserver"},{"/files","files"},{"/files/animations","files-animations"},{"/files/fonts","files-fonts"},{"/wifi","wifi"},{"/wifi/network","wifi-network"},{"/wifi/password","wifi-password"},{"/wifi/name","wifi-name"},{"/wifi/timezone","wifi-timezone"},{"/diag/report","diag-report"},{"/diag/export","diag-export"},{"/updates","updates"},{"/diag","diag"},{"/info","info"},
       {"/message","message"},{"/message/scheduled","scheduled"},{"/settings","settings"},{"/settings/splash","settings-splash"},{"/settings/tests","settings-tests"},{"/settings/system","settings-system"}};
     auto put = [&](const std::string& name, const std::string& body) { FILE* f = fopen((std::string(dir) + "/" + name).c_str(), "wb"); if (f) { fwrite(body.data(), 1, body.size(), f); fclose(f); } };
     // some life for the pictures: a message on the panel, two waiting, and readings that fill the 24 squares

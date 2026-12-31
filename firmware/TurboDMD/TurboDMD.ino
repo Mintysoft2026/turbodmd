@@ -4534,9 +4534,12 @@ void sendSpotify(const String& msg, const String& typed) {
   h += String("<form method=post action='") + here + "' class=f data-whole>";
   if (!in) {
     h += F("<label><span>Redirect URI</span><div style='display:flex;gap:8px'><input id=ru readonly value='" SPOT_RETURN "' style='flex:1;min-width:0'><button type=button class=alt id=cp style='flex:none'>Copy</button></div></label>");
-    h += fField("Client ID" + infoI("<b>How to get a Client ID</b><br>You need Spotify Premium.<br>1. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
-           "2. Press Create app. Any name and description will do.<br>3. Copy the Redirect URI from this page into it, tick Web API and save.<br>4. Copy the app's Client ID and paste it here."),
-         "spotId", typed.length() ? typed.substring(0, 80) : spotTryId.length() ? spotTryId : spotId, "text", "autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80");
+    h += fField("Client ID", "spotId", typed.length() ? typed.substring(0, 80) : spotTryId.length() ? spotTryId : spotId, "text", "autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80");
+    if (!spotRanOut())               // an owner whose six months are over has done all this: only the sign-in again
+      h += F("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:12px 0 0}@media(max-height:620px){#how{font-size:12.5px;line-height:1.32;margin:8px 0 0}.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.28}}</style>"   // a short phone: smaller, and the boxes beside their names, so that no step is behind the button
+             "<div id=how><b>How to set up Spotify</b><br>You need Spotify Premium. You only do this once.<br>1. Press <b>Copy</b> above.<br>2. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
+             "3. Press <b>Create app</b>. Any name and description will do.<br>4. Paste into <b>Redirect URI</b>, tick <b>Web API</b> and save.<br>"
+             "5. Copy the app's <b>Client ID</b> and paste it in the box above.<br>6. Press <b>Sign in to Spotify</b>.</div>");
   }
   h += sendButton(in ? "Sign in again" : "Sign in to Spotify") + "</form>";
   if (in) h += String("<form method=post action='") + here + "'><input type=hidden name=a value=out><button class=lineb>Sign out of Spotify</button></form>";
