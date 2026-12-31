@@ -5975,7 +5975,7 @@ void handleUpdatesPage() {
   String h = pageHead("Firmware update", "/updates", true, "", true, false);
   h += F("<div class=title>Firmware update</div><div class=urow>Firmware version <b>" FW_VERSION "</b> installed</div>"
          "<style>.wnew{color:var(--dim);font-size:14px;margin-top:-10px}.wnew+.ulist{margin:4px 0 16px;font-size:15px;line-height:1.5}#fw>.ucheck,#fw>.uok{margin-top:0}"
-         "@media(max-height:660px){.wnew{font-size:13px}.wnew+.ulist{margin:2px 0 6px;font-size:13px;line-height:1.3}#fw .ulist{font-size:13px;line-height:1.3;margin-top:5px;margin-bottom:0}#fw .uup{padding:6px 12px;font-size:15px}#fw .umore{font-size:13px;margin-top:0}}</style>"
+         "@media(max-height:660px){.wnew{font-size:13px}.wnew+.ulist{margin:2px 0 6px;font-size:13px;line-height:1.3}#fw .ulist{font-size:13px;line-height:1.3;margin-top:5px;margin-bottom:0}#fw .uup{padding:6px 12px;font-size:15px}#fw .umore{font-size:13px;line-height:1.3;margin-top:0}}</style>"
          "<div class=wnew>What's new</div><ul class=ulist>");
   for (auto w : WHATS_NEW) h += String("<li>") + w + "</li>";
   h += F("</ul><div id=fw><div class=ucheck>Checking for updates... please wait</div></div>"
@@ -5985,13 +5985,21 @@ void handleUpdatesPage() {
          "function show(d){var k=JSON.stringify(d);if(k==last)return;last=k;box.textContent='';btn.hidden=!d.available;"
          "if(d.available){var l=el('div','uup','Firmware version ');l.appendChild(el('b','',d.available));l.appendChild(document.createTextNode(' available - please update now'));box.appendChild(l);"
          "if(d.lines.length){var u=el('ul','ulist');d.lines.forEach(function(t){u.appendChild(el('li','',t))});box.appendChild(u)}"
-         "if(d.more)box.appendChild(el('div','umore','and other changes'))}"
+         "if(d.more)box.appendChild(el('div','umore','and other changes'));"
+         "if(d.earlier)box.appendChild(el('div','umore','Also includes all earlier updates'))}"
          "else if(d.error)box.appendChild(el('div','uok st-bad',d.error));"
          "else box.appendChild(el('div','uok','Your board is running the latest firmware version'))}"
          "function ask(){if(wait||document.hidden)return;wait=true;fetch('/api/firmware',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()})"
          ".then(function(d){wait=false;show(d)}).catch(function(){wait=false;if(!last)show({available:'',error:'Could not check for updates'});last=''})}"
          "ask();setInterval(ask,30000)})()</script>");
   server.send(200, "text/html", h + pageFoot());
+}
+// True when the newest version is not the only one this board has missed. Counted from the releases the
+// feed lists, because a version number can be skipped. The newest holds them all.
+bool updMissedEarlier() {
+  if (!updAvail) return false;
+  for (auto& r : previousReleases) if (cmpVersion(r.version, FW_VERSION) > 0 && cmpVersion(r.version, updLatest) < 0) return true;
+  return false;
 }
 // Looks for a new version now (once for several open pages) and says what there is
 void handleApiFirmware() {
@@ -6001,7 +6009,7 @@ void handleApiFirmware() {
   d["installed"] = FW_VERSION; d["available"] = avail ? updLatest.c_str() : "";
   JsonArray l = d["lines"].to<JsonArray>(); bool more = false;
   if (avail) { std::vector<String> lines; more = updSummary(updNotes, lines); for (auto& ln : lines) l.add(ln.c_str()); }
-  d["more"] = more; d["error"] = updErr.length() ? "Could not check for updates" : "";
+  d["more"] = more; d["earlier"] = avail && updMissedEarlier(); d["error"] = updErr.length() ? "Could not check for updates" : "";
   String out; serializeJson(d, out);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", out);
