@@ -1339,6 +1339,18 @@ void v28tests(bool upgraded) {
       cardKind = KIND_TURBO; readCardWifi(); CHECK(wifiSsid == "Paul's Shed = 2"); g_wifiTxt = ""; wifiSsid = "x"; readCardWifi(); CHECK(wifiSsid == "x"); cardKind = keepK; }
     t = keepT; wifiSsid = keepS; wifiPass = keepP; setupDone = keepD; }
 
+  // ---- an animation with red and green of its own (RDA2, 2.23.1) ----
+  { auto keepK = cardKind; bool keepOk = sdOk, keepC = alwaysClock; int keepSp = animSpeedPct; cardKind = KIND_TURBO; sdOk = true; alwaysClock = false; animSpeedPct = 100; testActive = false; exitNote();
+    std::string a("RDA2\2\0\0\0", 8); a += std::string("\x2c\x01", 2) + std::string(4096, '\xf0'); a += std::string("\x32\0", 2); std::string second(4096, '\0'); second[0] = '\x8f'; second[4095] = '\x0f'; a += second;
+    g_sdFiles()["/anim/5001.rda"] = a; g_sdFiles()["/anim/5002.rda"] = a.substr(0, 5000); g_sdFiles()["/anim/5003.rda"] = "RDA3....";
+    bool inv = invertData, sw = swapPanels; int pp = panelPic; invertData = swapPanels = false; panelPic = 0;
+    CHECK(startAnimation(5001) && player.rg && player.frames == 2); serviceAnimation(); CHECK(dma->R[0][0] == 255 && dma->G[0][0] == 0 && dma->R[31][127] == 255 && player.active);
+    g_millis += 290; serviceAnimation(); CHECK(player.step == 1); g_millis += 20; serviceAnimation(); CHECK(player.step == 2 && dma->R[0][0] == 136 && dma->G[0][0] == 255 && dma->R[31][127] == 0 && dma->G[31][127] == 255 && dma->R[5][5] == 0);
+    g_millis += 60; serviceAnimation(); CHECK(!player.active && !player.rg && !rgFrame);
+    CHECK(startAnimation(5002)); serviceAnimation(); CHECK(player.active); g_millis += 400; serviceAnimation(); CHECK(!player.active);          // the file is cut short: back to the clock
+    CHECK(!startAnimation(5003) && !player.active);
+    g_sdFiles().clear(); invertData = inv; swapPanels = sw; panelPic = pp; cardKind = keepK; sdOk = keepOk; alwaysClock = keepC; animSpeedPct = keepSp; showCurrent(); }
+
   // ---- Wi-Fi set-up on the panel, one step at a time ----
   { WiFi.connected = false; wifiSsid = upgraded ? "HomeNet" : ""; exitNote(); testActive = false; startupInfoPending = false; setupStep = 0;
     startSetupAP(); CHECK(apMode && testActive && setupStep == 0);
