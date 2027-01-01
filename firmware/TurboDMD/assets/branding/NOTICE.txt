@@ -2,7 +2,7 @@ The pictures in this folder are the TurboDMD and MintySoft logos.
 Copyright (C) 2026 Paul Rubens (Mfresh). All rights reserved, except as BRANDING.md allows.
 
 They are NOT under the GNU General Public License that covers the rest of the software, and nor are
-logo.h and icons.h, which hold the same pictures in the form the firmware uses.
+logo.h, goodbye.h and icons.h, which hold the same pictures in the form the firmware uses.
 In short: exact, unchanged copies may be given away with them. Take them out of any changed
 version you share, and out of anything you sell. BRANDING.md, at the top of the source code,
 has the full rules.
@@ -14,6 +14,7 @@ Making a changed version to share:
       by-mintysoft-480.png     the splash screen (480 x 91)
       icon-180.png, icon-192.png   home-screen icons for phones
       splash-128x32.png        start-up picture on the LED panel
+      mintysoft-128x32.png     the LED panel's last picture before Restart or Shut down
  2. Change PRODUCT_NAME and PRODUCT in TurboDMD.ino, then search the source for "TurboDMD" and
     "MintySoft" and change what people can see, also in docs/.
  3. Use your own update address, and your own check-in address or none.

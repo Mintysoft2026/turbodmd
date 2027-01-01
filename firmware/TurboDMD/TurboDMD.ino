@@ -6,7 +6,7 @@
   GNU General Public License as published by the Free Software Foundation, either version 3 of the
   License, or (at your option) any later version. It comes WITHOUT ANY WARRANTY. See LICENSE.
 
-  The names and logos (logo.h, icons.h, assets/branding) are not covered by it: see BRANDING.md.
+  The names and logos (logo.h, goodbye.h, icons.h, assets/branding) are not covered by it: see BRANDING.md.
 
   Additional permission under GNU GPL version 3 section 7: if you modify this program, or any covered
   work, by linking or combining it with the ESP32 libraries that Espressif Systems supplies in compiled
@@ -165,10 +165,11 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.20.0 = Custom..., any mix of the red and green lights, at the end of every colour drop-down
 // 2.21.0 = Spotify Now Playing: the steps and a picture on its page, a Time bar switch, Disconnect; a custom colour shows in the picture at once
 // 2.22.0 = Mini clock size Adaptive; text colours for the mini clock, News, Countdown and Spotify, with a picture on their pages; no colour too dark to see
-#define FW_VERSION "2.22.0"
+// 2.23.0 = the MintySoft screen before Restart and the new Shut down; the .local address as bright as the IP address; every setting in the Status report; the splash screen always shows
+#define FW_VERSION "2.23.0"
 // What the Firmware update page lists under the version that is running: the "## Summary" of its release
 // notes, word for word (a test compares them), so the page needs no internet for it.
-const char* const WHATS_NEW[] = {"An Adaptive size for the mini clock", "Text colours for the mini clock and more feeds", "Pictures of the panel on more pages", "Pages fit better on small phones"};
+const char* const WHATS_NEW[] = {"A Shut down button", "MintySoft logo at shut down and restart", "Board address easier to read at start-up", "One Status report with every setting"};
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -1190,13 +1191,12 @@ unsigned long feedLearnEnd = 0; bool feedLearnSet = false;   // an upgraded boar
 String feedGroupsOff = "\n", feedItemsOff = "\n";   // readings switched off on the Feeds pages: "\nm:lexus\n", "\nm:lexus.odometer\n"
 String feedPrefix;        // the topic the pieces are read from: <feedPrefix>/<item id>
 #define FEED_DEFAULT_PREFIX "mintyserver/feed/turbodmd"
-// Send a message (2.3.0): the choices last used, and the splash screen of the web pages
+// Send a message (2.3.0): the choices last used
 int wmSetFont = 1, wmSetSize = 1, wmSetCol = 2;   // Arcade, Medium, amber
 int wmHoldN = 30, wmHoldUnit = 0;                 // "Display message for": a number and 0 minutes, 1 hours, 2 until I change it
 // Send as (2.6.0): 0 DMD, 1 Vestaboard. For Vestaboard: its transition and text colour as last chosen.
 // (Virtual flip flaps is flipEffect and the minutes are holdMin.)
 int wmSetAs = 0, vbSetStrat = 0, vbSetCol = 0;
-bool splashOn = true; int splashSecs = 3;
 bool setupDone = false;                           // 2.8.0: a home Wi-Fi network was picked in the setup: say so once it is joined (kept over the restart)
 // Live info settings
 String wxLat, wxLon, wxPlace;
@@ -1250,7 +1250,6 @@ void loadFeatures() {
   wmSetCol = colSane(prefs.getInt("wmCol", 2), 4);
   wmHoldN = constrain(prefs.getInt("wmHoldN", 30), 1, 999); wmHoldUnit = constrain(prefs.getInt("wmHoldU", 0), 0, 2);
   wmSetAs = constrain(prefs.getInt("wmAs", 0), 0, 1); vbSetStrat = constrain(prefs.getInt("vbStrat", 0), 0, 5); vbSetCol = colSane(prefs.getInt("vbCol", 0), 3);
-  splashOn = prefs.getBool("splOn", true); splashSecs = constrain(prefs.getInt("splSecs", 3), 1, 10);
   noteFollow   = prefs.getBool("nfollow", true);
   wxLat        = prefs.getString("wxLat", "51.51");
   wxLon        = prefs.getString("wxLon", "-0.13");
@@ -1276,7 +1275,8 @@ void loadFeatures() {
   wifiSsid     = prefs.getString("wssid", ""); setupDone = prefs.getBool("wnew", false);
   wifiPass     = prefs.getString("wpass", "");
   static const char* const GONE[] = {"fStock", "stIdx", "stShr", "fbComps", "fbTeams", "fbOnly", "fbGoals",      // 2.10.0 only: the stock market, and choosing competitions and teams
-                                     "wmRecent"};                                                              // 2.13.0 and 2.14.0: recent messages
+                                     "wmRecent",                                                               // 2.13.0 and 2.14.0: recent messages
+                                     "splOn", "splSecs"};                                                      // 2.3.0 to 2.22.0: the splash screen off, or for another length
   bool hadGone = false; for (auto k : GONE) hadGone |= prefs.isKey(k);
   prefs.end();
   if (!hostName.length()) hostName = DEFAULT_HOSTNAME;
@@ -1317,7 +1317,6 @@ void saveFeatures() {
   prefs.putInt("wmFont", wmSetFont); prefs.putInt("wmSize", wmSetSize); prefs.putInt("wmCol", wmSetCol);
   prefs.putInt("wmHoldN", wmHoldN); prefs.putInt("wmHoldU", wmHoldUnit);
   prefs.putInt("wmAs", wmSetAs); prefs.putInt("vbStrat", vbSetStrat); prefs.putInt("vbCol", vbSetCol);
-  prefs.putBool("splOn", splashOn); prefs.putInt("splSecs", splashSecs);
   prefs.putString("wxLat", wxLat); prefs.putString("wxLon", wxLon); prefs.putString("wxPlace", wxPlace);
   prefs.putString("newsUrl", newsUrl);
   prefs.putString("fbKey", fbKey); prefs.putBool("fbOn", fbOn);
@@ -3833,7 +3832,7 @@ String diagReport() {
   for (int i = 0; i < logCount; i++) r += logLines[(logStart + i) % LOG_MAX] + "\n";
   return r;
 }
-// Diagnostics > Export all settings (2.18.0). The settings live in the chip's own memory, so the list is built here, with TurboDMD
+// Every setting, for the end of the Status report (a page of its own until 2.22.0). The settings live in the chip's own memory, so the list is built here, with TurboDMD
 // Colour's names where both boards have the setting. No password and no key is in it. A new setting needs a line here (a test says so).
 String exportAddress(const String& u) {           // an address without the parts that could hold a password or a key
   int s = u.indexOf("://"); if (s < 0) return u;
@@ -3844,21 +3843,22 @@ String exportAddress(const String& u) {           // an address without the part
   for (int i = s + 3; i < (int)o.length(); i++) if (o[i] == '?' || o[i] == '#') return o.substring(0, i) + "?(hidden)";
   return o;
 }
-String exportSettings(bool email) {               // email: only what is not as it came, and short, as some email apps cut a long message
-  const int VALUE_MAX = 150, LIST_MAX = 1500;
-  String r = PRODUCT_NAME " settings\n";
-  r += "Board ID: " + boardId() + "\nVersion: v" FW_VERSION "\nWi-Fi name: " + (wifiUp() ? WiFi.SSID() : wifiSsid.length() ? wifiSsid : String("(not on Wi-Fi)")) + "\n\n";
-  if (email) r += "Settings that have been changed:\n";
+const int EMAIL_VALUE = 150, EMAIL_PROBLEMS = 500, EMAIL_ALL = 1700;      // characters: some email apps cut a long message short
+String shortened(const String& v, int most) {
+  if ((int)v.length() <= most) return v;
+  int cut = most; while (cut > 0 && ((uint8_t)v[cut] & 0xC0) == 0x80) cut--;      // never half a letter
+  return v.substring(0, cut) + "... (shortened)";
+}
+String exportSettings(int room = -1) {                 // room (for the email): only what is not as it came, in that many characters. -1: every setting
+  const bool email = room >= 0;
+  String r = email ? "Settings that have been changed:\n" : "All settings:\n";
   int size = 0, left = 0;
   auto row = [&](const char* name, const String& value, const String& came) {
     if (email && value == came) return;
     String v = value; v.replace("\n", " "); v.trim(); if (!v.length()) v = "(empty)";
-    if (email && (int)v.length() > VALUE_MAX) {
-      int cut = VALUE_MAX; while (cut > 0 && ((uint8_t)v[cut] & 0xC0) == 0x80) cut--;      // never half a letter
-      v = v.substring(0, cut) + "... (shortened)";
-    }
+    if (email) v = shortened(v, EMAIL_VALUE);
     String line = String(name) + ": " + v + "\n";
-    if (email && size + (int)line.length() > LIST_MAX) { left++; return; }
+    if (email && size + (int)line.length() > room) { left++; return; }
     size += line.length(); r += line;
   };
   auto num = [&](const char* name, long value, long came) { row(name, String(value), String(came)); };
@@ -3888,12 +3888,32 @@ String exportSettings(bool email) {               // email: only what is not as 
   row("news_url", exportAddress(newsUrl), "https://feeds.bbci.co.uk/news/rss.xml"); yes("note_follow", noteFollow, true);
   { String o; for (int i = 0; i < ordN; i++) { if (i) o += ", "; o += ORD_NAMES[ordKindIndex(ordKind[i])]; o += " "; o += String(ordSecs[i]); } row("order", o, "Clock 45, Animations 45"); }
   yes("panel_inverted", invertData, false); num("panel_latch_blanking", latBlank, 4); row("panel_picture", PANEL_PIC[panelPic], PANEL_PIC[0]); yes("panel_swap", swapPanels, false); num("panel_signal_speed_mhz", clkMHz, 8); yes("panel_signal_timing", clkPhase, true);
-  row("playing_for", PLAY_NAMES[playFor], PLAY_NAMES[0]); row("skip_version", skipVer, ""); num("splash_secs", splashSecs, 3); yes("splash_on", splashOn, true); num("spotify_at", (long)spotAt, 0); yes("spotify_bar", spotBar, true); yes("spotify_h", spotH, false); row("spotify_id", spotId, ""); yes("spotify_m", spotM, true); secret("spotify_token", spotToken);
+  row("playing_for", PLAY_NAMES[playFor], PLAY_NAMES[0]); row("skip_version", skipVer, ""); num("spotify_at", (long)spotAt, 0); yes("spotify_bar", spotBar, true); yes("spotify_h", spotH, false); row("spotify_id", spotId, ""); yes("spotify_m", spotM, true); secret("spotify_token", spotToken);
   row("timezone", tzName, "Europe/London"); row("update_url", exportAddress(updateUrl), DEFAULT_UPDATE_URL); yes("update_verify", updateVerify, true); yes("use_ha", useHa, false);
-  row("weather_lat", wxLat, "51.51"); row("weather_lon", wxLon, "-0.13"); row("weather_place", wxPlace, "LONDON"); secret("wifi_password", wifiPass);
-  if (email && !size) r += "(none)\n";
-  if (left) r += "(" + String(left) + " more left out: Copy on the page has the full list)\n";
+  row("weather_lat", wxLat, "51.51"); row("weather_lon", wxLon, "-0.13"); row("weather_place", wxPlace, "LONDON"); row("wifi_name", wifiSsid, ""); secret("wifi_password", wifiPass);
+  if (email && !size && !left) r += "(none)\n";
+  if (left) r += "(" + String(left) + " more left out)\n";
   return r;
+}
+// The report cut down for an email: the problems, the main readings, and as many of the changed settings as fit
+String emailReport(const std::vector<String>& probs) {
+  static const char* const LINES[] = {"Board ID: ", "Version: ", "Up for: ", "Last restart: ", "Wi-Fi: ", "Memory: ", "SD card: ", "Panel: ", "Home Assistant: ", "Broker: ", "Last update check: "};
+  String r = probs.empty() ? "No problems found\n" : "Problems found:\n"; int size = 0;
+  for (auto& p : probs) {
+    if (size + (int)p.length() > EMAIL_PROBLEMS) { r += "- (more on the page)\n"; break; }
+    size += p.length(); r += "- " + p + "\n";
+  }
+  r += "\n";
+  String d = diagReport(); int stop = d.indexOf("\n\nRecent events");
+  for (int a = 0, z; a < stop; a = z + 1) {
+    z = d.indexOf("\n", a);
+    String line = d.substring(a, z);
+    for (auto w : LINES) if (line.startsWith(w)) { r += shortened(line, EMAIL_VALUE) + "\n"; break; }
+  }
+  r += "\n";
+  const char* end = "\n(This is a short version. Download on the Status report page has everything.)\n";
+  int room = EMAIL_ALL - (int)r.length() - (int)strlen(end) - 60;
+  return r + exportSettings(room > 0 ? room : 0) + end;
 }
 // Plain-language problems found, for the top of the page
 std::vector<String> diagProblems() {
@@ -4020,6 +4040,41 @@ void drawLogo() {
   dma->flipDMABuffer();
   logoShownAt = millis();
 }
+// The panel's last picture before the Restart and Shut down buttons do their work: the MintySoft logo for 3 seconds,
+// then its lights go out one by one, in random order, over 3 more. Nothing else runs meanwhile. Restarts the board does
+// itself (an update, a changed setting) have none of this. Easy to take out if room is ever short: this part, goodbye.h
+// and its picture, and the other lines with "goodbye" in them.
+#include "goodbye.h"      // the picture, 4 KB (made by tools/make_assets.py)
+const unsigned long GOODBYE_LOGO_MS = 3000, GOODBYE_FADE_MS = 3000;
+bool goodbyePending = false;
+void drawGoodbye(unsigned long ms, uint32_t seed) {     // ms since it began; the same seed all through
+  uint32_t gone = ms <= GOODBYE_LOGO_MS ? 0 : min(65536UL, (ms - GOODBYE_LOGO_MS) * 65536UL / GOODBYE_FADE_MS);
+  for (int i = 0; i < W * H; i++) {
+    uint32_t n = ((uint32_t)i + seed) * 2654435761UL;    // each light's own moment to go out, 0 to 65535: no list to keep
+    n ^= n >> 15; n *= 2246822519UL; n ^= n >> 13;
+    uint8_t v = (n & 0xFFFF) < gone ? 0 : pgm_read_byte(&GOODBYE_PANEL[i]);
+    putPixel(i % W, i / W, LEVEL[v >> 4], LEVEL[v & 15]);
+  }
+  flipPanel();
+}
+void playGoodbye() {
+  goodbyePending = false;
+  displayPaused = false; testActive = true; applyBrightness(true);      // seen even when paused or in the dark period
+  uint32_t seed = esp_random(); unsigned long t0 = millis(), ms;
+  while ((ms = millis() - t0) < GOODBYE_LOGO_MS + GOODBYE_FADE_MS) { drawGoodbye(ms, seed); delay(20); }
+  drawGoodbye(ms, seed);                                 // all dark
+  delay(300);
+}
+// Shut down: this board can't cut its own power, so it turns Wi-Fi off and does nothing more until the power is switched
+// off and on. The panel driver is left sending a dark picture on purpose: in the chip's sleep the panel's wires would be
+// left loose, and lights could stay lit.
+bool shutDownAsked = false, isShutDown = false;
+void shutDown() {
+  player.active = false;
+  canvas.fillScreen(0); cornerOff(); present(false); dma->setBrightness8(0);
+  WiFi.disconnect(true);
+  isShutDown = true;
+}
 // Start-up: the logo for 5 s (drawn as soon as the panel starts), then version, IP address and name for 10 s
 void drawStartupInfo() {
   canvas.fillScreen(0);
@@ -4028,9 +4083,9 @@ void drawStartupInfo() {
   String l2 = WiFi.isConnected() ? WiFi.localIP().toString() : String("NO WIFI");
   String l3 = hostName + ".local";
   if (l3.length() > 21) l3 = hostName;                  // 21 characters fit across the panel
-  String lines[3] = {l1, l2, l3}; uint8_t shade[3] = {15, 15, 11};
+  String lines[3] = {l1, l2, l3};
+  canvas.setTextColor(15);                              // all three as bright: the name is the address people type
   for (int i = 0; i < 3; i++) {
-    canvas.setTextColor(shade[i]);
     canvas.setCursor((W - (int)lines[i].length() * 6 + 1) / 2, 1 + i * 11);
     canvas.print(lines[i]);
   }
@@ -4054,13 +4109,13 @@ struct NavItem { const char* href; const char* name; };
 const NavItem NAV[] = {{"/", "Home"}, {"/settings", "Settings"}, {"/updates", "Firmware<br>update"}, {"/info", "About"}};
 extern const char* const IC_HOME; extern const char* const IC_COG; extern const char* const IC_DOWN; extern const char* const IC_INFO;
 String svgIcon(const char* paths);
-// Black, the logo across nine tenths of the screen, "by MintySoft" and the version at the bottom. Shown once each time
+// Black, the logo across nine tenths of the screen, "by MintySoft" and the version at the bottom, for three seconds. Always shown, once each time
 // the web app is opened (the browser remembers it until the app is closed), not from page to page.
 String splashHtml() {
-  if (!splashOn || apMode) return "";
+  if (apMode) return "";
   return "<div id=splash><img src='/logo.png?v=" FW_VERSION "' width=480 height=120 style='height:auto;aspect-ratio:4/1' alt=''><img class=by src='/by.png?v=" FW_VERSION "' width=480 height=91 alt='by MintySoft'><div>Version " FW_VERSION "</div></div>"
          "<script>(function(){var s=document.getElementById('splash');try{if(sessionStorage.getItem('splash')){s.remove();return}"
-         "sessionStorage.setItem('splash','1')}catch(e){}setTimeout(function(){s.remove()}," + String(constrain(splashSecs, 1, 10) * 1000) + ")})()</script>";
+         "sessionStorage.setItem('splash','1')}catch(e){}setTimeout(function(){s.remove()},3000)})()</script>";
 }
 
 String pageHead(const char* title, const char* active = "", bool menu = true, const String& extraHead = "", bool one = false, bool heading = true) {
@@ -4318,8 +4373,13 @@ void handleSystem() {
     applyBrightness(true);
   } else if (a == "restart") {
     logEvent("Restart from the web page");
-    sendMsg("Restarting", "<p>Restarting: back in about 20 seconds. This page reloads by itself.</p>", 20, "/settings/system");
-    restartPending = true; restartAt = millis() + 1000;
+    sendMsg("Restarting", "<p>Restarting: back in about 30 seconds. This page reloads by itself.</p>", 30, "/settings/system");
+    goodbyePending = true; restartPending = true; restartAt = millis() + 1000;
+    return;
+  } else if (a == "shutdown") {
+    logEvent("Shut down from the web page");
+    sendMsg("Bye for now", "<p>Shutting down: wait 10 seconds before switching off. This page can be closed.</p>");
+    goodbyePending = true; shutDownAsked = true; restartAt = millis() + 1000;
     return;
   }
   redirectBack();
@@ -4384,7 +4444,6 @@ const char* const IC_SERVER = "<rect x=3 y=4 width=18 height=7 rx=2 /><rect x=3 
 const char* const IC_HOME   = "<path d='M3 11l9-8 9 8'/><path d='M5 10v10h14V10'/><path d='M10 20v-6h4v6'/>";
 const char* const IC_MINI = "<rect x=2 y=5 width=20 height=14 rx=2 /><circle cx=15.5 cy=11 r=3.2 /><path d='M15.5 9.6V11l1 .6'/>";
 const char* const IC_SLIDE = "<path d='M3 8h8M17 8h4M3 16h4M13 16h8'/><circle cx=14 cy=8 r=3 /><circle cx=10 cy=16 r=3 />";
-const char* const IC_STAR = "<path d='M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z'/>";
 const char* const IC_HAHOME = "<path d='M12 3l9 8v9H3v-9z'/><path d='M12 20v-9M12 17l-4-3M12 14.5l4-3'/>";
 const char* const IC_GLOBE = "<circle cx=12 cy=12 r=9 /><path d='M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18'/>";
 const char* const IC_MOON   = "<path d='M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z'/>";
@@ -5130,7 +5189,7 @@ template <class Fn> void eachAnimation(Fn fn) {
 //   /                     the panel's picture; Display order, Feeds, Display a message   /preview.bmp   that picture
 //   /message              Display a message (?edit=<id> changes a waiting one)   /message/preview.bmp
 //   /message/scheduled    the messages waiting, each with Edit and Cancel
-//   /settings             Clock setup, Board setup, Animation and font manager, Wi-Fi settings, Diagnostics, Splash screen
+//   /settings             Clock setup, Board setup, Animation and font manager, Wi-Fi settings, Diagnostics, Board password
 //   /display/clock        Clock setup        /display   Board setup: brightness and the dark period
 //   /settings/password    the board password (for signing in to these pages), and Sign out
 //   /files  /files/animations  /files/fonts      /wifi  /wifi/network  /wifi/name
@@ -5661,7 +5720,6 @@ void handleSettingsPage() {
              wrapRow(IC_FILM, "Animation and font manager", String(animTotal) + " animations &middot; " + String(INST_FONT_N) + " fonts", "/files") +
              wrapRow(IC_LINK, "Wi-Fi settings", wifiUp() ? "Connected" : "Not connected", "/wifi") +
              wrapRow(IC_PULSE, "Diagnostics", displayPaused ? String("Paused") : thingsToLookAt(diagProblems().size()), "/diag") +
-             wrapRow(IC_STAR, "Splash screen", splashOn ? String(splashSecs) + (splashSecs == 1 ? " second" : " seconds") : String("Off"), "/settings/splash") +
              navRow(IC_LOCK, "Board password", adminPass == ADMIN_PASS ? "Still the starting one" : "Set", "/settings/password", adminPass == ADMIN_PASS ? "st-bad" : "") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
@@ -5685,21 +5743,6 @@ void handleMiniClockSave() {
   if (flip) alwaysClock = !alwaysClock; else if (server.hasArg("size")) { miniSize(server.arg("size")); miniCol = colRead(server.arg("miniCol"), WM_COL_KEY, WM_COLS, miniCol); }
   feedsChanged();
   redirectTo("/settings/miniclock");
-}
-void handleSplashPage() {
-  if (!adminOk()) return;
-  String h = oneHead("Splash screen", "/settings", "/settings", "Settings") + "<div class=stack>" + switchRow("Splash screen", "/settings/splash", "splash", splashOn) +
-             "</div><form method=post action=/settings/splash class=f><label><span>Seconds</span><select name=splash_secs>";
-  static const int SECS[] = {1, 2, 3, 4, 5, 8, 10};
-  for (int v : SECS) h += String("<option") + (v == splashSecs ? " selected>" : ">") + String(v) + "</option>";
-  h += "</select></label>" + sendButton() + "</form>";
-  server.send(200, "text/html", h + pageFoot());
-}
-void handleSplashSave() {
-  if (!adminOk()) return;
-  if (server.arg("k") == "splash") { if (!already(splashOn)) { splashOn = !splashOn; saveFeatures(); } redirectTo("/settings/splash"); return; }
-  splashSecs = constrain((int)server.arg("splash_secs").toInt(), 1, 10); saveFeatures();
-  redirectTo("/settings/splash");
 }
 // ---- Diagnostics > Display tests: pick one, see what it should look like and how to fix a fault, start it ----
 #define FIX_RIBBON "switch off, then push the ribbon cables fully in at both ends."
@@ -5763,9 +5806,10 @@ void handleTestsDo() {
 }
 void handleSystemPage() {
   if (!adminOk()) return;
-  String h = oneHead("Pause or restart", "/settings", "/diag", "Diagnostics") + "<form method=post action=/system class=acts data-whole><input type=hidden name=back value=/settings/system>";
+  String h = oneHead("Pause, restart or shut down", "/settings", "/diag", "Diagnostics") + "<form method=post action=/system class=acts data-whole><input type=hidden name=back value=/settings/system>";
   h += displayPaused ? "<button class=alt name=a value=resume>Resume display</button>" : "<button class=alt name=a value=pause>Pause display</button>";
-  h += F("<button class=alt name=a value=restart onclick=\"return confirm('Restart the board?')\">Restart</button></form>");
+  h += F("<button class=alt name=a value=restart onclick=\"return confirm('Restart the board?')\">Restart</button>"
+         "<button class=bad name=a value=shutdown onclick=\"return confirm('Shut down? Switch the power off and on to start it again.')\">Shut down</button></form>");
   server.send(200, "text/html", h + pageFoot());
 }
 
@@ -6054,44 +6098,36 @@ void handleDiagPage() {
              navRow(IC_GRID, "Display tests", "", "/settings/tests") +
              navRow(IC_DOC, "Status report", thingsToLookAt(n), "/diag/report", n ? "st-bad" : "") +
              navRow(IC_CHIP, "Display panel hardware", "128 x 32 &middot; 2 panels", "/settings/panel") +
-             navRow(IC_COG, "Export all settings", "", "/diag/export") +
-             navRow(IC_POWER, "Pause or restart", displayPaused ? "Paused" : "", "/settings/system") + "</div>";
+             navRow(IC_POWER, "Pause, restart or shut down", displayPaused ? "Paused" : "", "/settings/system") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
+// The box has everything. The email, which can't be long, has the problems, the main readings and the changed settings.
 void handleReportPage() {
   if (!adminOk()) return;
-  String h = oneHead("Status report", "/settings", "/diag", "Diagnostics") + "<style>@media(min-width:600px){.rpage{height:calc(100dvh - 350px)}}</style><div class=rpage>";
+  String h = oneHead("Status report", "/settings", "/diag", "Diagnostics") + "<style>.rnote{font-size:13px;line-height:1.35;flex:none}@media(max-height:640px){.rnote{font-size:12px;line-height:1.25}.rpage .plist{max-height:25%}}"
+             "@media(min-width:600px){.rpage{height:calc(100dvh - 350px)}}</style><div class=rpage>";
   std::vector<String> probs = diagProblems();
   if (probs.empty()) h += "<p class=ok><b>No problems found</b></p>";
   else { h += "<ul class='problems plist'>"; for (auto& p : probs) h += "<li>" + esc(p) + "</li>"; h += "</ul>"; }
-  h += "<textarea id=rep class=mono readonly>" + esc(diagReport()) + "</textarea>"
+  h += "<textarea id=rep class=mono readonly aria-label='Status report'>";
+  h += esc(diagReport());
+  h += "\n";
+  h += esc(exportSettings());
+  h += "</textarea><div class='dim rnote'>Your Wi-Fi, board and broker passwords and your private keys are hidden. Your Wi-Fi name and location are included.</div>"
        "<div class=row><a class='btn alt' href=/diag.txt download=turbodmd-report.txt>Download</a>"
-       "<button class=alt type=button onclick=\"rep.select();document.execCommand('copy')\">Copy</button></div></div>"
-       "<div class=actbar><button class=send type=button onclick=sendRep()>Send report by email</button></div>"
-       "<script>var rep=document.getElementById('rep');function sendRep(){var t=rep.value;if(t.length>1700){var i=t.indexOf('Recent events');var ev=i>0?t.substring(i):'';"
-       "t=(i>0?t.substring(0,i):t).substring(0,1100)+'\\n'+ev.substring(Math.max(0,ev.length-550))+'\\n(shortened: Download has the full text)';}"
-       "location.href='mailto:" SUPPORT_EMAIL "?subject='+encodeURIComponent('" PRODUCT_NAME " " + boardId() + " v" FW_VERSION "')+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- report ----\\n'+t)}</script>";
-  server.send(200, "text/html", h + pageFoot());
-}
-// The box has every setting. The email, which can't be long, has the ones that were changed.
-void handleExportPage() {
-  if (!adminOk()) return;
-  String h = oneHead("Export all settings", "/settings", "/diag", "Diagnostics");
-  h += "<style>@media(min-width:600px){.rpage{height:calc(100dvh - 350px)}}</style><div class=rpage><p>Your Wi-Fi, board and broker passwords and your private keys are hidden. The email includes your Wi-Fi name and location.</p>"
-       "<textarea id=rep class=mono readonly aria-label='All settings'>";
-  h += esc(exportSettings(false));
-  h += "</textarea><div class=row><button class=alt type=button onclick=\"rep.select();document.execCommand('copy')\">Copy</button></div></div><textarea id=chg hidden readonly>";
-  h += esc(exportSettings(true));
-  h += "</textarea><div class=actbar><button class=send type=button onclick=sendSet() style='font-size:min(17px,4.4vw)'>Send to " SUPPORT_EMAIL "</button></div>"
-       "<script>var rep=document.getElementById('rep');function sendSet(){location.href='mailto:" SUPPORT_EMAIL "?subject='+encodeURIComponent('" PRODUCT_NAME " ";
+       "<button class=alt type=button onclick=\"rep.select();document.execCommand('copy')\">Copy</button></div></div><textarea id=short hidden readonly>";
+  h += esc(emailReport(probs));
+  h += "</textarea><div class=actbar><button class=send type=button onclick=sendRep()>Send report by email</button></div>"
+       "<script>var rep=document.getElementById('rep');function sendRep(){location.href='mailto:" SUPPORT_EMAIL "?subject='+encodeURIComponent('" PRODUCT_NAME " ";
   h += boardId();
-  h += " v" FW_VERSION " settings')+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- settings ----\\n'+document.getElementById('chg').value)}</script>";
+  h += " v" FW_VERSION "')+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- report ----\\n'+document.getElementById('short').value)}</script>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleDiagTxt() {
   if (!adminOk()) return;
   server.sendHeader("Content-Disposition", "attachment; filename=turbodmd-report.txt");
-  server.send(200, "text/plain", diagReport());
+  String r = diagReport(); r += "\n"; r += exportSettings();
+  server.send(200, "text/plain", r);
 }
 
 // ---------------- About (Info before 2.8.0) ----------------
@@ -6200,8 +6236,7 @@ void setup() {
   server.on("/settings", HTTP_GET, handleSettingsPage);
   server.on("/settings/miniclock", HTTP_GET, handleMiniClockPage);
   server.on("/settings/miniclock", HTTP_POST, handleMiniClockSave);
-  server.on("/settings/splash", HTTP_GET, handleSplashPage);
-  server.on("/settings/splash", HTTP_POST, handleSplashSave);
+  server.on("/settings/splash", HTTP_GET, []() { redirectTo("/settings"); });      // its page in 2.3.0 to 2.22.0
   server.on("/settings/tests", HTTP_GET, handleTestsPage);
   server.on("/settings/tests", HTTP_POST, handleTestsDo);
   server.on("/settings/tests/picture", HTTP_GET, handleTestsPicture);
@@ -6252,7 +6287,7 @@ void setup() {
   server.on("/revert", HTTP_POST, handleRevertDo);
   server.on("/diag", HTTP_GET, handleDiagPage);
   server.on("/diag/report", HTTP_GET, handleReportPage);
-  server.on("/diag/export", HTTP_GET, handleExportPage);
+  server.on("/diag/export", HTTP_GET, []() { if (adminOk()) redirectTo("/diag/report"); });      // its page in 2.18.0 to 2.22.0
   server.on("/diag.txt", HTTP_GET, handleDiagTxt);
   server.on("/info", HTTP_GET, handleInfoPage);
   server.onNotFound(handleNotFound);
@@ -6269,7 +6304,12 @@ void setup() {
 }
 
 void loop() {
-  if (restartPending && (long)(millis() - restartAt) >= 0) ESP.restart();
+  if (isShutDown) { delay(100); return; }
+  if ((restartPending || shutDownAsked) && (long)(millis() - restartAt) >= 0) {
+    if (goodbyePending) playGoodbye();
+    if (shutDownAsked) { shutDown(); return; }
+    ESP.restart();
+  }
   server.handleClient();
   serviceAnimation();
   serviceStartup();

@@ -457,4 +457,40 @@
     history.pushState(null, '', here);      /* the phone's own back: stay here until it is answered */
     ask(f, function () { history.back(); });
   });
+
+  /* ---- the iPhone's Home Screen app, back from a link to another website ----
+     The iPhone can leave the page with the shorter height it had between that website's own bars, until something
+     scrolls: the tabs then stand well above the bottom of the screen. Whenever the page comes back shorter than it
+     has been at this width, it is laid out afresh and scrolled one dot and back, all before anything is drawn. */
+  if (navigator.standalone) (function () {
+    var tries = 0, wait = 0;
+    function short() {
+      var k = 'tall' + innerWidth, t = 0;
+      try { t = +sessionStorage.getItem(k); if (innerHeight > t) sessionStorage.setItem(k, innerHeight); } catch (x) {}
+      return innerHeight < t - 4;
+    }
+    function typing() { return /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName); }
+    function nudge() {
+      var h = document.documentElement, y = scrollY;
+      h.style.display = 'none';
+      h.offsetHeight;
+      h.style.display = '';
+      h.style.minHeight = innerHeight + y + 2 + 'px';      /* a page that fits has nothing to scroll */
+      scrollTo(0, y + 1);
+      h.offsetHeight;
+      scrollTo(0, y);
+      h.style.minHeight = '';
+    }
+    function check() {
+      wait = 0;
+      if (!short() || document.hidden || tries > 6) return;
+      if (!typing() && !held) nudge();
+      wait = timeout(check, 150 * ++tries);              /* the website's bars may still be sliding away */
+    }
+    function back() { clearTimeout(wait); tries = 0; check(); }
+    addEventListener('pageshow', back);
+    addEventListener('focus', back);
+    addEventListener('resize', function () { if (!wait) back(); });
+    document.addEventListener('visibilitychange', back);
+  })();
 })();
