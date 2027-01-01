@@ -170,7 +170,7 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 #define FW_VERSION "2.23.1"
 // What the Firmware update page lists under the version that is running: the "## Summary" of its release
 // notes, word for word (a test compares them), so the page needs no internet for it.
-const char* const WHATS_NEW[] = {"A Shut down button", "MintySoft logo at shut down and restart", "Board address easier to read at start-up", "One Status report with every setting"};
+const char* const WHATS_NEW[] = {"Wi-Fi details can come from the memory card"};
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
