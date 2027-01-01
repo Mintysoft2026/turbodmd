@@ -245,7 +245,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.23.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.23.1" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -1321,6 +1321,35 @@ void v28tests(bool upgraded) {
     CHECK(done.size() >= 26 && links > 100);
     for (auto w : {"/display/order", "/display/clock", "/display", "/settings/miniclock", "/files/animations", "/files/fonts", "/wifi/network", "/settings/password", "/wifi/name", "/updates", "/diag/report", "/settings/tests", "/settings/panel", "/settings/system", "/info"}) CHECK(std::find(done.begin(), done.end(), w) != done.end());
     for (auto& d : done) CHECK(d != "/mintyserver" && d != "/update" && d != "/revert"); }                         // the private pages stay unlinked
+
+  // ---- Wi-Fi details on a card from the card maker (2.23.1) ----
+  { String keepS = wifiSsid, keepP = wifiPass; auto keepT = t; bool keepD = setupDone;
+    std::string before = upgraded ? "HomeNet" : "", beforeP = upgraded ? "wifi-pass" : ""; wifiSsid = before.c_str(); wifiPass = beforeP.c_str(); setupDone = false;
+    for (auto bad : {"", "hello", "name=\npassword=12345678\n", "name=Shed\npassword=short\n", "name=123456789012345678901234567890123\n"}) { CHECK(!wifiFromCard(bad)); CHECK(wifiSsid == before.c_str() && !setupDone); }
+    std::string card = "TurboDMD Wi-Fi details\r\nname=Paul's Shed = 2\r\npassword=  a=b c  \r\nmade=1\r\n";
+    prefPut().clear(); CHECK(wifiFromCard(card.c_str()) && wifiSsid == "Paul's Shed = 2" && wifiPass == "  a=b c  " && setupDone);
+    CHECK(prefPut()["wssid"] == "Paul's Shed = 2" && prefPut()["wpass"] == "  a=b c  ");
+    t["cardWifi"] = prefPut()["cardWifi"];                                                        // the next start, with the same card
+    wifiSsid = "Chosen on the web page"; CHECK(!wifiFromCard(card.c_str()) && wifiSsid == "Chosen on the web page");
+    wifiSsid = ""; CHECK(!wifiFromCard(card.c_str()) && wifiSsid == "");                          // Wi-Fi reset: the hotspot, not the card again
+    card.replace(card.find("made=1"), 6, "made=2"); CHECK(wifiFromCard(card.c_str()) && wifiSsid == "Paul's Shed = 2");      // made again
+    CHECK(wifiFromCard("name=Open\npassword=\n") && wifiSsid == "Open" && wifiPass == "");        // typed by hand, a network with no password
+    CHECK(diagReport().indexOf("  a=b c  ") < 0);
+    { auto keepK = cardKind; t.erase("cardWifi"); wifiSsid = ""; cardKind = KIND_RUNDMD; g_wifiTxt = card; readCardWifi(); CHECK(wifiSsid == "");   // only a TurboDMD card has files
+      cardKind = KIND_TURBO; readCardWifi(); CHECK(wifiSsid == "Paul's Shed = 2"); g_wifiTxt = ""; wifiSsid = "x"; readCardWifi(); CHECK(wifiSsid == "x"); cardKind = keepK; }
+    t = keepT; wifiSsid = keepS; wifiPass = keepP; setupDone = keepD; }
+
+  // ---- an animation with red and green of its own (RDA2, 2.23.1) ----
+  { auto keepK = cardKind; bool keepOk = sdOk, keepC = alwaysClock; int keepSp = animSpeedPct; cardKind = KIND_TURBO; sdOk = true; alwaysClock = false; animSpeedPct = 100; testActive = false; exitNote();
+    std::string a("RDA2\2\0\0\0", 8); a += std::string("\x2c\x01", 2) + std::string(4096, '\xf0'); a += std::string("\x32\0", 2); std::string second(4096, '\0'); second[0] = '\x8f'; second[4095] = '\x0f'; a += second;
+    g_sdFiles()["/anim/5001.rda"] = a; g_sdFiles()["/anim/5002.rda"] = a.substr(0, 5000); g_sdFiles()["/anim/5003.rda"] = "RDA3....";
+    bool inv = invertData, sw = swapPanels; int pp = panelPic; invertData = swapPanels = false; panelPic = 0;
+    CHECK(startAnimation(5001) && player.rg && player.frames == 2); serviceAnimation(); CHECK(dma->R[0][0] == 255 && dma->G[0][0] == 0 && dma->R[31][127] == 255 && player.active);
+    g_millis += 290; serviceAnimation(); CHECK(player.step == 1); g_millis += 20; serviceAnimation(); CHECK(player.step == 2 && dma->R[0][0] == 136 && dma->G[0][0] == 255 && dma->R[31][127] == 0 && dma->G[31][127] == 255 && dma->R[5][5] == 0);
+    g_millis += 60; serviceAnimation(); CHECK(!player.active && !player.rg && !rgFrame);
+    CHECK(startAnimation(5002)); serviceAnimation(); CHECK(player.active); g_millis += 400; serviceAnimation(); CHECK(!player.active);          // the file is cut short: back to the clock
+    CHECK(!startAnimation(5003) && !player.active);
+    g_sdFiles().clear(); invertData = inv; swapPanels = sw; panelPic = pp; cardKind = keepK; sdOk = keepOk; alwaysClock = keepC; animSpeedPct = keepSp; showCurrent(); }
 
   // ---- Wi-Fi set-up on the panel, one step at a time ----
   { WiFi.connected = false; wifiSsid = upgraded ? "HomeNet" : ""; exitNote(); testActive = false; startupInfoPending = false; setupStep = 0;

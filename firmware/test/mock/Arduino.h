@@ -202,9 +202,11 @@ struct PubSubClient {
   void inject(const std::string& t, const std::string& p) { if (!cb) return; std::string tt = t; cb((char*)tt.c_str(), (uint8_t*)p.data(), p.size()); }
 };
 struct SPIT { void begin(int, int, int, int) {} }; extern SPIT SPI;
-struct File { explicit operator bool() const { return false; } void close() {} bool available() { return false; } String readStringUntil(char) { return ""; }
-  int read(uint8_t*, int) { return 0; } uint32_t size() { return 0; } void seek(uint32_t) {} };
-struct SDT { bool begin(int, SPIT&, int) { return false; } File open(const char*) { return File(); } }; extern SDT SD;
+inline std::map<std::string, std::string>& g_sdFiles() { static std::map<std::string, std::string> m; return m; }   // test hook: other files on a TurboDMD card
+inline std::string g_wifiTxt;   // test hook: what /wifi.txt on the card holds ("" = no such file)
+struct File { std::string d; size_t p = 0; explicit operator bool() const { return d.size(); } void close() {} bool available() { return p < d.size(); } int read() { return p < d.size() ? (uint8_t)d[p++] : -1; } String readStringUntil(char) { return ""; }
+  int read(uint8_t* b, int n) { int k = 0; while (k < n && p < d.size()) b[k++] = (uint8_t)d[p++]; return k; } uint32_t size() { return d.size(); } void seek(uint32_t) {} };
+struct SDT { bool begin(int, SPIT&, int) { return false; } File open(const char* n) { File f; if (!strcmp(n, "/wifi.txt")) f.d = g_wifiTxt; else if (g_sdFiles().count(n)) f.d = g_sdFiles()[n]; return f; } }; extern SDT SD;
 struct GFXcanvas8 {
   int w, h; std::vector<uint8_t> b;
   GFXcanvas8(int W, int H) : w(W), h(H), b(W * H) {}

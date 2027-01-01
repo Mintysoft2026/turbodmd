@@ -166,10 +166,11 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.21.0 = Spotify Now Playing: the steps and a picture on its page, a Time bar switch, Disconnect; a custom colour shows in the picture at once
 // 2.22.0 = Mini clock size Adaptive; text colours for the mini clock, News, Countdown and Spotify, with a picture on their pages; no colour too dark to see
 // 2.23.0 = the MintySoft screen before Restart and the new Shut down; the .local address as bright as the IP address; every setting in the Status report; the splash screen always shows
-#define FW_VERSION "2.23.0"
+// 2.23.1 = takes the Wi-Fi network from a card made with the TurboDMD card maker (/wifi.txt); red and green animations (RDA2)
+#define FW_VERSION "2.23.1"
 // What the Firmware update page lists under the version that is running: the "## Summary" of its release
 // notes, word for word (a test compares them), so the page needs no internet for it.
-const char* const WHATS_NEW[] = {"A Shut down button", "MintySoft logo at shut down and restart", "Board address easier to read at start-up", "One Status report with every setting"};
+const char* const WHATS_NEW[] = {"Wi-Fi details can come from the memory card", "Plays animations in red and green"};
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
@@ -588,6 +589,7 @@ void putPixel(int x, int y, uint8_t r, uint8_t g) {
 void shadeColour(uint8_t s, uint8_t& r, uint8_t& g);
 // The clock's colour: main = its brightest shade (big digits), else a dimmer shade (headings)
 void clockColour(bool main, uint8_t& r, uint8_t& g) { shadeColour(main ? 15 : 12, r, g); if (!r && !g) { r = main ? 255 : 113; } }
+bool rgFrame = false;                             // the canvas holds red * 16 + green: a frame of an RDA2 animation
 void present(bool note, bool info = false) {      // info = a feed or the timer: its colours as drawn (mixed, the only choice since 2.10.0)
   uint8_t* buf = canvas.getBuffer();
   for (int y = 0; y < H; y++) {
@@ -595,6 +597,7 @@ void present(bool note, bool info = false) {      // info = a feed or the timer:
       uint8_t v = buf[y * W + x], r, g;
       if (note && v == P_CUSTOM) { r = customR; g = customG; }
       else if (note) { v = v < P_COUNT ? v : 0; r = NOTE_PAL[v][0]; g = NOTE_PAL[v][1]; if (!info && noteFollow && v == P_TEXT) clockColour(true, r, g); }
+      else if (rgFrame) { r = (v >> 4) * 17; g = (v & 15) * 17; }
       else shadeColour(v & 15, r, g);
       cornerAt(x, y, r, g);
       putPixel(x, y, r, g);
@@ -938,7 +941,10 @@ void drawClock() {
 
 // ---------------- animations from microSD ----------------
 // Two kinds of card work:
-//  - a TurboDMD card: FAT32 with /anim/names.txt and /anim/NNNN.rda (made by rundmd_card.py)
+//  - a TurboDMD card: FAT32 with /anim/names.txt and /anim/NNNN.rda (made by the TurboDMD card maker or rundmd_card.py):
+//      RDA1, from a Run-DMD card: 16 shades, drawn in the clock's colour
+//      RDA2 (2.23.1), from TurboDMD Colour: "RDA2", frames (2 bytes, low first), 2 spare; then for each frame its time in
+//      ms (2 bytes) and 4096 lights, left to right and down, each red * 16 + green (0 to 15). Always in its own colours.
 //  - an original Run-DMD card, used as it is. It has no file system, so it is read block by block:
 //      sector 0      "DGD" header, image version at byte 0x1EF (e.g. "B134")
 //      sector 100+n  directory entry n: [0:2] index (big-endian), [2] enabled, [3] frames,
@@ -959,6 +965,7 @@ uint8_t secBuf[512];
 struct Player {
   bool active = false;
   bool raw = false;                   // playing from a Run-DMD card
+  bool rg = false;                    // an RDA2 file, with red and green of its own
   File f;
   uint32_t rawStart = 0;              // playlist sector (frames follow it)
   uint16_t frames = 0, steps = 0, step = 0;
@@ -1081,7 +1088,7 @@ int findAnimByName(const String& want) {
   return found;
 }
 
-void stopAnimation() { if (player.f) player.f.close(); player.active = false; player.raw = false; }
+void stopAnimation() { if (player.f) player.f.close(); player.active = false; player.raw = false; player.rg = false; }
 
 bool startAnimation(int index) {
   if (!sdOk) return false;
@@ -1099,7 +1106,12 @@ bool startAnimation(int index) {
   File f = SD.open(path);
   if (!f) return false;
   uint8_t hdr[8];
-  if (f.read(hdr, 8) != 8 || memcmp(hdr, "RDA1", 4)) { f.close(); return false; }
+  if (f.read(hdr, 8) != 8 || (memcmp(hdr, "RDA1", 4) && memcmp(hdr, "RDA2", 4))) { f.close(); return false; }
+  if (hdr[3] == '2') {
+    player.frames = player.steps = hdr[4] | (hdr[5] << 8); player.rg = true;
+    player.f = f; player.step = 0; player.nextAt = millis(); player.active = true; player.name = String(index);
+    return true;
+  }
   player.frames = hdr[4] | (hdr[5] << 8);
   player.steps  = min((int)(hdr[6] | (hdr[7] << 8)), 256);
   f.read(player.list, player.steps * 2);
@@ -1120,6 +1132,14 @@ void showCurrent();
 void serviceAnimation() {
   if (!player.active || (long)(millis() - player.nextAt) < 0) return;
   if (player.step >= player.steps) { stopAnimation(); showCurrent(); return; }
+  if (player.rg) {                                  // the lights go straight into the canvas, one byte each
+    uint8_t t[2];
+    if (player.f.read(t, 2) != 2 || player.f.read(canvas.getBuffer(), W * H) != W * H) { stopAnimation(); showCurrent(); return; }
+    cornerPrepare(); rgFrame = true; present(false); rgFrame = false; cornerOff();
+    player.nextAt = millis() + (unsigned long)max(t[0] | t[1] << 8, 15) * 100 / max(animSpeedPct, 10);
+    player.step++;
+    return;
+  }
   uint8_t fno = player.list[player.step * 2], dur = player.list[player.step * 2 + 1];
   if (fno >= 1 && fno <= player.frames && player.raw) {
     uint32_t sec = player.rawStart + 1 + (uint32_t)(fno - 1) * 4;
@@ -3366,6 +3386,39 @@ void connectSaved() {
   if (wifiSsid.length()) WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
   else if (strlen(WIFI_SSID)) WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   else WiFi.begin();            // whatever this ESP32 remembered from older firmware
+}
+// 2.23.1: a card made with the TurboDMD card maker has /wifi.txt on it, with the Wi-Fi network this board is to use:
+//   name=MyNetwork / password=secret / made=20270104-101500   (one to a line; lines without one of these words are skipped)
+// It is used once. After that the board keeps its own Wi-Fi settings, so a network chosen on the web pages stays chosen, and
+// a board whose Wi-Fi was reset opens its hotspot. A newly made or changed card is used again. The card is never written to.
+bool wifiFromCard(const String& text) {
+  String name, pass, made;
+  for (int at = 0; at < (int)text.length();) {
+    int e = text.indexOf('\n', at); if (e < 0) e = text.length();
+    String l = text.substring(at, e); at = e + 1;
+    if (l.endsWith("\r")) l = l.substring(0, l.length() - 1);
+    if (l.startsWith("name=")) name = l.substring(5);
+    else if (l.startsWith("password=")) pass = l.substring(9);
+    else if (l.startsWith("made=")) made = l.substring(5);
+  }
+  if (!name.length() || name.length() > 32 || (pass.length() && pass.length() < 8) || pass.length() > 64) {
+    logEvent("The Wi-Fi details on the card can't be used"); return false;
+  }
+  String mark = made + "\n" + name + "\n" + pass;
+  prefs.begin("runboard", true); bool used = prefs.getString("cardWifi", "") == mark; prefs.end();
+  if (used) return false;
+  wifiSsid = name; wifiPass = pass; saveCredentials();
+  prefs.begin("runboard", false); prefs.putString("cardWifi", mark); prefs.end();
+  setSetupDone(true);                                 // serviceWifi shows the address on the panel once it has joined
+  logEvent("Wi-Fi details for " + name + " taken from the card");
+  return true;
+}
+void readCardWifi() {
+  if (cardKind != KIND_TURBO) return;
+  File f = SD.open("/wifi.txt"); if (!f) return;
+  String t; while (f.available() && t.length() < 1000) t += (char)f.read();
+  f.close();
+  wifiFromCard(t);
 }
 void forgetWifi() {
   wifiSsid = ""; wifiPass = ""; saveCredentials();
@@ -6188,6 +6241,7 @@ void setup() {
   pinMode(0, INPUT_PULLUP);   // BOOT button: hold 5 s to forget the Wi-Fi
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(hostName.c_str());
+  readCardWifi();
   connectSaved();
   applyTimezone();
   unsigned long t0 = millis();
