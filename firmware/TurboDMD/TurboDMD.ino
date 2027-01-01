@@ -1190,13 +1190,12 @@ unsigned long feedLearnEnd = 0; bool feedLearnSet = false;   // an upgraded boar
 String feedGroupsOff = "\n", feedItemsOff = "\n";   // readings switched off on the Feeds pages: "\nm:lexus\n", "\nm:lexus.odometer\n"
 String feedPrefix;        // the topic the pieces are read from: <feedPrefix>/<item id>
 #define FEED_DEFAULT_PREFIX "mintyserver/feed/turbodmd"
-// Send a message (2.3.0): the choices last used, and the splash screen of the web pages
+// Send a message (2.3.0): the choices last used
 int wmSetFont = 1, wmSetSize = 1, wmSetCol = 2;   // Arcade, Medium, amber
 int wmHoldN = 30, wmHoldUnit = 0;                 // "Display message for": a number and 0 minutes, 1 hours, 2 until I change it
 // Send as (2.6.0): 0 DMD, 1 Vestaboard. For Vestaboard: its transition and text colour as last chosen.
 // (Virtual flip flaps is flipEffect and the minutes are holdMin.)
 int wmSetAs = 0, vbSetStrat = 0, vbSetCol = 0;
-bool splashOn = true; int splashSecs = 3;
 bool setupDone = false;                           // 2.8.0: a home Wi-Fi network was picked in the setup: say so once it is joined (kept over the restart)
 // Live info settings
 String wxLat, wxLon, wxPlace;
@@ -1250,7 +1249,6 @@ void loadFeatures() {
   wmSetCol = colSane(prefs.getInt("wmCol", 2), 4);
   wmHoldN = constrain(prefs.getInt("wmHoldN", 30), 1, 999); wmHoldUnit = constrain(prefs.getInt("wmHoldU", 0), 0, 2);
   wmSetAs = constrain(prefs.getInt("wmAs", 0), 0, 1); vbSetStrat = constrain(prefs.getInt("vbStrat", 0), 0, 5); vbSetCol = colSane(prefs.getInt("vbCol", 0), 3);
-  splashOn = prefs.getBool("splOn", true); splashSecs = constrain(prefs.getInt("splSecs", 3), 1, 10);
   noteFollow   = prefs.getBool("nfollow", true);
   wxLat        = prefs.getString("wxLat", "51.51");
   wxLon        = prefs.getString("wxLon", "-0.13");
@@ -1276,7 +1274,8 @@ void loadFeatures() {
   wifiSsid     = prefs.getString("wssid", ""); setupDone = prefs.getBool("wnew", false);
   wifiPass     = prefs.getString("wpass", "");
   static const char* const GONE[] = {"fStock", "stIdx", "stShr", "fbComps", "fbTeams", "fbOnly", "fbGoals",      // 2.10.0 only: the stock market, and choosing competitions and teams
-                                     "wmRecent"};                                                              // 2.13.0 and 2.14.0: recent messages
+                                     "wmRecent",                                                               // 2.13.0 and 2.14.0: recent messages
+                                     "splOn", "splSecs"};                                                      // 2.3.0 to 2.22.0: the splash screen off, or for another length
   bool hadGone = false; for (auto k : GONE) hadGone |= prefs.isKey(k);
   prefs.end();
   if (!hostName.length()) hostName = DEFAULT_HOSTNAME;
@@ -1317,7 +1316,6 @@ void saveFeatures() {
   prefs.putInt("wmFont", wmSetFont); prefs.putInt("wmSize", wmSetSize); prefs.putInt("wmCol", wmSetCol);
   prefs.putInt("wmHoldN", wmHoldN); prefs.putInt("wmHoldU", wmHoldUnit);
   prefs.putInt("wmAs", wmSetAs); prefs.putInt("vbStrat", vbSetStrat); prefs.putInt("vbCol", vbSetCol);
-  prefs.putBool("splOn", splashOn); prefs.putInt("splSecs", splashSecs);
   prefs.putString("wxLat", wxLat); prefs.putString("wxLon", wxLon); prefs.putString("wxPlace", wxPlace);
   prefs.putString("newsUrl", newsUrl);
   prefs.putString("fbKey", fbKey); prefs.putBool("fbOn", fbOn);
@@ -3889,7 +3887,7 @@ String exportSettings(int room = -1) {                 // room (for the email): 
   row("news_url", exportAddress(newsUrl), "https://feeds.bbci.co.uk/news/rss.xml"); yes("note_follow", noteFollow, true);
   { String o; for (int i = 0; i < ordN; i++) { if (i) o += ", "; o += ORD_NAMES[ordKindIndex(ordKind[i])]; o += " "; o += String(ordSecs[i]); } row("order", o, "Clock 45, Animations 45"); }
   yes("panel_inverted", invertData, false); num("panel_latch_blanking", latBlank, 4); row("panel_picture", PANEL_PIC[panelPic], PANEL_PIC[0]); yes("panel_swap", swapPanels, false); num("panel_signal_speed_mhz", clkMHz, 8); yes("panel_signal_timing", clkPhase, true);
-  row("playing_for", PLAY_NAMES[playFor], PLAY_NAMES[0]); row("skip_version", skipVer, ""); num("splash_secs", splashSecs, 3); yes("splash_on", splashOn, true); num("spotify_at", (long)spotAt, 0); yes("spotify_bar", spotBar, true); yes("spotify_h", spotH, false); row("spotify_id", spotId, ""); yes("spotify_m", spotM, true); secret("spotify_token", spotToken);
+  row("playing_for", PLAY_NAMES[playFor], PLAY_NAMES[0]); row("skip_version", skipVer, ""); num("spotify_at", (long)spotAt, 0); yes("spotify_bar", spotBar, true); yes("spotify_h", spotH, false); row("spotify_id", spotId, ""); yes("spotify_m", spotM, true); secret("spotify_token", spotToken);
   row("timezone", tzName, "Europe/London"); row("update_url", exportAddress(updateUrl), DEFAULT_UPDATE_URL); yes("update_verify", updateVerify, true); yes("use_ha", useHa, false);
   row("weather_lat", wxLat, "51.51"); row("weather_lon", wxLon, "-0.13"); row("weather_place", wxPlace, "LONDON"); row("wifi_name", wifiSsid, ""); secret("wifi_password", wifiPass);
   if (email && !size && !left) r += "(none)\n";
@@ -4075,13 +4073,13 @@ struct NavItem { const char* href; const char* name; };
 const NavItem NAV[] = {{"/", "Home"}, {"/settings", "Settings"}, {"/updates", "Firmware<br>update"}, {"/info", "About"}};
 extern const char* const IC_HOME; extern const char* const IC_COG; extern const char* const IC_DOWN; extern const char* const IC_INFO;
 String svgIcon(const char* paths);
-// Black, the logo across nine tenths of the screen, "by MintySoft" and the version at the bottom. Shown once each time
+// Black, the logo across nine tenths of the screen, "by MintySoft" and the version at the bottom, for three seconds. Always shown, once each time
 // the web app is opened (the browser remembers it until the app is closed), not from page to page.
 String splashHtml() {
-  if (!splashOn || apMode) return "";
+  if (apMode) return "";
   return "<div id=splash><img src='/logo.png?v=" FW_VERSION "' width=480 height=120 style='height:auto;aspect-ratio:4/1' alt=''><img class=by src='/by.png?v=" FW_VERSION "' width=480 height=91 alt='by MintySoft'><div>Version " FW_VERSION "</div></div>"
          "<script>(function(){var s=document.getElementById('splash');try{if(sessionStorage.getItem('splash')){s.remove();return}"
-         "sessionStorage.setItem('splash','1')}catch(e){}setTimeout(function(){s.remove()}," + String(constrain(splashSecs, 1, 10) * 1000) + ")})()</script>";
+         "sessionStorage.setItem('splash','1')}catch(e){}setTimeout(function(){s.remove()},3000)})()</script>";
 }
 
 String pageHead(const char* title, const char* active = "", bool menu = true, const String& extraHead = "", bool one = false, bool heading = true) {
@@ -4405,7 +4403,6 @@ const char* const IC_SERVER = "<rect x=3 y=4 width=18 height=7 rx=2 /><rect x=3 
 const char* const IC_HOME   = "<path d='M3 11l9-8 9 8'/><path d='M5 10v10h14V10'/><path d='M10 20v-6h4v6'/>";
 const char* const IC_MINI = "<rect x=2 y=5 width=20 height=14 rx=2 /><circle cx=15.5 cy=11 r=3.2 /><path d='M15.5 9.6V11l1 .6'/>";
 const char* const IC_SLIDE = "<path d='M3 8h8M17 8h4M3 16h4M13 16h8'/><circle cx=14 cy=8 r=3 /><circle cx=10 cy=16 r=3 />";
-const char* const IC_STAR = "<path d='M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z'/>";
 const char* const IC_HAHOME = "<path d='M12 3l9 8v9H3v-9z'/><path d='M12 20v-9M12 17l-4-3M12 14.5l4-3'/>";
 const char* const IC_GLOBE = "<circle cx=12 cy=12 r=9 /><path d='M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18'/>";
 const char* const IC_MOON   = "<path d='M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z'/>";
@@ -5151,7 +5148,7 @@ template <class Fn> void eachAnimation(Fn fn) {
 //   /                     the panel's picture; Display order, Feeds, Display a message   /preview.bmp   that picture
 //   /message              Display a message (?edit=<id> changes a waiting one)   /message/preview.bmp
 //   /message/scheduled    the messages waiting, each with Edit and Cancel
-//   /settings             Clock setup, Board setup, Animation and font manager, Wi-Fi settings, Diagnostics, Splash screen
+//   /settings             Clock setup, Board setup, Animation and font manager, Wi-Fi settings, Diagnostics, Board password
 //   /display/clock        Clock setup        /display   Board setup: brightness and the dark period
 //   /settings/password    the board password (for signing in to these pages), and Sign out
 //   /files  /files/animations  /files/fonts      /wifi  /wifi/network  /wifi/name
@@ -5682,7 +5679,6 @@ void handleSettingsPage() {
              wrapRow(IC_FILM, "Animation and font manager", String(animTotal) + " animations &middot; " + String(INST_FONT_N) + " fonts", "/files") +
              wrapRow(IC_LINK, "Wi-Fi settings", wifiUp() ? "Connected" : "Not connected", "/wifi") +
              wrapRow(IC_PULSE, "Diagnostics", displayPaused ? String("Paused") : thingsToLookAt(diagProblems().size()), "/diag") +
-             wrapRow(IC_STAR, "Splash screen", splashOn ? String(splashSecs) + (splashSecs == 1 ? " second" : " seconds") : String("Off"), "/settings/splash") +
              navRow(IC_LOCK, "Board password", adminPass == ADMIN_PASS ? "Still the starting one" : "Set", "/settings/password", adminPass == ADMIN_PASS ? "st-bad" : "") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
@@ -5706,21 +5702,6 @@ void handleMiniClockSave() {
   if (flip) alwaysClock = !alwaysClock; else if (server.hasArg("size")) { miniSize(server.arg("size")); miniCol = colRead(server.arg("miniCol"), WM_COL_KEY, WM_COLS, miniCol); }
   feedsChanged();
   redirectTo("/settings/miniclock");
-}
-void handleSplashPage() {
-  if (!adminOk()) return;
-  String h = oneHead("Splash screen", "/settings", "/settings", "Settings") + "<div class=stack>" + switchRow("Splash screen", "/settings/splash", "splash", splashOn) +
-             "</div><form method=post action=/settings/splash class=f><label><span>Seconds</span><select name=splash_secs>";
-  static const int SECS[] = {1, 2, 3, 4, 5, 8, 10};
-  for (int v : SECS) h += String("<option") + (v == splashSecs ? " selected>" : ">") + String(v) + "</option>";
-  h += "</select></label>" + sendButton() + "</form>";
-  server.send(200, "text/html", h + pageFoot());
-}
-void handleSplashSave() {
-  if (!adminOk()) return;
-  if (server.arg("k") == "splash") { if (!already(splashOn)) { splashOn = !splashOn; saveFeatures(); } redirectTo("/settings/splash"); return; }
-  splashSecs = constrain((int)server.arg("splash_secs").toInt(), 1, 10); saveFeatures();
-  redirectTo("/settings/splash");
 }
 // ---- Diagnostics > Display tests: pick one, see what it should look like and how to fix a fault, start it ----
 #define FIX_RIBBON "switch off, then push the ribbon cables fully in at both ends."
@@ -6213,8 +6194,7 @@ void setup() {
   server.on("/settings", HTTP_GET, handleSettingsPage);
   server.on("/settings/miniclock", HTTP_GET, handleMiniClockPage);
   server.on("/settings/miniclock", HTTP_POST, handleMiniClockSave);
-  server.on("/settings/splash", HTTP_GET, handleSplashPage);
-  server.on("/settings/splash", HTTP_POST, handleSplashSave);
+  server.on("/settings/splash", HTTP_GET, []() { redirectTo("/settings"); });      // its page in 2.3.0 to 2.22.0
   server.on("/settings/tests", HTTP_GET, handleTestsPage);
   server.on("/settings/tests", HTTP_POST, handleTestsDo);
   server.on("/settings/tests/picture", HTTP_GET, handleTestsPicture);
