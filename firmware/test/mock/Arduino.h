@@ -83,7 +83,7 @@ struct WiFiT { bool connected = true; std::string lastSsid; int apOn = 0;
   String SSID(int i) { return String(i ? "Other" : "HomeNet"); } int RSSI(int) { return -60; } int encryptionType(int) { return 3; } int scanNetworks() { return 2; }
   void macAddress(uint8_t* m) { for (int i = 0; i < 6; i++) m[i] = 0xA0 + i; }
   bool softAP(const char*) { apOn = 1; return true; } bool softAPdisconnect(bool) { apOn = 0; return true; } IPAddress softAPIP() { return {}; } int softAPgetStationNum() { return 0; }
-  bool disconnect(bool, bool) { return true; } };
+  bool disconnect(bool, bool) { return true; } bool disconnect(bool off) { if (off) connected = false; return true; } };
 #define WIFI_AP_STA 3
 #define WIFI_AUTH_OPEN 0
 #define LOW 0

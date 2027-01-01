@@ -6,7 +6,7 @@
   GNU General Public License as published by the Free Software Foundation, either version 3 of the
   License, or (at your option) any later version. It comes WITHOUT ANY WARRANTY. See LICENSE.
 
-  The names and logos (logo.h, icons.h, assets/branding) are not covered by it: see BRANDING.md.
+  The names and logos (logo.h, goodbye.h, icons.h, assets/branding) are not covered by it: see BRANDING.md.
 
   Additional permission under GNU GPL version 3 section 7: if you modify this program, or any covered
   work, by linking or combining it with the ESP32 libraries that Espressif Systems supplies in compiled
@@ -4041,6 +4041,41 @@ void drawLogo() {
   dma->flipDMABuffer();
   logoShownAt = millis();
 }
+// The panel's last picture before the Restart and Shut down buttons do their work: the MintySoft logo for 3 seconds,
+// then its lights go out one by one, in random order, over 3 more. Nothing else runs meanwhile. Restarts the board does
+// itself (an update, a changed setting) have none of this. Easy to take out if room is ever short: this part, goodbye.h
+// and its picture, and the other lines with "goodbye" in them.
+#include "goodbye.h"      // the picture, 4 KB (made by tools/make_assets.py)
+const unsigned long GOODBYE_LOGO_MS = 3000, GOODBYE_FADE_MS = 3000;
+bool goodbyePending = false;
+void drawGoodbye(unsigned long ms, uint32_t seed) {     // ms since it began; the same seed all through
+  uint32_t gone = ms <= GOODBYE_LOGO_MS ? 0 : min(65536UL, (ms - GOODBYE_LOGO_MS) * 65536UL / GOODBYE_FADE_MS);
+  for (int i = 0; i < W * H; i++) {
+    uint32_t n = ((uint32_t)i + seed) * 2654435761UL;    // each light's own moment to go out, 0 to 65535: no list to keep
+    n ^= n >> 15; n *= 2246822519UL; n ^= n >> 13;
+    uint8_t v = (n & 0xFFFF) < gone ? 0 : pgm_read_byte(&GOODBYE_PANEL[i]);
+    putPixel(i % W, i / W, LEVEL[v >> 4], LEVEL[v & 15]);
+  }
+  flipPanel();
+}
+void playGoodbye() {
+  goodbyePending = false;
+  displayPaused = false; testActive = true; applyBrightness(true);      // seen even when paused or in the dark period
+  uint32_t seed = esp_random(); unsigned long t0 = millis(), ms;
+  while ((ms = millis() - t0) < GOODBYE_LOGO_MS + GOODBYE_FADE_MS) { drawGoodbye(ms, seed); delay(20); }
+  drawGoodbye(ms, seed);                                 // all dark
+  delay(300);
+}
+// Shut down: this board can't cut its own power, so it turns Wi-Fi off and does nothing more until the power is switched
+// off and on. The panel driver is left sending a dark picture on purpose: in the chip's sleep the panel's wires would be
+// left loose, and lights could stay lit.
+bool shutDownAsked = false, isShutDown = false;
+void shutDown() {
+  player.active = false;
+  canvas.fillScreen(0); cornerOff(); present(false); dma->setBrightness8(0);
+  WiFi.disconnect(true);
+  isShutDown = true;
+}
 // Start-up: the logo for 5 s (drawn as soon as the panel starts), then version, IP address and name for 10 s
 void drawStartupInfo() {
   canvas.fillScreen(0);
@@ -4339,8 +4374,13 @@ void handleSystem() {
     applyBrightness(true);
   } else if (a == "restart") {
     logEvent("Restart from the web page");
-    sendMsg("Restarting", "<p>Restarting: back in about 20 seconds. This page reloads by itself.</p>", 20, "/settings/system");
-    restartPending = true; restartAt = millis() + 1000;
+    sendMsg("Restarting", "<p>Restarting: back in about 30 seconds. This page reloads by itself.</p>", 30, "/settings/system");
+    goodbyePending = true; restartPending = true; restartAt = millis() + 1000;
+    return;
+  } else if (a == "shutdown") {
+    logEvent("Shut down from the web page");
+    sendMsg("Bye for now", "<p>Shutting down: wait 10 seconds before switching off. This page can be closed.</p>");
+    goodbyePending = true; shutDownAsked = true; restartAt = millis() + 1000;
     return;
   }
   redirectBack();
@@ -5784,9 +5824,10 @@ void handleTestsDo() {
 }
 void handleSystemPage() {
   if (!adminOk()) return;
-  String h = oneHead("Pause or restart", "/settings", "/diag", "Diagnostics") + "<form method=post action=/system class=acts data-whole><input type=hidden name=back value=/settings/system>";
+  String h = oneHead("Pause, restart or shut down", "/settings", "/diag", "Diagnostics") + "<form method=post action=/system class=acts data-whole><input type=hidden name=back value=/settings/system>";
   h += displayPaused ? "<button class=alt name=a value=resume>Resume display</button>" : "<button class=alt name=a value=pause>Pause display</button>";
-  h += F("<button class=alt name=a value=restart onclick=\"return confirm('Restart the board?')\">Restart</button></form>");
+  h += F("<button class=alt name=a value=restart onclick=\"return confirm('Restart the board?')\">Restart</button>"
+         "<button class=bad name=a value=shutdown onclick=\"return confirm('Shut down? Switch the power off and on to start it again.')\">Shut down</button></form>");
   server.send(200, "text/html", h + pageFoot());
 }
 
@@ -6075,7 +6116,7 @@ void handleDiagPage() {
              navRow(IC_GRID, "Display tests", "", "/settings/tests") +
              navRow(IC_DOC, "Status report", thingsToLookAt(n), "/diag/report", n ? "st-bad" : "") +
              navRow(IC_CHIP, "Display panel hardware", "128 x 32 &middot; 2 panels", "/settings/panel") +
-             navRow(IC_POWER, "Pause or restart", displayPaused ? "Paused" : "", "/settings/system") + "</div>";
+             navRow(IC_POWER, "Pause, restart or shut down", displayPaused ? "Paused" : "", "/settings/system") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
 // The box has everything. The email, which can't be long, has the problems, the main readings and the changed settings.
@@ -6282,7 +6323,12 @@ void setup() {
 }
 
 void loop() {
-  if (restartPending && (long)(millis() - restartAt) >= 0) ESP.restart();
+  if (isShutDown) { delay(100); return; }
+  if ((restartPending || shutDownAsked) && (long)(millis() - restartAt) >= 0) {
+    if (goodbyePending) playGoodbye();
+    if (shutDownAsked) { shutDown(); return; }
+    ESP.restart();
+  }
   server.handleClient();
   serviceAnimation();
   serviceStartup();

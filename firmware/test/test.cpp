@@ -306,6 +306,30 @@ void familytests() {
   server.page("POST", "/system", {{"a","resume"}}); CHECK(!displayPaused && dma->bright > 0); exitNote(); tick(61000);
   { int r0 = ESP.restarts; restartPending = false; server.page("POST", "/system", {{"a","restart"}}); CHECK(restartPending && has(server.lastBody, "Restarting")); tick(900); CHECK(ESP.restarts == r0); tick(300); CHECK(ESP.restarts > r0); restartPending = false; }
   // --- Show logo ---
+  { // the MintySoft logo before that restart: whole for 3 s, then fewer and fewer lights, none comes back, all dark at 6 s
+    CHECK(has(server.lastBody, "about 30 seconds") && !goodbyePending);       // it ran just now
+    auto lit = []() { std::set<int> s; for (int i = 0; i < 4096; i++) if (dma->R[i / 128][i % 128] || dma->G[i / 128][i % 128]) s.insert(i); return s; };
+    drawGoodbye(0, 7); auto all = lit(), was = all; CHECK(all.size() > 1000 && all.size() < 2500);
+    { int same = 0; for (int i = 0; i < 4096; i++) { uint8_t v = GOODBYE_PANEL[i]; if (dma->R[i / 128][i % 128] == LEVEL[v >> 4] && dma->G[i / 128][i % 128] == LEVEL[v & 15]) same++; } CHECK(same == 4096); }
+    drawGoodbye(3000, 7); CHECK(lit() == all);
+    for (int ms : {3750, 4500, 5250, 5900}) {
+      drawGoodbye(ms, 7); auto now = lit(); double share = now.size() / (double)all.size(), want = (6000 - ms) / 3000.0;
+      CHECK(now.size() < was.size() && std::includes(was.begin(), was.end(), now.begin(), now.end()) && share > want - 0.05 && share < want + 0.05);
+      if (ms == 4500) { int l = 0, la = 0; for (int i : now) l += i % 128 < 64; for (int i : all) la += i % 128 < 64; CHECK(l > la * 0.4 && l < la * 0.6); }   // all over, not from one side
+      was = now;
+    }
+    drawGoodbye(6000, 7); CHECK(litPixels() == 0);
+    // seen while paused; only the Restart button has it; it lasts a little over 6 s and ends with one restart
+    int r0 = ESP.restarts; unsigned long t0 = millis(); displayPaused = true; applyBrightness(true); goodbyePending = restartPending = true; restartAt = millis(); loop();
+    CHECK(ESP.restarts == r0 + 1 && millis() - t0 >= 6300 && millis() - t0 < 6500 && appliedBrightness > 0 && !displayPaused);
+    t0 = millis(); restartAt = millis(); loop(); CHECK(ESP.restarts == r0 + 2 && millis() - t0 < 100);
+    restartPending = false;
+    // Shut down: the same screen, then dark with Wi-Fi off, and nothing but the power switch brings it back
+    CHECK((server.page("GET", "/settings/system"), has(server.lastBody, ">Shut down</button>")));
+    r0 = ESP.restarts; server.page("POST", "/system", {{"a","shutdown"}}); CHECK(has(server.lastBody, "wait 10 seconds before switching off") && shutDownAsked && goodbyePending && !isShutDown);
+    tick(900); CHECK(!isShutDown); t0 = millis(); tick(200); CHECK(isShutDown && millis() - t0 >= 6300 && litPixels() == 0 && dma->bright == 0 && !WiFi.isConnected());
+    { int f = dma->flips; tick(120000); CHECK(ESP.restarts == r0 && dma->flips == f && litPixels() == 0 && dma->bright == 0 && !WiFi.isConnected()); }
+    isShutDown = shutDownAsked = false; WiFi.connected = true; testActive = false; applyBrightness(true); }
   drawLogo(); CHECK(litPixels() > 500);
   { int same = 0; for (int i = 0; i < 4096; i++) { uint8_t v = LOGO_PANEL[i]; if (dma->R[i / 128][i % 128] == LEVEL[v >> 4] && dma->G[i / 128][i % 128] == LEVEL[v & 15]) same++; } CHECK(same == 4096); }
   server.page("POST", "/settings/tests", {{"t","slanted"},{"a","start"}}); CHECK(testActive && !startupInfoPending && server.sent["Location"] == "/settings/tests?t=slanted");
@@ -1270,7 +1294,7 @@ void v28tests(bool upgraded) {
     CHECK(inOrder(page("/display"), {"Display brightness", "Dark period"}) && !has(server.lastBody, "Display order"));
     CHECK(inOrder(page("/settings"), {"Clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings", "Diagnostics", "Splash screen", "Board password"}) && !has(server.lastBody, "Display panel hardware") && !has(server.lastBody, "<b>Updates") && !has(server.lastBody, "<b>About"));
     CHECK(has(server.lastBody, upgraded ? "Brightness 70% &middot; Dark period 23:00 to 07:00" : "Brightness 80% &middot; Dark period off"));
-    CHECK(inOrder(page("/diag"), {"Display tests", "Status report", "Display panel hardware", "Pause or restart"}) && !has(server.lastBody, "Export all settings") && !has(server.lastBody, "Sign out") && !has(server.lastBody, "<textarea"));
+    CHECK(inOrder(page("/diag"), {"Display tests", "Status report", "Display panel hardware", "Pause, restart or shut down"}) && !has(server.lastBody, "Export all settings") && !has(server.lastBody, "Sign out") && !has(server.lastBody, "<textarea"));
     CHECK(inOrder(page("/files"), {"Installed animations", "Installed fonts"}) && !has(server.lastBody, "Add"));
     CHECK(inOrder(page("/wifi"), {"Network", "Name on the network"}) && !has(server.lastBody, "assword") && has(server.lastBody, upgraded ? "gamesroom.local" : "turbodmd.local") && has(page("/settings"), "Still the starting one") == !upgraded);
     CHECK(inOrder(page("/files/fonts"), {"Run", "Bold", "Classic", "Arcade", "Silkscreen", "Terminal"}));
