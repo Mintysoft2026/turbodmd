@@ -202,7 +202,7 @@ def fonts_h():
 # turbodmd-colour/tests/test_family.py.
 FAMILY_CSS_SHA256 = "b250499371a98084d8f50094bfa00ea5251c17000ae810b593f6ee5446521e9d"
 
-TABS_JS_SHA256 = "dba949e0db98b08a8800a03e70b176c275e2cc2d4007e924b25ccbc55f691377"
+TABS_JS_SHA256 = "a779c9e998d3ece4c5cb78486d4a03bc0fb3f939f947f6f8ed2f7355bf4d5ac7"
 
 
 def main():
