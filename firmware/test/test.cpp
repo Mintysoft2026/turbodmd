@@ -606,7 +606,10 @@ void familytests() {
   restartPending = false; prefPut().clear();
   server.page("POST", "/wifi", {{"a","host"},{"host","turbodmd"}}); CHECK(!restartPending && server.lastCode == 303);            // no change, no restart
   server.page("POST", "/wifi", {{"a","host"},{"host","Games Room"}}); CHECK(hostName == "gamesroom" && restartPending && prefPut()["host"] == "gamesroom" && has(server.lastBody, "gamesroom.local"));
-  restartPending = false; drawStartupInfo(); testActive = false; server.page("GET", "/wifi/name"); CHECK(has(server.lastBody, "value=\"gamesroom\"")); server.page("GET", "/wifi"); CHECK(has(server.lastBody, "gamesroom.local"));
+  restartPending = false; drawStartupInfo();
+  { int top = 0, low = 0; for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { int v = max(dma->R[y][x], dma->G[y][x]); if (y < 21) top = max(top, v); else low = max(low, v); }
+    CHECK(top > 0 && low == top); }                         // the .local address is as bright as the IP address
+  testActive = false; server.page("GET", "/wifi/name"); CHECK(has(server.lastBody, "value=\"gamesroom\"")); server.page("GET", "/wifi"); CHECK(has(server.lastBody, "gamesroom.local"));
   hostName = "turbodmd"; saveFeatures();
   CHECK(tzName == "Europe/London" && String(tzPosix()) == "GMT0BST,M3.5.0/1,M10.5.0");
   server.page("POST", "/display/clock", {{"tz","America/New_York"}}); CHECK(tzName == "America/New_York" && String(tzPosix()) == "EST5EDT,M3.2.0,M11.1.0" && prefPut()["tz"] == "America/New_York");

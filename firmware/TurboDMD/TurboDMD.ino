@@ -4084,9 +4084,9 @@ void drawStartupInfo() {
   String l2 = WiFi.isConnected() ? WiFi.localIP().toString() : String("NO WIFI");
   String l3 = hostName + ".local";
   if (l3.length() > 21) l3 = hostName;                  // 21 characters fit across the panel
-  String lines[3] = {l1, l2, l3}; uint8_t shade[3] = {15, 15, 11};
+  String lines[3] = {l1, l2, l3};
+  canvas.setTextColor(15);                              // all three as bright: the name is the address people type
   for (int i = 0; i < 3; i++) {
-    canvas.setTextColor(shade[i]);
     canvas.setCursor((W - (int)lines[i].length() * 6 + 1) / 2, 1 + i * 11);
     canvas.print(lines[i]);
   }
