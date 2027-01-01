@@ -240,7 +240,7 @@ void makeSynthCard(const char* path) {
 void familytests() {
   // every page, and the tab it belongs to (2.9.0: four tabs)
   const std::vector<const char*> PAGES = {"/", "/message", "/message/scheduled", "/display", "/display/order", "/display/clock", "/feeds", "/feeds/builtin", "/feeds/set?f=0", "/feeds/set?f=2", "/feeds/set?f=3", "/feeds/source?src=h",
-    "/settings", "/settings/miniclock", "/settings/splash", "/settings/panel", "/settings/tests", "/settings/system", "/files", "/files/animations", "/files/fonts",
+    "/settings", "/settings/miniclock", "/settings/panel", "/settings/tests", "/settings/system", "/files", "/files/animations", "/files/fonts",
     "/wifi", "/wifi/network", "/settings/password", "/wifi/name", "/updates", "/diag", "/diag/report", "/info"};
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
@@ -266,7 +266,7 @@ void familytests() {
   server.page("GET", "/family.css"); CHECK(server.lastCode == 200 && server.lastBody.size() == FAMILY_CSS_LEN && server.lastBody.compare(0, 2, "\x1f\x8b") == 0 && server.sent["Content-Encoding"] == "gzip");   // stored compressed; tools/make_assets.py --check looks inside
   server.page("GET", "/tabs.js"); CHECK(server.lastCode == 200 && server.lastBody.size() == TABS_JS_LEN && server.sent["Content-Encoding"] == "gzip");
   server.page("GET", "/logo.png"); CHECK(server.lastCode == 200 && server.lastBody.size() == LOGO_PNG_LEN && server.lastBody.compare(1, 3, "PNG") == 0);
-  server.page("GET", "/settings"); CHECK(server.lastCode == 200 && has(server.lastBody, "Splash screen"));   // 2.4.0: the Settings tab (before 2.0.0 this was the Display page's address)
+  server.page("GET", "/settings"); CHECK(server.lastCode == 200 && has(server.lastBody, "Board password"));   // 2.4.0: the Settings tab (before 2.0.0 this was the Display page's address)
   // --- keys and passwords are never sent back to the browser ---
   fbKey = "FOOTBALL-SECRET"; haToken = "HA-SECRET"; mqPass = "MQTT-SECRET"; adminPass = "ADMIN-SECRET"; wifiPass = "WIFI-SECRET";
   for (auto p : PAGES) { server.page("GET", p); for (auto sec : {"FOOTBALL-SECRET", "HA-SECRET", "MQTT-SECRET", "ADMIN-SECRET", "WIFI-SECRET"}) CHECK(!has(server.lastBody, sec)); }
@@ -660,13 +660,13 @@ void v23tests(bool upgraded) {
     n["holdmin"] = 20; n["bright"] = 51; n["rgain"] = 100; n["ggain"] = 60; n["clock24"] = 0; n["animevery"] = 0;
     n["fWx"] = 1; n["fFeed"] = 1; n["fMqtt"] = 1; n["useHa"] = 0; n["aClock"] = 1; n["cLarge"] = 1; n["icol"] = 1; n["ievery"] = 3; n["isecs"] = 12; n["mqPort"] = 1883;
     t["feedPfx"] = "mintyserver/feed/turbodmd"; t["mqHost"] = "192.168.1.103"; t["mqUser"] = "board"; t["fdGOff"] = "\nm:fiat\n"; t["fdIOff"] = "\nm:lexus.odometer\n";
-    t["apass"] = "a-changed-password"; t["wxPlace"] = "LEEDS";
+    t["apass"] = "a-changed-password"; t["wxPlace"] = "LEEDS"; n["splOn"] = 0; n["splSecs"] = 8;
   }
   loadSettings(); loadFeatures(); loadWaiting();
   server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; applyBrightness(true);
   exitNote(); endInfo(); testActive = false; stopAnimation(); tick(100);
   // nothing 2.2.0 saved is lost, and everything new starts at its default
-  CHECK(splashOn && splashSecs == 3 && wmSetFont == 1 && wmSetSize == 1 && wmSetCol == 2 && wmHoldN == 30 && wmHoldUnit == 0 && wmWaiting.empty());
+  CHECK(wmSetFont == 1 && wmSetSize == 1 && wmSetCol == 2 && wmHoldN == 30 && wmHoldUnit == 0 && wmWaiting.empty());
   if (upgraded) CHECK(holdMin == 20 && !clock24 && animEveryMin == 0 && featFeed && !useHa && clockLarge && wxPlace == "LEEDS" && feedListHas(feedItemsOff, "m:lexus.odometer") && feedListHas(feedGroupsOff, "m:fiat") && adminPass == "a-changed-password");
   else CHECK(holdMin == 10 && clock24 && !featFeed && adminPass == ADMIN_PASS);
   // --- the clock: Run 18, in the middle, and no date under it ---
@@ -680,7 +680,7 @@ void v23tests(bool upgraded) {
     int w = run18Width(hm); CHECK(w <= 94 && left >= (128 - w) / 2 && right <= (128 - w) / 2 + w - 1 && right - left > w - 20);
     CHECK(run18Width("12:01AM") == 91 && run18Width("10:56AM") == 94 && run18Width("") == 0); }
   // --- every page answers, with the two tabs, and uses the "one screen" layout ---
-  for (auto p : {"/", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system"}) {
+  for (auto p : {"/", "/message", "/message/scheduled", "/settings", "/settings/tests", "/settings/system"}) {
     server.page("GET", p); const std::string& b = server.lastBody;
     CHECK(server.lastCode == 200 && has(b, "<body class=one>") && has(b, "<span>About</span></a></nav>") && has(b, "<div id=splash><img src='/logo.png") && has(b, "Version " FW_VERSION "</div>") && has(b, "},3000)"));
     server.page("GET", "/settings/password"); CHECK(server.lastCode == 200 && has(server.lastBody, "action=/logout") && has(server.lastBody, ">Sign out</button>"));   // 2.13.0: Sign out with the board password only
@@ -698,12 +698,12 @@ void v23tests(bool upgraded) {
   server.page("GET", "/preview.bmp"); CHECK(server.lastCode == 200 && server.lastBody.size() == 54 + 1024 + 4096 && server.lastBody.substr(0, 2) == "BM" && bmpWidth(server.lastBody) == 128);
   { brightness = 26; applyBrightness(true); drawClock(); server.page("GET", "/preview.bmp");            // a dim panel, a bright picture
     int lit = 0; for (size_t i = 54 + 1024; i < server.lastBody.size(); i++) if ((uint8_t)server.lastBody[i] == 0xF0) lit++; CHECK(lit > 150); brightness = 128; applyBrightness(true); }
-  // --- splash: on or off, and how long ---
-  server.page("POST", "/settings/splash", {{"splash_secs","8"}}); CHECK(splashSecs == 8 && server.sent["Location"] == "/settings/splash");
-  server.page("GET", "/settings"); CHECK(has(server.lastBody, "},8000)") && has(server.lastBody, "8 seconds"));
-  server.page("POST", "/settings/splash", {{"k","splash"}}); CHECK(!splashOn); server.page("GET", "/"); CHECK(!has(server.lastBody, "id=splash"));
-  server.page("POST", "/settings/splash", {{"k","splash"}}); server.page("POST", "/settings/splash", {{"splash_secs","99"}}); CHECK(splashOn && splashSecs == 10);
-  server.page("POST", "/settings/splash", {{"splash_secs","3"}});
+  // --- splash: always, for three seconds, whatever an older version saved; its old page opens Settings ---
+  server.page("GET", "/settings"); CHECK(has(server.lastBody, "},3000)") && !has(server.lastBody, "Splash screen"));
+  server.page("GET", "/settings/splash"); CHECK(server.lastCode == 303 && server.sent["Location"] == "/settings");
+  if (upgraded) CHECK(prefRemoved().count("splOn") && prefRemoved().count("splSecs"));
+  server.page("GET", "/"); CHECK(has(server.lastBody, "<div id=splash>") && has(server.lastBody, "},3000)"));
+  apMode = true; CHECK(splashHtml() == ""); apMode = false;      // not while the board runs its own set-up network
   // --- Settings: the tests and the system buttons moved here, and come back here ---
   server.page("POST", "/system", {{"a","resume"},{"back","http://evil.example/"}}); CHECK(server.sent["Location"] == "/");
   server.page("POST", "/system", {{"a","pause"},{"back","/settings/system"}}); CHECK(displayPaused && server.sent["Location"] == "/settings/system");
@@ -1295,7 +1295,7 @@ void v28tests(bool upgraded) {
   { auto inOrder = [&](const std::string& b, std::vector<const char*> want) { size_t at = 0; for (auto w : want) { size_t f = b.find(std::string("<b>") + w, at); if (f == std::string::npos) { std::cout << "  missing or out of order: " << w << "\n"; return false; } at = f + 1; } return true; };
     CHECK(inOrder(page("/"), {"Display order", "Feeds", "Display a message"}) && !has(server.lastBody, "Board setup") && !has(server.lastBody, "href=\"/what\""));
     CHECK(inOrder(page("/display"), {"Display brightness", "Dark period"}) && !has(server.lastBody, "Display order"));
-    CHECK(inOrder(page("/settings"), {"Clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings", "Diagnostics", "Splash screen", "Board password"}) && !has(server.lastBody, "Display panel hardware") && !has(server.lastBody, "<b>Updates") && !has(server.lastBody, "<b>About"));
+    CHECK(inOrder(page("/settings"), {"Clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings", "Diagnostics", "Board password"}) && !has(server.lastBody, "Display panel hardware") && !has(server.lastBody, "<b>Updates") && !has(server.lastBody, "<b>About"));
     CHECK(has(server.lastBody, upgraded ? "Brightness 70% &middot; Dark period 23:00 to 07:00" : "Brightness 80% &middot; Dark period off"));
     CHECK(inOrder(page("/diag"), {"Display tests", "Status report", "Display panel hardware", "Pause, restart or shut down"}) && !has(server.lastBody, "Export all settings") && !has(server.lastBody, "Sign out") && !has(server.lastBody, "<textarea"));
     CHECK(inOrder(page("/files"), {"Installed animations", "Installed fonts"}) && !has(server.lastBody, "Add"));
@@ -1318,8 +1318,8 @@ void v28tests(bool upgraded) {
           std::string u = b.substr(at, b.find_first_of("\"> ?'", at) - at); links++;
           bool form = key[0] == 'a'; bool ok = server.routes.count("GET " + u) || (form && server.routes.count("POST " + u)); CHECK(ok); if (!ok) std::cout << "  dead link on " << p << ": " << u << "\n";
           if (!form && u.find('.') == std::string::npos && std::find(done.begin(), done.end(), u) == done.end() && std::find(todo.begin(), todo.end(), u) == todo.end()) todo.push_back(u); } } }
-    CHECK(done.size() >= 27 && links > 100);
-    for (auto w : {"/display/order", "/display/clock", "/display", "/settings/miniclock", "/files/animations", "/files/fonts", "/wifi/network", "/settings/password", "/wifi/name", "/updates", "/diag/report", "/settings/tests", "/settings/panel", "/settings/system", "/settings/splash", "/info"}) CHECK(std::find(done.begin(), done.end(), w) != done.end());
+    CHECK(done.size() >= 26 && links > 100);
+    for (auto w : {"/display/order", "/display/clock", "/display", "/settings/miniclock", "/files/animations", "/files/fonts", "/wifi/network", "/settings/password", "/wifi/name", "/updates", "/diag/report", "/settings/tests", "/settings/panel", "/settings/system", "/info"}) CHECK(std::find(done.begin(), done.end(), w) != done.end());
     for (auto& d : done) CHECK(d != "/mintyserver" && d != "/update" && d != "/revert"); }                         // the private pages stay unlinked
 
   // ---- Wi-Fi set-up on the panel, one step at a time ----
@@ -1690,7 +1690,7 @@ void v2101tests(bool upgraded) {
   }
   loadSettings(); loadFeatures(); loadWaiting();
   server.headers.clear(); server.authOk = true; apMode = false; WiFi.connected = true; feedClear();
-  if (upgraded) CHECK(featWeather && featFeed && useHa && haLinked && haToken == "TOKEN-1" && haOn == "\nsensor.hall\n" && feedGroupsOff == "\nm:fiat\n" && wxPlace == "LEEDS" && fbKey == "FB-KEY" && footReady() && !footOn() && prefRemoved().count("fbTeams") && prefRemoved().count("fbComps") && prefRemoved().count("fbOnly") && prefRemoved().count("fbGoals") && !alwaysClock && !splashOn && clockLarge && adminPass == "pauls-own-pass");
+  if (upgraded) CHECK(featWeather && featFeed && useHa && haLinked && haToken == "TOKEN-1" && haOn == "\nsensor.hall\n" && feedGroupsOff == "\nm:fiat\n" && wxPlace == "LEEDS" && fbKey == "FB-KEY" && footReady() && !footOn() && prefRemoved().count("fbTeams") && prefRemoved().count("fbComps") && prefRemoved().count("fbOnly") && prefRemoved().count("fbGoals") && !alwaysClock && prefRemoved().count("splOn") && clockLarge && adminPass == "pauls-own-pass");
   auto press = [&](const char* url, const char* k, const char* back, const char* on) {
     if (on) server.page("POST", url, {{"k",k},{"back",back},{"on",on}}); else server.page("POST", url, {{"k",k},{"back",back}});
     return server.sent["Location"]; };
@@ -1704,14 +1704,13 @@ void v2101tests(bool upgraded) {
   each("/feeds/toggle", "g:m:lexus", [] { return !feedListHas(feedGroupsOff, "m:lexus"); });
   each("/feeds/toggle", "i:m:lexus.odometer", [] { return !feedListHas(feedItemsOff, "m:lexus.odometer"); });
   each("/settings/miniclock", "clock", [] { return alwaysClock; });
-  each("/settings/splash", "splash", [] { return splashOn; });
   { HaItem it; it.id = "sensor.hall"; it.full = "Hall"; it.text = "20"; it.kind = 0; haPut(it, 0); String g = String("g:h:") + HA_KIND[0][0];
     each("/feeds/toggle", g.c_str(), [&] { return !feedListHas(feedGroupsOff, g.substring(2)); });
     press("/feeds/toggle", "i:h:sensor.hall", "/feeds", "0"); CHECK(haOn == "\n"); press("/feeds/toggle", "i:h:sensor.hall", "/feeds", "0"); CHECK(haOn == "\n");
     CHECK(press("/feeds/toggle", g.c_str(), "/feeds", "1").rfind("/feeds/readings?src=h&g=", 0) == 0 && press("/feeds/toggle", g.c_str(), "/feeds", "0") == "/feeds"); }      // nothing chosen: its own page opens
   each("/feeds/toggle", "ha", [] { return useHa; });
   CHECK(press("/feeds/toggle", "ha", "/feeds", "1") == "/feeds/source?src=h");
-  CHECK(press("/settings/miniclock", "clock", "", "1") == "/settings/miniclock" && press("/settings/splash", "splash", "", "1") == "/settings/splash");
+  CHECK(press("/settings/miniclock", "clock", "", "1") == "/settings/miniclock");
   // ---- the name beside the mini clock: LEXUS BATTERY was shown as LEXU ----
   CHECK(fitName("LEXUS BATTERY", "LEXU", 13) == "LEXUS BATTERY" && fitName("LEXUS ODOMETER", "LEXU", 11) == "LEXUS ODOME" && fitName("LEXUS BATTERY", "LEXU", 8) == "LEXUS");
   CHECK(fitName("LEXUS BATTERY", "LEX", 4) == "LEX" && fitName("POWERWALL", "POWE", 6) == "POWERW" && fitName("LEXUS", "LEXU", 0) == "" && fitName("LEXUS", "LEXU", -3) == "");
@@ -1890,7 +1889,7 @@ void v215tests(bool upgraded) {
   loadSettings(); loadFeatures(); loadWaiting();
   server.headers.clear(); server.authOk = true; apMode = false; displayPaused = false; darkOn = false; testActive = false; WiFi.connected = true; restartPending = false; exitNote();
   auto page = [&](const std::string& p) { server.page("GET", p.c_str()); return server.lastBody; };
-  if (upgraded) CHECK(featWeather && wxPlace == "LEEDS" && ordText() == "c45,a60,b30" && adminPass == "pauls-own-pass" && tzName == "Europe/Paris" && splashSecs == 4 && prefRemoved().count("wmRecent"));
+  if (upgraded) CHECK(featWeather && wxPlace == "LEEDS" && ordText() == "c45,a60,b30" && adminPass == "pauls-own-pass" && tzName == "Europe/Paris" && prefRemoved().count("splSecs") && prefRemoved().count("wmRecent"));
   const std::string save = "<button class='send sv'>Save</button>";
   // ---- every page with choices has one Save, and stays after it ----
   auto stays = [&](const char* p, std::map<std::string, std::string> a) { std::string b = page(p); size_t at = b.find(save); CHECK(at != std::string::npos && b.find(save, at + 1) == std::string::npos);
@@ -1900,7 +1899,6 @@ void v215tests(bool upgraded) {
   stays("/display", {{"bright","40"},{"dark_from","21:00"},{"dark_to","05:30"}}); CHECK(brightnessPct() == 40 && darkFrom == 1260 && darkTo == 330 && !darkOn);
   stays("/display/clock", {{"h24","1"},{"colour","green"}}); stays("/display/order", {{"k1","c"},{"t1","60"}});
   stays("/settings/miniclock", {{"size","1"}}); CHECK(clockLarge && alwaysClock == wasMini);
-  stays("/settings/splash", {{"splash_secs","5"}}); CHECK(splashSecs == 5 && splashOn);
   stays("/feeds/set?f=1", {{"newsUrl","https://example.com/rss"}}); stays("/mintyserver", {{"feedPfx","x"}});
   { std::string b = page("/display"); size_t q = 0; int mine = 0; while ((q = b.find("<select form=bs name=dark_", q)) != std::string::npos) { mine++; q++; }
     CHECK(mine == 2 && has(b, "<select name=bright form=bs>") && has(b, "<form method=post action=/display id=bs>")); }
@@ -2496,7 +2494,7 @@ int main() {
   if (const char* dir = getenv("TD_PAGES")) {
     server.headers.clear(); server.authOk = true; apMode = false; adminPass = ADMIN_PASS; updAvail = true; updLatest = "9.9.0"; fwPrev = "2.8.0"; updNotes = "Stock market and live football feeds\nHome Assistant feeds are easier to set up\nFeeds and Settings menus are simpler\nand other changes"; updAsked = true; updAskedAt = millis();
     const char* pg[][2] = {{"/","home"},{"/display","display"},{"/revert","revert"},{"/display/clock","display-clock"},{"/feeds","feeds"},{"/feeds/builtin","feeds-builtin"},{"/feeds/set?f=4","feeds-spotify"},{"/display/order","display-order"},{"/settings","settings"},{"/settings/panel","settings-panel"},{"/settings/miniclock","miniclock"},{"/feeds/connection?src=m","m-connection"},{"/feeds/set?f=0","set-weather"},{"/feeds/set?f=1","set-news"},{"/feeds/set?f=2","set-football"},{"/feeds/set?f=3","set-countdown"},{"/mintyserver","mintyserver"},{"/files","files"},{"/files/animations","files-animations"},{"/files/fonts","files-fonts"},{"/wifi","wifi"},{"/wifi/network","wifi-network"},{"/wifi/password","wifi-password"},{"/wifi/name","wifi-name"},{"/wifi/timezone","wifi-timezone"},{"/diag/report","diag-report"},{"/diag/export","diag-export"},{"/updates","updates"},{"/diag","diag"},{"/info","info"},
-      {"/message","message"},{"/message/scheduled","scheduled"},{"/settings","settings"},{"/settings/splash","settings-splash"},{"/settings/tests","settings-tests"},{"/settings/system","settings-system"}};
+      {"/message","message"},{"/message/scheduled","scheduled"},{"/settings","settings"},{"/settings/tests","settings-tests"},{"/settings/system","settings-system"}};
     auto put = [&](const std::string& name, const std::string& body) { FILE* f = fopen((std::string(dir) + "/" + name).c_str(), "wb"); if (f) { fwrite(body.data(), 1, body.size(), f); fclose(f); } };
     // some life for the pictures: a message on the panel, two waiting, and readings that fill the 24 squares
     wmWaiting.clear(); addWaiting("Dinner is ready", 1, 1, 2, 1800, (uint32_t)time(nullptr) + 900); addWaiting("Leave for the airport at 6", 3, 1, 0, 0, (uint32_t)time(nullptr) + 7200);
