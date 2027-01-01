@@ -165,10 +165,11 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.20.0 = Custom..., any mix of the red and green lights, at the end of every colour drop-down
 // 2.21.0 = Spotify Now Playing: the steps and a picture on its page, a Time bar switch, Disconnect; a custom colour shows in the picture at once
 // 2.22.0 = Mini clock size Adaptive; text colours for the mini clock, News, Countdown and Spotify, with a picture on their pages; no colour too dark to see
-#define FW_VERSION "2.22.0"
+// 2.23.0 = the MintySoft screen before Restart and the new Shut down; the .local address as bright as the IP address; every setting in the Status report; the splash screen always shows
+#define FW_VERSION "2.23.0"
 // What the Firmware update page lists under the version that is running: the "## Summary" of its release
 // notes, word for word (a test compares them), so the page needs no internet for it.
-const char* const WHATS_NEW[] = {"An Adaptive size for the mini clock", "Text colours for the mini clock and more feeds", "Pictures of the panel on more pages", "Pages fit better on small phones"};
+const char* const WHATS_NEW[] = {"A Shut down button", "MintySoft logo at shut down and restart", "Board address easier to read at start-up", "One Status report with every setting"};
 #define PRODUCT "turbodmd"            // the update feed must carry this name (or none), so a TurboDMD Colour package is refused
 #define PRODUCT_NAME "TurboDMD"
 #define DEFAULT_HOSTNAME "turbodmd"   // turbodmd.local (TurboDMD Colour is turbodmd-colour.local)
