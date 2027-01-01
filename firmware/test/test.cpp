@@ -2366,12 +2366,12 @@ int main() {
   // Tests written before 2.5.0 feed readings in and expect them on the panel. They run as a board that is
   // learning the readings it already shows (new ones arrive on); v25tests checks the new rule.
   feedLearn = -1; feedLearnSet = true; feedLearnEnd = 2000000000UL;
-  // start-up: the logo for 5 s, then version, IP address and name for 10 s
+  // start-up: the logo for 5 s, then version, IP address and name for 6.5 s
   CHECK(testActive && startupInfoPending && litPixels() > 500);
   { int same = 0; for (int i = 0; i < 4096; i++) { uint8_t v = LOGO_PANEL[i]; if (dma->R[i / 128][i % 128] == LEVEL[v >> 4] && dma->G[i / 128][i % 128] == LEVEL[v & 15]) same++; } CHECK(same == 4096); }
   tick(4000); CHECK(testActive && startupInfoPending);
   tick(2000); CHECK(testActive && !startupInfoPending);
-  tick(8000); CHECK(testActive); tick(3000); CHECK(!testActive);
+  tick(4500); CHECK(testActive); tick(3000); CHECK(!testActive);
   CHECK(!noteMode);
   // nothing listens on port 7000 any more (2.6.0)
   CHECK(!server.routes.count("POST /local-api/message") && !server.routes.count("GET /local-api/message") && !server.routes.count("POST /local-api/text"));

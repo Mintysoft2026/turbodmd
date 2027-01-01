@@ -4075,7 +4075,7 @@ void shutDown() {
   WiFi.disconnect(true);
   isShutDown = true;
 }
-// Start-up: the logo for 5 s (drawn as soon as the panel starts), then version, IP address and name for 10 s
+// Start-up: the logo for 5 s (drawn as soon as the panel starts), then version, IP address and name for 6.5 s
 void drawStartupInfo() {
   canvas.fillScreen(0);
   canvas.setTextSize(1);
@@ -4090,7 +4090,7 @@ void drawStartupInfo() {
     canvas.print(lines[i]);
   }
   present(false);
-  diagTestKey = ""; testActive = true; testUntil = millis() + 10000;
+  diagTestKey = ""; testActive = true; testUntil = millis() + 6500;
 }
 void showStartupScreen() { startupInfoPending = true; diagTestKey = ""; testActive = true; testUntil = millis() + 20000; }
 void serviceStartup() {
