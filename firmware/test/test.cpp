@@ -245,7 +245,7 @@ void familytests() {
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
-  CHECK(String(FW_VERSION) == "2.23.0" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
+  CHECK(String(FW_VERSION) == "2.23.1" && String(PRODUCT) == "turbodmd" && hostName == "turbodmd" && String(AP_NAME) == "TurboDMD-Setup" && boardId() == "TD-A3A4A5");
   CHECK(devId == "runboard_a3a4a5" && mqBase == "turbodmd/a3a4a5");      // Home Assistant ids are kept
   // --- every page: same menu in the same order, shared style, footer, and the old name nowhere ---
   for (auto p : PAGES) {
@@ -1321,6 +1321,23 @@ void v28tests(bool upgraded) {
     CHECK(done.size() >= 26 && links > 100);
     for (auto w : {"/display/order", "/display/clock", "/display", "/settings/miniclock", "/files/animations", "/files/fonts", "/wifi/network", "/settings/password", "/wifi/name", "/updates", "/diag/report", "/settings/tests", "/settings/panel", "/settings/system", "/info"}) CHECK(std::find(done.begin(), done.end(), w) != done.end());
     for (auto& d : done) CHECK(d != "/mintyserver" && d != "/update" && d != "/revert"); }                         // the private pages stay unlinked
+
+  // ---- Wi-Fi details on a card from the card maker (2.23.1) ----
+  { String keepS = wifiSsid, keepP = wifiPass; auto keepT = t; bool keepD = setupDone;
+    std::string before = upgraded ? "HomeNet" : "", beforeP = upgraded ? "wifi-pass" : ""; wifiSsid = before.c_str(); wifiPass = beforeP.c_str(); setupDone = false;
+    for (auto bad : {"", "hello", "name=\npassword=12345678\n", "name=Shed\npassword=short\n", "name=123456789012345678901234567890123\n"}) { CHECK(!wifiFromCard(bad)); CHECK(wifiSsid == before.c_str() && !setupDone); }
+    std::string card = "TurboDMD Wi-Fi details\r\nname=Paul's Shed = 2\r\npassword= a=b c \r\nmade=1\r\n";
+    prefPut().clear(); CHECK(wifiFromCard(card.c_str()) && wifiSsid == "Paul's Shed = 2" && wifiPass == " a=b c " && setupDone);
+    CHECK(prefPut()["wssid"] == "Paul's Shed = 2" && prefPut()["wpass"] == " a=b c ");
+    t["cardWifi"] = prefPut()["cardWifi"];                                                        // the next start, with the same card
+    wifiSsid = "Chosen on the web page"; CHECK(!wifiFromCard(card.c_str()) && wifiSsid == "Chosen on the web page");
+    wifiSsid = ""; CHECK(!wifiFromCard(card.c_str()) && wifiSsid == "");                          // Wi-Fi reset: the hotspot, not the card again
+    card.replace(card.find("made=1"), 6, "made=2"); CHECK(wifiFromCard(card.c_str()) && wifiSsid == "Paul's Shed = 2");      // made again
+    CHECK(wifiFromCard("name=Open\npassword=\n") && wifiSsid == "Open" && wifiPass == "");        // typed by hand, a network with no password
+    CHECK(diagReport().indexOf(" a=b c ") < 0);
+    { auto keepK = cardKind; t.erase("cardWifi"); wifiSsid = ""; cardKind = KIND_RUNDMD; g_wifiTxt = card; readCardWifi(); CHECK(wifiSsid == "");   // only a TurboDMD card has files
+      cardKind = KIND_TURBO; readCardWifi(); CHECK(wifiSsid == "Paul's Shed = 2"); g_wifiTxt = ""; wifiSsid = "x"; readCardWifi(); CHECK(wifiSsid == "x"); cardKind = keepK; }
+    t = keepT; wifiSsid = keepS; wifiPass = keepP; setupDone = keepD; }
 
   // ---- Wi-Fi set-up on the panel, one step at a time ----
   { WiFi.connected = false; wifiSsid = upgraded ? "HomeNet" : ""; exitNote(); testActive = false; startupInfoPending = false; setupStep = 0;

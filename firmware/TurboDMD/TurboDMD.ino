@@ -166,7 +166,8 @@ const char* ADMIN_PASS = "turbodmd";   // the starting password: the Home page n
 // 2.21.0 = Spotify Now Playing: the steps and a picture on its page, a Time bar switch, Disconnect; a custom colour shows in the picture at once
 // 2.22.0 = Mini clock size Adaptive; text colours for the mini clock, News, Countdown and Spotify, with a picture on their pages; no colour too dark to see
 // 2.23.0 = the MintySoft screen before Restart and the new Shut down; the .local address as bright as the IP address; every setting in the Status report; the splash screen always shows
-#define FW_VERSION "2.23.0"
+// 2.23.1 = takes the Wi-Fi network from a card made with the TurboDMD card maker (/wifi.txt)
+#define FW_VERSION "2.23.1"
 // What the Firmware update page lists under the version that is running: the "## Summary" of its release
 // notes, word for word (a test compares them), so the page needs no internet for it.
 const char* const WHATS_NEW[] = {"A Shut down button", "MintySoft logo at shut down and restart", "Board address easier to read at start-up", "One Status report with every setting"};
@@ -3367,6 +3368,39 @@ void connectSaved() {
   else if (strlen(WIFI_SSID)) WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   else WiFi.begin();            // whatever this ESP32 remembered from older firmware
 }
+// 2.23.1: a card made with the TurboDMD card maker has /wifi.txt on it, with the Wi-Fi network this board is to use:
+//   name=MyNetwork / password=secret / made=20270104-101500   (one to a line; lines without one of these words are skipped)
+// It is used once. After that the board keeps its own Wi-Fi settings, so a network chosen on the web pages stays chosen, and
+// a board whose Wi-Fi was reset opens its hotspot. A newly made or changed card is used again. The card is never written to.
+bool wifiFromCard(const String& text) {
+  String name, pass, made;
+  for (int at = 0; at < (int)text.length();) {
+    int e = text.indexOf('\n', at); if (e < 0) e = text.length();
+    String l = text.substring(at, e); at = e + 1;
+    if (l.endsWith("\r")) l = l.substring(0, l.length() - 1);
+    if (l.startsWith("name=")) name = l.substring(5);
+    else if (l.startsWith("password=")) pass = l.substring(9);
+    else if (l.startsWith("made=")) made = l.substring(5);
+  }
+  if (!name.length() || name.length() > 32 || (pass.length() && pass.length() < 8) || pass.length() > 64) {
+    logEvent("The Wi-Fi details on the card can't be used"); return false;
+  }
+  String mark = made + "\n" + name + "\n" + pass;
+  prefs.begin("runboard", true); bool used = prefs.getString("cardWifi", "") == mark; prefs.end();
+  if (used) return false;
+  wifiSsid = name; wifiPass = pass; saveCredentials();
+  prefs.begin("runboard", false); prefs.putString("cardWifi", mark); prefs.end();
+  setSetupDone(true);                                 // serviceWifi shows the address on the panel once it has joined
+  logEvent("Wi-Fi details for " + name + " taken from the card");
+  return true;
+}
+void readCardWifi() {
+  if (cardKind != KIND_TURBO) return;
+  File f = SD.open("/wifi.txt"); if (!f) return;
+  String t; while (f.available() && t.length() < 1000) t += (char)f.read();
+  f.close();
+  wifiFromCard(t);
+}
 void forgetWifi() {
   wifiSsid = ""; wifiPass = ""; saveCredentials();
   WiFi.disconnect(true, true);  // also wipe what the Wi-Fi chip remembers
@@ -6188,6 +6222,7 @@ void setup() {
   pinMode(0, INPUT_PULLUP);   // BOOT button: hold 5 s to forget the Wi-Fi
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(hostName.c_str());
+  readCardWifi();
   connectSaved();
   applyTimezone();
   unsigned long t0 = millis();

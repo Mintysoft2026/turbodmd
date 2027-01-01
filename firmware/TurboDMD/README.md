@@ -89,7 +89,7 @@ All grounds must be joined. GPIO 2 and 12 are left unconnected. The display driv
 From v1.2.4 the board plays two kinds of card. It works out which one is in the slot when it starts:
 
 - **An original Run-DMD card, used as it is.** The firmware reads the Run-DMD's own layout directly and never writes to the card, so it still works in the old Run-DMD board. The Run-DMD uses a full-size SD card, so copy it onto a microSD first (below).
-- **A TurboDMD card**: a FAT32 microSD with a folder `anim` holding `names.txt` and one `.rda` file per animation. Write the ready-made image `turbodmd/sd-card/TurboDMD-anim-card-B237-512MB.zip` (2,379 animations, B237) to any microSD of 512 MB or more. Or unzip `runboard-sd-card-anim-B237.zip` to the root of a FAT32 microSD.
+- **A TurboDMD card**: a FAT32 microSD with a folder `anim` holding `names.txt` and one `.rda` file per animation. Write the ready-made image `turbodmd/sd-card/TurboDMD-anim-card-B237-512MB.zip` (2,379 animations, B237) to any microSD of 512 MB or more. Or unzip `runboard-sd-card-anim-B237.zip` to the root of a FAT32 microSD. From 2.23.1 a file `wifi.txt` beside `anim` gives the board its Wi-Fi network: one line `name=MyNetwork`, one line `password=MyPassword`. The TurboDMD card maker, a Windows program, makes the whole card. The board uses the details once, until the file changes, and never writes to the card. Anybody who reads the card can read the password.
 
 **Copying a full-size Run-DMD card to a microSD** (Windows, free Win32 Disk Imager):
 1. Put the Run-DMD card in the PC's card reader. In Win32 Disk Imager, type a file name such as `C:\RunDMD-card.img`, pick the card's drive letter, and press **Read**. This only reads the card.
