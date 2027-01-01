@@ -3833,7 +3833,7 @@ String diagReport() {
   for (int i = 0; i < logCount; i++) r += logLines[(logStart + i) % LOG_MAX] + "\n";
   return r;
 }
-// Diagnostics > Export all settings (2.18.0). The settings live in the chip's own memory, so the list is built here, with TurboDMD
+// Every setting, for the end of the Status report (a page of its own until 2.22.0). The settings live in the chip's own memory, so the list is built here, with TurboDMD
 // Colour's names where both boards have the setting. No password and no key is in it. A new setting needs a line here (a test says so).
 String exportAddress(const String& u) {           // an address without the parts that could hold a password or a key
   int s = u.indexOf("://"); if (s < 0) return u;
@@ -3844,21 +3844,22 @@ String exportAddress(const String& u) {           // an address without the part
   for (int i = s + 3; i < (int)o.length(); i++) if (o[i] == '?' || o[i] == '#') return o.substring(0, i) + "?(hidden)";
   return o;
 }
-String exportSettings(bool email) {               // email: only what is not as it came, and short, as some email apps cut a long message
-  const int VALUE_MAX = 150, LIST_MAX = 1500;
-  String r = PRODUCT_NAME " settings\n";
-  r += "Board ID: " + boardId() + "\nVersion: v" FW_VERSION "\nWi-Fi name: " + (wifiUp() ? WiFi.SSID() : wifiSsid.length() ? wifiSsid : String("(not on Wi-Fi)")) + "\n\n";
-  if (email) r += "Settings that have been changed:\n";
+const int EMAIL_VALUE = 150, EMAIL_PROBLEMS = 500, EMAIL_ALL = 1700;      // characters: some email apps cut a long message short
+String shortened(const String& v, int most) {
+  if ((int)v.length() <= most) return v;
+  int cut = most; while (cut > 0 && ((uint8_t)v[cut] & 0xC0) == 0x80) cut--;      // never half a letter
+  return v.substring(0, cut) + "... (shortened)";
+}
+String exportSettings(int room = -1) {                 // room (for the email): only what is not as it came, in that many characters. -1: every setting
+  const bool email = room >= 0;
+  String r = email ? "Settings that have been changed:\n" : "All settings:\n";
   int size = 0, left = 0;
   auto row = [&](const char* name, const String& value, const String& came) {
     if (email && value == came) return;
     String v = value; v.replace("\n", " "); v.trim(); if (!v.length()) v = "(empty)";
-    if (email && (int)v.length() > VALUE_MAX) {
-      int cut = VALUE_MAX; while (cut > 0 && ((uint8_t)v[cut] & 0xC0) == 0x80) cut--;      // never half a letter
-      v = v.substring(0, cut) + "... (shortened)";
-    }
+    if (email) v = shortened(v, EMAIL_VALUE);
     String line = String(name) + ": " + v + "\n";
-    if (email && size + (int)line.length() > LIST_MAX) { left++; return; }
+    if (email && size + (int)line.length() > room) { left++; return; }
     size += line.length(); r += line;
   };
   auto num = [&](const char* name, long value, long came) { row(name, String(value), String(came)); };
@@ -3890,10 +3891,30 @@ String exportSettings(bool email) {               // email: only what is not as 
   yes("panel_inverted", invertData, false); num("panel_latch_blanking", latBlank, 4); row("panel_picture", PANEL_PIC[panelPic], PANEL_PIC[0]); yes("panel_swap", swapPanels, false); num("panel_signal_speed_mhz", clkMHz, 8); yes("panel_signal_timing", clkPhase, true);
   row("playing_for", PLAY_NAMES[playFor], PLAY_NAMES[0]); row("skip_version", skipVer, ""); num("splash_secs", splashSecs, 3); yes("splash_on", splashOn, true); num("spotify_at", (long)spotAt, 0); yes("spotify_bar", spotBar, true); yes("spotify_h", spotH, false); row("spotify_id", spotId, ""); yes("spotify_m", spotM, true); secret("spotify_token", spotToken);
   row("timezone", tzName, "Europe/London"); row("update_url", exportAddress(updateUrl), DEFAULT_UPDATE_URL); yes("update_verify", updateVerify, true); yes("use_ha", useHa, false);
-  row("weather_lat", wxLat, "51.51"); row("weather_lon", wxLon, "-0.13"); row("weather_place", wxPlace, "LONDON"); secret("wifi_password", wifiPass);
-  if (email && !size) r += "(none)\n";
-  if (left) r += "(" + String(left) + " more left out: Copy on the page has the full list)\n";
+  row("weather_lat", wxLat, "51.51"); row("weather_lon", wxLon, "-0.13"); row("weather_place", wxPlace, "LONDON"); row("wifi_name", wifiSsid, ""); secret("wifi_password", wifiPass);
+  if (email && !size && !left) r += "(none)\n";
+  if (left) r += "(" + String(left) + " more left out)\n";
   return r;
+}
+// The report cut down for an email: the problems, the main readings, and as many of the changed settings as fit
+String emailReport(const std::vector<String>& probs) {
+  static const char* const LINES[] = {"Board ID: ", "Version: ", "Up for: ", "Last restart: ", "Wi-Fi: ", "Memory: ", "SD card: ", "Panel: ", "Home Assistant: ", "Broker: ", "Last update check: "};
+  String r = probs.empty() ? "No problems found\n" : "Problems found:\n"; int size = 0;
+  for (auto& p : probs) {
+    if (size + (int)p.length() > EMAIL_PROBLEMS) { r += "- (more on the page)\n"; break; }
+    size += p.length(); r += "- " + p + "\n";
+  }
+  r += "\n";
+  String d = diagReport(); int stop = d.indexOf("\n\nRecent events");
+  for (int a = 0, z; a < stop; a = z + 1) {
+    z = d.indexOf("\n", a);
+    String line = d.substring(a, z);
+    for (auto w : LINES) if (line.startsWith(w)) { r += shortened(line, EMAIL_VALUE) + "\n"; break; }
+  }
+  r += "\n";
+  const char* end = "\n(This is a short version. Download on the Status report page has everything.)\n";
+  int room = EMAIL_ALL - (int)r.length() - (int)strlen(end) - 60;
+  return r + exportSettings(room > 0 ? room : 0) + end;
 }
 // Plain-language problems found, for the top of the page
 std::vector<String> diagProblems() {
@@ -6054,44 +6075,36 @@ void handleDiagPage() {
              navRow(IC_GRID, "Display tests", "", "/settings/tests") +
              navRow(IC_DOC, "Status report", thingsToLookAt(n), "/diag/report", n ? "st-bad" : "") +
              navRow(IC_CHIP, "Display panel hardware", "128 x 32 &middot; 2 panels", "/settings/panel") +
-             navRow(IC_COG, "Export all settings", "", "/diag/export") +
              navRow(IC_POWER, "Pause or restart", displayPaused ? "Paused" : "", "/settings/system") + "</div>";
   server.send(200, "text/html", h + pageFoot());
 }
+// The box has everything. The email, which can't be long, has the problems, the main readings and the changed settings.
 void handleReportPage() {
   if (!adminOk()) return;
-  String h = oneHead("Status report", "/settings", "/diag", "Diagnostics") + "<style>@media(min-width:600px){.rpage{height:calc(100dvh - 350px)}}</style><div class=rpage>";
+  String h = oneHead("Status report", "/settings", "/diag", "Diagnostics") + "<style>.rnote{font-size:13px;line-height:1.35;flex:none}@media(max-height:640px){.rnote{font-size:12px;line-height:1.25}.rpage .plist{max-height:25%}}"
+             "@media(min-width:600px){.rpage{height:calc(100dvh - 350px)}}</style><div class=rpage>";
   std::vector<String> probs = diagProblems();
   if (probs.empty()) h += "<p class=ok><b>No problems found</b></p>";
   else { h += "<ul class='problems plist'>"; for (auto& p : probs) h += "<li>" + esc(p) + "</li>"; h += "</ul>"; }
-  h += "<textarea id=rep class=mono readonly>" + esc(diagReport()) + "</textarea>"
+  h += "<textarea id=rep class=mono readonly aria-label='Status report'>";
+  h += esc(diagReport());
+  h += "\n";
+  h += esc(exportSettings());
+  h += "</textarea><div class='dim rnote'>Your Wi-Fi, board and broker passwords and your private keys are hidden. Your Wi-Fi name and location are included.</div>"
        "<div class=row><a class='btn alt' href=/diag.txt download=turbodmd-report.txt>Download</a>"
-       "<button class=alt type=button onclick=\"rep.select();document.execCommand('copy')\">Copy</button></div></div>"
-       "<div class=actbar><button class=send type=button onclick=sendRep()>Send report by email</button></div>"
-       "<script>var rep=document.getElementById('rep');function sendRep(){var t=rep.value;if(t.length>1700){var i=t.indexOf('Recent events');var ev=i>0?t.substring(i):'';"
-       "t=(i>0?t.substring(0,i):t).substring(0,1100)+'\\n'+ev.substring(Math.max(0,ev.length-550))+'\\n(shortened: Download has the full text)';}"
-       "location.href='mailto:" SUPPORT_EMAIL "?subject='+encodeURIComponent('" PRODUCT_NAME " " + boardId() + " v" FW_VERSION "')+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- report ----\\n'+t)}</script>";
-  server.send(200, "text/html", h + pageFoot());
-}
-// The box has every setting. The email, which can't be long, has the ones that were changed.
-void handleExportPage() {
-  if (!adminOk()) return;
-  String h = oneHead("Export all settings", "/settings", "/diag", "Diagnostics");
-  h += "<style>@media(min-width:600px){.rpage{height:calc(100dvh - 350px)}}</style><div class=rpage><p>Your Wi-Fi, board and broker passwords and your private keys are hidden. The email includes your Wi-Fi name and location.</p>"
-       "<textarea id=rep class=mono readonly aria-label='All settings'>";
-  h += esc(exportSettings(false));
-  h += "</textarea><div class=row><button class=alt type=button onclick=\"rep.select();document.execCommand('copy')\">Copy</button></div></div><textarea id=chg hidden readonly>";
-  h += esc(exportSettings(true));
-  h += "</textarea><div class=actbar><button class=send type=button onclick=sendSet() style='font-size:min(17px,4.4vw)'>Send to " SUPPORT_EMAIL "</button></div>"
-       "<script>var rep=document.getElementById('rep');function sendSet(){location.href='mailto:" SUPPORT_EMAIL "?subject='+encodeURIComponent('" PRODUCT_NAME " ";
+       "<button class=alt type=button onclick=\"rep.select();document.execCommand('copy')\">Copy</button></div></div><textarea id=short hidden readonly>";
+  h += esc(emailReport(probs));
+  h += "</textarea><div class=actbar><button class=send type=button onclick=sendRep()>Send report by email</button></div>"
+       "<script>var rep=document.getElementById('rep');function sendRep(){location.href='mailto:" SUPPORT_EMAIL "?subject='+encodeURIComponent('" PRODUCT_NAME " ";
   h += boardId();
-  h += " v" FW_VERSION " settings')+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- settings ----\\n'+document.getElementById('chg').value)}</script>";
+  h += " v" FW_VERSION "')+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- report ----\\n'+document.getElementById('short').value)}</script>";
   server.send(200, "text/html", h + pageFoot());
 }
 void handleDiagTxt() {
   if (!adminOk()) return;
   server.sendHeader("Content-Disposition", "attachment; filename=turbodmd-report.txt");
-  server.send(200, "text/plain", diagReport());
+  String r = diagReport(); r += "\n"; r += exportSettings();
+  server.send(200, "text/plain", r);
 }
 
 // ---------------- About (Info before 2.8.0) ----------------
@@ -6252,7 +6265,7 @@ void setup() {
   server.on("/revert", HTTP_POST, handleRevertDo);
   server.on("/diag", HTTP_GET, handleDiagPage);
   server.on("/diag/report", HTTP_GET, handleReportPage);
-  server.on("/diag/export", HTTP_GET, handleExportPage);
+  server.on("/diag/export", HTTP_GET, []() { if (adminOk()) redirectTo("/diag/report"); });      // its page in 2.18.0 to 2.22.0
   server.on("/diag.txt", HTTP_GET, handleDiagTxt);
   server.on("/info", HTTP_GET, handleInfoPage);
   server.onNotFound(handleNotFound);

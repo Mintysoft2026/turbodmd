@@ -169,7 +169,7 @@ Every page has the same four tabs at the bottom, **Home**, **Settings**, **Firmw
 - **Diagnostics** (`/diag`):
   - *Status report* lists problems in plain words: no Wi-Fi, weak signal, no internet time, no SD card, last restart was a crash or a power dip, low memory, Home Assistant not connected, live info errors, update errors.
   - *Display tests* run for 30 s each: Colours, Slanted lines, Vertical lines and Shades. Pick one and the page shows what it should look like, what it detects and how to fix it. Signal timing and Signal speed can be changed beside Vertical lines.
-  - The full status and the last 40 events can be downloaded, copied, or sent by email with **Send report by email**. That opens the phone's email app addressed to support@mintysoft.co.uk (`SUPPORT_EMAIL` in the code), with the subject "TurboDMD TD-xxxxxx vX.Y.Z" and the report in the body. The report contains no passwords or keys.
+  - The full status, the last 40 events and every setting can be downloaded or copied. A short version (the problems, the main readings and the settings that were changed) goes by email with **Send report by email**. That opens the phone's email app addressed to support@mintysoft.co.uk (`SUPPORT_EMAIL` in the code), with the subject "TurboDMD TD-xxxxxx vX.Y.Z" and the short report in the body. No password or key is in either.
   - *Display panel hardware* holds the panel settings, *Pause or restart* the system buttons, and **Sign out** is at the bottom.
 - **About**: who made it, the licence, acknowledgements, the address for enquiries and the version. The board ID (TD- plus the last 6 digits of the ESP32's MAC address) is in Diagnostics.
 - **Firmware update**: the version installed, and whether it is the latest.

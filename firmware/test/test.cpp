@@ -241,7 +241,7 @@ void familytests() {
   // every page, and the tab it belongs to (2.9.0: four tabs)
   const std::vector<const char*> PAGES = {"/", "/message", "/message/scheduled", "/display", "/display/order", "/display/clock", "/feeds", "/feeds/builtin", "/feeds/set?f=0", "/feeds/set?f=2", "/feeds/set?f=3", "/feeds/source?src=h",
     "/settings", "/settings/miniclock", "/settings/splash", "/settings/panel", "/settings/tests", "/settings/system", "/files", "/files/animations", "/files/fonts",
-    "/wifi", "/wifi/network", "/settings/password", "/wifi/name", "/updates", "/diag", "/diag/report", "/diag/export", "/info"};
+    "/wifi", "/wifi/network", "/settings/password", "/wifi/name", "/updates", "/diag", "/diag/report", "/info"};
   auto tabOf = [](const std::string& p) -> std::string { return p == "/" || p.rfind("/message", 0) == 0 || p == "/display/order" || p.rfind("/feeds", 0) == 0 ? "/" : p == "/updates" || p == "/info" ? p : "/settings"; };
   exitNote(); endInfo(); testActive = false; stopTimer(); tick(100);
   // --- names ---
@@ -1270,7 +1270,7 @@ void v28tests(bool upgraded) {
     CHECK(inOrder(page("/display"), {"Display brightness", "Dark period"}) && !has(server.lastBody, "Display order"));
     CHECK(inOrder(page("/settings"), {"Clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings", "Diagnostics", "Splash screen", "Board password"}) && !has(server.lastBody, "Display panel hardware") && !has(server.lastBody, "<b>Updates") && !has(server.lastBody, "<b>About"));
     CHECK(has(server.lastBody, upgraded ? "Brightness 70% &middot; Dark period 23:00 to 07:00" : "Brightness 80% &middot; Dark period off"));
-    CHECK(inOrder(page("/diag"), {"Display tests", "Status report", "Display panel hardware", "Export all settings", "Pause or restart"}) && !has(server.lastBody, "Sign out") && !has(server.lastBody, "<textarea"));
+    CHECK(inOrder(page("/diag"), {"Display tests", "Status report", "Display panel hardware", "Pause or restart"}) && !has(server.lastBody, "Export all settings") && !has(server.lastBody, "Sign out") && !has(server.lastBody, "<textarea"));
     CHECK(inOrder(page("/files"), {"Installed animations", "Installed fonts"}) && !has(server.lastBody, "Add"));
     CHECK(inOrder(page("/wifi"), {"Network", "Name on the network"}) && !has(server.lastBody, "assword") && has(server.lastBody, upgraded ? "gamesroom.local" : "turbodmd.local") && has(page("/settings"), "Still the starting one") == !upgraded);
     CHECK(inOrder(page("/files/fonts"), {"Run", "Bold", "Classic", "Arcade", "Silkscreen", "Terminal"}));
@@ -1975,7 +1975,7 @@ void v217tests(int kind) {
   std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
 }
 
-// ---------------- 2.18.0: Export all settings, and the web address on the About page
+// ---------------- 2.18.0: every setting in a list (from 2.23.0 at the end of the Status report), and the web address on the About page
 void v218tests(bool upgraded) {
   std::cout << (upgraded ? "2.18.0 on a board upgraded from 2.17.0\n" : "2.18.0 on a new board\n");
   int before = fails; auto& n = prefIntOverride(); auto& t = prefStrOverride();
@@ -1987,21 +1987,25 @@ void v218tests(bool upgraded) {
   skipVer = ""; loadSettings(); loadFeatures(); loadWaiting(); prefPut().clear(); prefPutInt().clear();
   server.headers.clear(); server.authOk = true; apMode = false; testActive = false; displayPaused = false; WiFi.connected = true;
   auto line = [](const String& s, const std::string& w) { return s.s.find("\n" + w + "\n") != std::string::npos; };
-  String full = exportSettings(false), mail = exportSettings(true);
-  server.page("GET", "/diag/export"); std::string b = server.lastBody; CHECK(server.lastCode == 200);
-  for (auto w : {"<div class=title>Export all settings</div>", ">Send to support@mintysoft.co.uk</button>", ">Copy</button>", "mailto:support@mintysoft.co.uk?subject=", "The email includes your Wi-Fi name and location.", "\nbrightness: "}) CHECK(has(b, w));
-  CHECK(!has(b, "SECRET") && !has(b, "turbodmd\nBoard") && has(b, esc(full).c_str()) && has(b, esc(mail).c_str()));
+  auto email = [] { return emailReport(diagProblems()); };
+  String full = exportSettings(), mail = email();
+  server.page("GET", "/diag/export"); CHECK(server.lastCode == 303 && server.sent["Location"] == "/diag/report");      // its own address before
+  server.page("GET", "/diag.txt"); CHECK(has(server.lastBody, "\nRecent events") && has(server.lastBody, ("\n\n" + full.s).c_str()) && !has(server.lastBody, "SECRET"));
+  server.page("GET", "/diag/report"); std::string b = server.lastBody; CHECK(server.lastCode == 200);
+  for (auto w : {"<div class=title>Status report</div>", ">Send report by email</button>", ">Copy</button>", ">Download</a>", "mailto:support@mintysoft.co.uk?subject=", "Your Wi-Fi, board and broker passwords and your private keys are hidden. Your Wi-Fi name and location are included.", "\nRecent events", "\n\nAll settings:\n", "\nbrightness: "}) CHECK(has(b, w));
+  CHECK(!has(b, "SECRET") && has(b, esc(full).c_str()));
   CHECK(prefPut().empty() && prefPutInt().empty());                       // looking changes nothing
-  CHECK(line(full, "Version: v" FW_VERSION) && line(full, "Board ID: TD-A3A4A5") && has(full.s, "\nWi-Fi name: ") && has(mail.s, "\nWi-Fi name: "));
+  CHECK(line(mail, "Version: v" FW_VERSION) && line(mail, "Board ID: TD-A3A4A5") && has(mail.s, "\nWi-Fi: ") && has(mail.s, "\nMemory: ") && has(mail.s, "\nLast restart: ") && !has(mail.s, "Recent events") && has(mail.s, "Download on the Status report page has everything.)") && mail.length() <= 1700);
+  { WiFi.connected = false; String m = email(); CHECK(has(m.s, "Problems found:\n- Not on Wi-Fi.") && m.s.find("Problems found") < m.s.find("Board ID")); WiFi.connected = true; }
   if (upgraded) {
     for (auto w : {"brightness: 70", "weather_place: LEEDS", "order: Clock 45, Animations 60, Built-in feeds 30", "dark_from: 23:00", "dark_to: 07:00", "dark_on: on", "clock_font: Bold", "panel_picture: Left panel upside down", "panel_swap: on", "panel_signal_speed_mhz: 10", "ha_on: sensor.hall sensor.loft",
-      "ha_url: http://192.168.1.50:8123", "mqtt_host: 192.168.1.103", "mqtt_user: paul", "football_key: (set, hidden)", "mqtt_password: (set, hidden)", "ha_token: (set, hidden)", "admin_password: (set, hidden)", "wifi_password: (set, hidden)", "news_url: https://(hidden)@example.com/rss?(hidden)"}) { bool ok = line(full, w) && line(mail, w); CHECK(ok); if (!ok) std::cout << "  missing: " << w << "\n"; }
-    CHECK(line(full, "clock_size: 18") && !has(mail.s, "clock_size") && line(full, "spotify_h: off") && !has(mail.s, "spotify_h"));
+      "ha_url: http://192.168.1.50:8123", "mqtt_host: 192.168.1.103", "mqtt_user: paul", "wifi_name: HomeNet", "football_key: (set, hidden)", "mqtt_password: (set, hidden)", "ha_token: (set, hidden)", "admin_password: (set, hidden)", "wifi_password: (set, hidden)", "news_url: https://(hidden)@example.com/rss?(hidden)"}) { bool ok = line(full, w) && line(exportSettings(1500), w); CHECK(ok); if (!ok) std::cout << "  missing: " << w << "\n"; }
+    CHECK(line(full, "clock_size: 18") && !has(exportSettings(1500).s, "clock_size") && line(full, "spotify_h: off") && !has(exportSettings(1500).s, "spotify_h") && has(mail.s, "Settings that have been changed:\nadmin_password: (set, hidden)\n"));
     haOn = "\n"; for (int i = 0; i < 150; i++) haOn += "sensor.room_" + String(i) + "_temperature\n";      // the page shows them all, the email stays short
-    CHECK(has(exportSettings(false).s, "sensor.room_149_temperature") && !has(exportSettings(true).s, "sensor.room_149_temperature") && has(exportSettings(true).s, "... (shortened)") && exportSettings(true).length() < 2000);
+    CHECK(has(exportSettings().s, "sensor.room_149_temperature") && !has(email().s, "sensor.room_149_temperature") && has(exportSettings(1500).s, "... (shortened)") && email().length() <= 1700);
     String y; for (int i = 0; i < 140; i++) y += "y"; haNames = haGone = feedItemsOff = feedGroupsOff = cdName = mqUser = mqHost = wxPlace = feedPrefix = y;
-    CHECK(exportSettings(true).length() < 2000 && has(exportSettings(true).s, "more left out: Copy on the page has the full list)"));
-    wxPlace = "</textarea><script>alert(1)</script>"; server.page("GET", "/diag/export"); CHECK(!has(server.lastBody, "<script>alert(1)"));
+    CHECK(email().length() <= 1700 && has(email().s, " more left out)"));
+    wxPlace = "</textarea><script>alert(1)</script>"; server.page("GET", "/diag/report"); CHECK(!has(server.lastBody, "<script>alert(1)"));
   } else {
     CHECK(has(mail.s, "Settings that have been changed:\n(none)\n"));     // every "as it came" value in the list is the real one
     CHECK(line(full, "brightness: 80") && line(full, "admin_password: (set, hidden)") && line(full, "football_key: (not set)") && line(full, "order: Clock 45, Animations 45") && line(full, "weather_place: LONDON"));
@@ -2010,11 +2014,11 @@ void v218tests(bool upgraded) {
   // ---- every setting the board stores is in the list ----
   { std::ifstream f("../TurboDMD/TurboDMD.ino"); std::string src((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     auto count = [&](const char* from) { size_t a = src.find(from), z = src.find("\n}\n", a); std::string c = src.substr(a, z - a); int k = 0; for (size_t p = 0; (p = c.find("prefs.put", p)) != std::string::npos; p++) k++; return k; };
-    size_t a = src.find("String exportSettings(bool email)"); std::string c = src.substr(a, src.find("\n}\n", a) - a); int rows = 0;
+    size_t a = src.find("String exportSettings(int room = -1)"); std::string c = src.substr(a, src.find("\n}\n", a) - a); int rows = 0;
     for (auto w : {" row(\"", " yes(\"", " num(\"", " secret(\""}) for (size_t p = 0; (p = c.find(w, p)) != std::string::npos; p++) rows++;
-    // not in the list: setv, bltOn and fdLearn (twice), which the board keeps for itself, cAdapt (told by corner_clock_size), and the Wi-Fi name (at the top). In the list but stored elsewhere: skip_version.
+    // not in the list: setv, bltOn and fdLearn (twice), which the board keeps for itself, cAdapt (told by corner_clock_size). In the list but stored elsewhere: skip_version.
     int stored = count("\nvoid saveSettings() {") + count("\nvoid saveFeatures() {") + count("\nvoid saveCredentials() {");
-    CHECK(rows - 1 == stored - 6); if (rows - 1 != stored - 6) std::cout << "  settings stored " << stored << ", rows " << rows << "\n"; }
+    CHECK(rows - 1 == stored - 5); if (rows - 1 != stored - 5) std::cout << "  settings stored " << stored << ", rows " << rows << "\n"; }
   server.page("GET", "/info"); CHECK(has(server.lastBody, "<p class=m><a href=https://www.mintysoft.co.uk/turbodmd>www.mintysoft.co.uk/turbodmd</a></p>") && !has(server.lastBody, "by <a"));
   t.clear(); n.clear(); loadSettings(); loadFeatures();
   std::cout << (fails == before ? "  all passed\n" : "  FAILED\n");
@@ -2096,7 +2100,7 @@ void v219tests(bool upgraded) {
   // the time bar: on until the owner switches it off, kept through a restart; without it the names are in the middle
   { auto rows = [&] { int a = -1, z = -1; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (shadow[y * W + x]) { if (a < 0) a = y; z = y; } return std::make_pair(a, z); };
     auto press = [&](const char* on) { server.page("POST", "/feeds/toggle", {{"k","o:bar"},{"on",on},{"back","/feeds/set?f=4"}}); CHECK(server.lastCode == 303 && server.sent["Location"] == "/feeds/set?f=4"); };
-    CHECK(spotBar); song(true, 5); tick(30100); drawPlaying(); auto with = rows(); press("0"); CHECK(!spotBar && prefPutInt()["spotBar"] == 0 && has(exportSettings(true).s, "spotify_bar: "));
+    CHECK(spotBar); song(true, 5); tick(30100); drawPlaying(); auto with = rows(); press("0"); CHECK(!spotBar && prefPutInt()["spotBar"] == 0 && has(exportSettings(1500).s, "spotify_bar: "));
     press("0"); CHECK(!spotBar); drawPlaying(); auto wo = rows(); CHECK(with.second > 24 && wo.first >= 6 && wo.second <= 25);
     { String tok = spotToken, id = spotId; uint32_t at = spotAt; bool f = featSpotify, m = spotM, h = spotH, ff = featFeed; n["spotBar"] = 0; spotBar = true; loadFeatures(); CHECK(!spotBar); n.erase("spotBar");
       spotToken = tok; spotId = id; spotAt = at; featSpotify = f; spotM = m; spotH = h; featFeed = ff; } press("1"); CHECK(spotBar); drawPlaying(); CHECK(rows() == with); }
@@ -2111,7 +2115,7 @@ void v219tests(bool upgraded) {
   // Mintyserver comes first
   featFeed = spotM = true; spot[0].have = true; CHECK(spotSrc() == 0); spot[0] = Spot(); featFeed = false; CHECK(spotSrc() == 2);
   // nothing secret on any page
-  spotToken = "SECRET-TOKEN"; for (auto a : {S.c_str(), "/diag/export", "/diag/report", "/diag.txt", "/feeds/builtin"}) CHECK(!has(page(a), "SECRET-TOKEN")); CHECK(has(page("/diag/report"), "Spotify: on, signed in until "));
+  spotToken = "SECRET-TOKEN"; for (auto a : {S.c_str(), "/diag/report", "/diag.txt", "/feeds/builtin"}) CHECK(!has(page(a), "SECRET-TOKEN")); CHECK(has(page("/diag/report"), "Spotify: on, signed in until "));
   // six months: a warning first, then the button goes until the owner signs in again
   stopPlaying(); spotAt = (uint32_t)time(nullptr) - 170 * 86400; CHECK(has(page("/feeds/builtin"), "Sign in again by ") && spotAvailable() && has(page(S.c_str()), ">Sign in again</button>") && !has(page(S.c_str()), "name=spotId"));
   spotAt = (uint32_t)time(nullptr) - 181 * 86400; CHECK(has(page("/feeds/builtin"), ">Sign in again<") && !spotAvailable() && has(page(S.c_str()), "every six months") && !has(page(S.c_str()), "name=spotId") && has(page(S.c_str()), ">Sign in again</button>") && has(page(S.c_str()), "id=ob"));
@@ -2175,7 +2179,7 @@ void v220tests(bool upgraded) {
   server.page("POST", "/display/clock", {{"h24","1"},{"colour","#c06400"},{"font","run"},{"size","18"},{"tz","Europe/London"}});
   CHECK(clockCol == (CUSTOM_COL | 0xc064) && prefPutInt()["clkCol"] == clockCol);
   { std::string c = page("/display/clock"); CHECK(has(c, "name=colour value=#c06400>") && has(c, "<i style='background:#c05000'></i><span>Custom&hellip;</span>") && has(c, "data-v='#c06400' data-c='#c05000'><i style='background:#c05000'></i>Custom&hellip;")); }
-  CHECK(has(page("/settings"), "&middot; Custom &middot;") && has(exportSettings(true).s, "clock_colour: Custom #c06400\n"));
+  CHECK(has(page("/settings"), "&middot; Custom &middot;") && has(exportSettings(1500).s, "clock_colour: Custom #c06400\n"));
   clockPaint(nullptr, "12:34", 0, 18, clockCol, false); CHECK(lights(0xc0, 0x64) > 100 && lights(255, 0) == 0);
   server.page("GET", "/display/clock/preview.bmp", {{"h","1"},{"f","run"},{"z","18"},{"c","#00ff00"}}); CHECK(server.lastBody.size() == 54 + 1024 + 4096 && (uint8_t)server.lastBody.find((char)0x0F, 1078) != std::string::npos);
   n["setv"] = 29; n["clkCol"] = clockCol; clockCol = 0; loadSettings(); CHECK(clockCol == (CUSTOM_COL | 0xc064));
@@ -2252,8 +2256,8 @@ void v222tests(bool upgraded) {
   cornerPrepare(); canvas.fillScreen(0); present(false); CHECK(lights(0xc0, 0x40) > 20 && lights(255, 0) == 0); cornerOff();
   song(); CHECK(lights(0xc0, 0x40) > 40 && lights(0x99, 0x33) > 40 && lights(0, 255) > 40);                  // the artist darker, the time bar as it was
   was.assign(shadow, shadow + W * H); std::vector<uint8_t> dots(&dma->R[0][0], &dma->R[0][0] + W * H); pic(0, 0, {{"k","news"}}); CHECK(std::equal(was.begin(), was.end(), shadow) && std::equal(dots.begin(), dots.end(), &dma->R[0][0]) && !shot);
-  // kept through a restart, and in Export all settings
-  { std::string s = exportSettings(true).s; for (auto k : {"mini_clock_colour", "news_text_colour", "countdown_text_colour", "spotify_text_colour"}) CHECK(has(s, (std::string(k) + ": Custom #c04000").c_str())); }
+  // kept through a restart, and in the Status report
+  { std::string s = exportSettings(1500).s; for (auto k : {"mini_clock_colour", "news_text_colour", "countdown_text_colour", "spotify_text_colour"}) CHECK(has(s, (std::string(k) + ": Custom #c04000").c_str())); }
   for (auto k : {"miniCol", "newsCol", "cdCol", "spotCol"}) n[k] = prefPutInt()[k];
   miniCol = newsCol = cdCol = spotCol = 1; loadFeatures(); CHECK(miniCol == (CUSTOM_COL | 0xc040) && newsCol == miniCol && cdCol == miniCol && spotCol == miniCol);
   spot[0] = Spot(); headlines.clear(); featFeed = false; t.clear(); n.clear(); prefPutInt().clear(); prefPut().clear(); loadSettings(); loadFeatures(); loadWaiting(); showCurrent();
@@ -2309,10 +2313,10 @@ void adaptiveTests(bool upgraded) {
   goals.clear(); goalOn = footShow = false; matches = was; fbAt = fbA; fbKey = key; featFootball = fbOn = false;
   // an animation has no top line: large, and only the clock itself covers it
   clockLarge = clockAdapt = true; memset(canvas.getBuffer(), 15, W * H); cornerPrepare(); present(false); cornerOff(); CHECK(shadow[W - 28] != 0 && shadow[W - 27] == 0);
-  // the page: the third choice, kept through a restart, in the menu, the picture and Export all settings
+  // the page: the third choice, kept through a restart, in the menu, the picture and the Status report
   prefPutInt().clear(); server.page("POST", "/settings/miniclock", {{"size","2"}}); CHECK(clockAdapt && clockLarge);
   server.page("GET", "/settings/miniclock"); CHECK(has(server.lastBody, "<option value=2 selected>Adaptive</option>") && !has(server.lastBody, "<option value=1 selected>") && has(server.lastBody, "Adaptive shows it large"));
-  server.page("GET", "/settings"); CHECK(has(server.lastBody, "Adaptive")); CHECK(has(exportSettings(true).s, "corner_clock_size: adaptive"));
+  server.page("GET", "/settings"); CHECK(has(server.lastBody, "Adaptive")); CHECK(has(exportSettings(1500).s, "corner_clock_size: adaptive"));
   auto pic = [&](const char* s) { server.page("GET", "/feeds/preview.bmp", {{"k","mini"},{"size",s}}); return server.lastBody; };
 cdName = "MINE"; cdDate = "2099-01-01"; CHECK(pic("1") != pic("0"));
   // Adaptive has two pictures: a short line beside the large clock, and a long one whole beside the small one. In the colour being picked
